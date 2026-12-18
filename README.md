@@ -26,7 +26,14 @@ The repository `.gitignore` excludes `roms/`, `*.zip`, `states/`,
 
 ## Status
 
-Milestone 0: scaffold. See `CLAUDE.md` for conventions and the roadmap.
+- Milestone 0: scaffold.
+- Milestone 1: MAME bridge. `mame/killscreen_bridge.lua` + `killscreen.mame.MameBridge`
+  run stock MAME 0.289 headless and unthrottled in lockstep over two FIFOs:
+  step N frames with injected inputs, read arbitrary RAM, return the screen
+  pixels, and soft-reset deterministically. Random-agent smoke test
+  (`scripts/smoke_random.py`) runs 1,000 steps at ~2,200 steps/s.
+
+See `CLAUDE.md` for conventions, transport rationale, and MAME API notes.
 
 ## License
 
