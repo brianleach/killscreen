@@ -1,0 +1,123 @@
+# Pac-Man (MAME set `pacman`, a clone of parent `puckman`).
+# Every RAM address below was verified empirically on MAME 0.289 by watching it
+# change during live play through the bridge, and cross-checked against the
+# published Pac-Man engine disassembly notes (BleuLlama GameDocs mspac.asm,
+# shared engine RAM layout). Work RAM is 0x4C00-0x4FFF; video RAM 0x4000-0x43FF.
+
+schema_version = 1
+
+[game]
+name = "pacman"
+mame_set = "pacman"
+display_name = "Pac-Man"
+# Native MAME frame is 288x224 landscape; rotate 90 degrees clockwise to upright.
+screen_rotation = 90
+
+[start]
+# Pac-Man does not poll IN0 (coin/joystick) until ~200-300 frames into attract.
+boot_frames = 360
+coin_frames = 10
+coin_gap_frames = 20
+start_frames = 10
+# Live play (level_substate == 3) begins 249 frames after the start press ends.
+ready_frames = 250
+
+[inputs]
+up = [":IN0", "P1 Up"]
+down = [":IN0", "P1 Down"]
+left = [":IN0", "P1 Left"]
+right = [":IN0", "P1 Right"]
+coin = [":IN0", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+[ram]
+# Score P1: 3 bytes packed BCD, little-endian (0x4E80 holds the lowest 2 digits).
+# Equals the displayed score: dot +10, energizer +50, ghost +200/+400/+800/+1600.
+score = { address = 0x4E80, size = 3, encoding = "bcd", order = "little" }
+# Real lives count including the life in play; drops to 0 after the last death.
+lives = { address = 0x4E14 }
+# 0-based level index (0 = first board).
+level = { address = 0x4E13 }
+# Dots + energizers eaten this level, 0..244; resets on a new level.
+dots_eaten = { address = 0x4E0E }
+# 244 tiles (240 dots + 4 energizers) per level.
+dots_remaining = { address = 0x4E0E, complement = 244 }
+# Pixel positions. pacman_x increases moving LEFT (screen_x ~= 241 - x);
+# pacman_y increases moving DOWN (screen_y ~= y + 14).
+pacman_x = { address = 0x4D09 }
+pacman_y = { address = 0x4D08 }
+# Frightened timer, u16 LE, counts down by 2 per frame; 0 = not frightened.
+energizer_timer = { address = 0x4DCB, size = 2 }
+# Nonzero while Pac-Man is dying; first value is the ghost that caught him.
+death_flag = { address = 0x4DA5 }
+# Ghosts eaten during the current energizer, 0..4.
+ghosts_eaten = { address = 0x4DD0 }
+# Main state: 1 attract, 2 coined, 3 game playing. Gate gameplay signals on this.
+game_state = { address = 0x4E00 }
+# Level substate: 3 = live play; 0x0C..0x1F level-clear flash; 0x20/0x21 intermission.
+level_substate = { address = 0x4E04 }
+# Credits, packed BCD; 0xFF means free play.
+credits = { address = 0x4E6E, encoding = "bcd" }
+
+[[ghosts]]
+name = "blinky"
+x = { address = 0x4D01 }
+y = { address = 0x4D00 }
+# 0 alive, 1 eyes returning, 2 eyes descending, 3 eyes to side slot (Inky/Clyde only).
+state = { address = 0x4DAC }
+# 1 while frightened (stays 1 while eyes; edible only when frightened == 1 and state == 0).
+frightened = { address = 0x4DA7 }
+
+[[ghosts]]
+name = "pinky"
+x = { address = 0x4D03 }
+y = { address = 0x4D02 }
+state = { address = 0x4DAD }
+frightened = { address = 0x4DA8 }
+
+[[ghosts]]
+name = "inky"
+x = { address = 0x4D05 }
+y = { address = 0x4D04 }
+state = { address = 0x4DAE }
+frightened = { address = 0x4DA9 }
+
+[[ghosts]]
+name = "clyde"
+x = { address = 0x4D07 }
+y = { address = 0x4D06 }
+state = { address = 0x4DAF }
+frightened = { address = 0x4DAA }
+
+[reward]
+# Initial weights; milestone 4 tunes these for PPO.
+score_scale = 1.0
+dot_eaten = 0.0
+ghost_eaten = 0.0
+death_penalty = -200.0
+level_clear_bonus = 500.0
+time_penalty = 0.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

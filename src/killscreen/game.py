@@ -1,0 +1,387 @@
+"""Game definition format: load and validate a games/*.toml file.
+
+A game definition is data: MAME set name, input map, action set, RAM field
+layout, start sequence, reward weights, and done conditions.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+_ENCODINGS = {"binary", "bcd"}
+_ORDERS = {"little", "big"}
+_OPS = {"==", "!=", "<", "<=", ">", ">="}
+_ROTATIONS = {0, 90, 180, 270}
+_REWARD_KEYS = {
+    "score_scale",
+    "dot_eaten",
+    "ghost_eaten",
+    "death_penalty",
+    "level_clear_bonus",
+    "time_penalty",
+}
+
+
+class GameDefError(ValueError):
+    """Raised when a game definition file is malformed."""
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    address: int
+    size: int = 1
+    encoding: str = "binary"
+    order: str = "little"
+    complement: int | None = None
+
+    def read_specs(self) -> list[tuple[int, int]]:
+        return [(self.address + i, 1) for i in range(self.size)]
+
+    def decode(self, raw: Sequence[int]) -> int:
+        if len(raw) != self.size:
+            raise ValueError(f"expected {self.size} bytes, got {len(raw)}")
+        ordered = raw if self.order == "big" else list(reversed(raw))
+        if self.encoding == "bcd":
+            value = 0
+            for b in ordered:
+                value = value * 100 + (b >> 4) * 10 + (b & 0x0F)
+        else:
+            value = 0
+            for b in ordered:
+                value = (value << 8) | b
+        if self.complement is not None:
+            value = self.complement - value
+        return value
+
+
+@dataclass(frozen=True)
+class GhostSpec:
+    name: str
+    x: FieldSpec
+    y: FieldSpec
+    state: FieldSpec
+    frightened: FieldSpec | None = None
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    name: str
+    inputs: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StartSpec:
+    boot_frames: int = 0
+    coin_frames: int = 0
+    coin_gap_frames: int = 0
+    start_frames: int = 0
+    ready_frames: int = 0
+
+
+@dataclass(frozen=True)
+class RewardSpec:
+    score_scale: float = 0.0
+    dot_eaten: float = 0.0
+    ghost_eaten: float = 0.0
+    death_penalty: float = 0.0
+    level_clear_bonus: float = 0.0
+    time_penalty: float = 0.0
+
+
+@dataclass(frozen=True)
+class DoneCondition:
+    field: str
+    op: str
+    value: int
+
+    def is_done(self, state: dict[str, int]) -> bool:
+        actual = state[self.field]
+        if self.op == "==":
+            return actual == self.value
+        if self.op == "!=":
+            return actual != self.value
+        if self.op == "<":
+            return actual < self.value
+        if self.op == "<=":
+            return actual <= self.value
+        if self.op == ">":
+            return actual > self.value
+        return actual >= self.value
+
+
+@dataclass(frozen=True)
+class GameDef:
+    schema_version: int
+    name: str
+    mame_set: str
+    display_name: str
+    screen_rotation: int
+    inputs: dict[str, tuple[str, str]]
+    actions: tuple[ActionSpec, ...]
+    ram: dict[str, FieldSpec]
+    ghosts: tuple[GhostSpec, ...]
+    start: StartSpec
+    reward: RewardSpec
+    done: tuple[DoneCondition, ...]
+
+    def action_names(self) -> list[str]:
+        return [a.name for a in self.actions]
+
+    def action_input_string(self, action: str) -> str:
+        for spec in self.actions:
+            if spec.name == action:
+                return "+".join(spec.inputs) if spec.inputs else "noop"
+        raise KeyError(f"unknown action {action!r}")
+
+    def _layout(self) -> list[tuple[str, FieldSpec]]:
+        layout = list(self.ram.items())
+        for g in self.ghosts:
+            layout.append((f"{g.name}_x", g.x))
+            layout.append((f"{g.name}_y", g.y))
+            layout.append((f"{g.name}_state", g.state))
+            if g.frightened is not None:
+                layout.append((f"{g.name}_frightened", g.frightened))
+        return layout
+
+    def state_keys(self) -> list[str]:
+        return [key for key, _ in self._layout()]
+
+    def read_specs(self) -> tuple[list[tuple[int, int]], list[tuple[str, int]]]:
+        """Flatten every state field into byte reads.
+
+        Returns (byte read specs, [(state key, offset into read values)]).
+        """
+        reads: list[tuple[int, int]] = []
+        offsets: list[tuple[str, int]] = []
+        for key, field in self._layout():
+            offsets.append((key, len(reads)))
+            reads.extend(field.read_specs())
+        return reads, offsets
+
+    def decode_state(self, values: Sequence[int]) -> dict[str, int]:
+        state: dict[str, int] = {}
+        layout = self._layout()
+        pos = 0
+        for key, field in layout:
+            raw = values[pos : pos + field.size]
+            pos += field.size
+            state[key] = field.decode(raw)
+        return state
+
+    def is_done(self, state: dict[str, int]) -> bool:
+        return any(cond.is_done(state) for cond in self.done)
+
+
+def _fail(path: Path, msg: str) -> GameDefError:
+    return GameDefError(f"{path}: {msg}")
+
+
+def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
+    if not isinstance(table, dict):
+        raise _fail(path, f"{where} must be a table")
+    unknown = set(table) - {"address", "size", "encoding", "order", "complement"}
+    if unknown:
+        raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
+    address = table.get("address")
+    if not isinstance(address, int) or isinstance(address, bool) or address < 0:
+        raise _fail(path, f"{where}.address must be a non-negative integer")
+    size = table.get("size", 1)
+    if not isinstance(size, int) or isinstance(size, bool) or not 1 <= size <= 4:
+        raise _fail(path, f"{where}.size must be an integer in 1..4")
+    encoding = table.get("encoding", "binary")
+    if encoding not in _ENCODINGS:
+        raise _fail(path, f"{where}.encoding must be one of {sorted(_ENCODINGS)}")
+    order = table.get("order", "little")
+    if order not in _ORDERS:
+        raise _fail(path, f"{where}.order must be one of {sorted(_ORDERS)}")
+    complement = table.get("complement")
+    if complement is not None and (
+        not isinstance(complement, int) or isinstance(complement, bool) or complement < 0
+    ):
+        raise _fail(path, f"{where}.complement must be a non-negative integer")
+    return FieldSpec(
+        address=address,
+        size=size,
+        encoding=encoding,
+        order=order,
+        complement=complement,
+    )
+
+
+def load_game(path: str | Path) -> GameDef:
+    path = Path(path)
+    try:
+        raw = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        raise _fail(path, f"invalid TOML: {exc}") from exc
+
+    version = raw.get("schema_version")
+    if version != SCHEMA_VERSION:
+        raise _fail(path, f"schema_version must be {SCHEMA_VERSION}, got {version!r}")
+
+    game = raw.get("game")
+    if not isinstance(game, dict):
+        raise _fail(path, "missing [game] table")
+    name = game.get("name")
+    mame_set = game.get("mame_set")
+    if not isinstance(name, str) or not name:
+        raise _fail(path, "[game].name must be a non-empty string")
+    if not isinstance(mame_set, str) or not mame_set:
+        raise _fail(path, "[game].mame_set must be a non-empty string")
+    display_name = game.get("display_name", name)
+    if not isinstance(display_name, str):
+        raise _fail(path, "[game].display_name must be a string")
+    rotation = game.get("screen_rotation", 0)
+    if rotation not in _ROTATIONS:
+        raise _fail(path, f"[game].screen_rotation must be one of {sorted(_ROTATIONS)}")
+    unknown = set(game) - {"name", "mame_set", "display_name", "screen_rotation"}
+    if unknown:
+        raise _fail(path, f"[game] has unknown keys: {sorted(unknown)}")
+
+    inputs_raw = raw.get("inputs", {})
+    if not isinstance(inputs_raw, dict):
+        raise _fail(path, "[inputs] must be a table")
+    inputs: dict[str, tuple[str, str]] = {}
+    for token, spec in inputs_raw.items():
+        if (
+            not isinstance(spec, list)
+            or len(spec) != 2
+            or not all(isinstance(s, str) for s in spec)
+        ):
+            raise _fail(path, f"[inputs].{token} must be [port, field]")
+        inputs[token] = (spec[0], spec[1])
+
+    actions_raw = raw.get("actions")
+    if not isinstance(actions_raw, list) or not actions_raw:
+        raise _fail(path, "[[actions]] must be a non-empty array")
+    actions: list[ActionSpec] = []
+    seen_actions: set[str] = set()
+    for i, entry in enumerate(actions_raw):
+        if not isinstance(entry, dict):
+            raise _fail(path, f"actions[{i}] must be a table")
+        action_name = entry.get("name")
+        if not isinstance(action_name, str) or not action_name:
+            raise _fail(path, f"actions[{i}].name must be a non-empty string")
+        if action_name in seen_actions:
+            raise _fail(path, f"duplicate action name {action_name!r}")
+        seen_actions.add(action_name)
+        tokens = entry.get("inputs", [])
+        if not isinstance(tokens, list) or not all(isinstance(t, str) for t in tokens):
+            raise _fail(path, f"actions[{i}].inputs must be a list of strings")
+        for token in tokens:
+            if token not in inputs:
+                raise _fail(path, f"action {action_name!r} uses unknown input {token!r}")
+        unknown = set(entry) - {"name", "inputs"}
+        if unknown:
+            raise _fail(path, f"actions[{i}] has unknown keys: {sorted(unknown)}")
+        actions.append(ActionSpec(name=action_name, inputs=tuple(tokens)))
+
+    ram_raw = raw.get("ram")
+    if not isinstance(ram_raw, dict) or not ram_raw:
+        raise _fail(path, "missing [ram] table")
+    ram = {key: _parse_field(path, f"ram.{key}", val) for key, val in ram_raw.items()}
+
+    ghosts_raw = raw.get("ghosts", [])
+    if not isinstance(ghosts_raw, list):
+        raise _fail(path, "[[ghosts]] must be an array")
+    ghosts: list[GhostSpec] = []
+    seen_ghosts: set[str] = set()
+    for i, entry in enumerate(ghosts_raw):
+        if not isinstance(entry, dict):
+            raise _fail(path, f"ghosts[{i}] must be a table")
+        gname = entry.get("name")
+        if not isinstance(gname, str) or not gname:
+            raise _fail(path, f"ghosts[{i}].name must be a non-empty string")
+        if gname in seen_ghosts:
+            raise _fail(path, f"duplicate ghost name {gname!r}")
+        seen_ghosts.add(gname)
+        unknown = set(entry) - {"name", "x", "y", "state", "frightened"}
+        if unknown:
+            raise _fail(path, f"ghosts[{i}] has unknown keys: {sorted(unknown)}")
+        frightened = (
+            _parse_field(path, f"ghosts[{i}].frightened", entry["frightened"])
+            if "frightened" in entry
+            else None
+        )
+        ghosts.append(
+            GhostSpec(
+                name=gname,
+                x=_parse_field(path, f"ghosts[{i}].x", entry.get("x")),
+                y=_parse_field(path, f"ghosts[{i}].y", entry.get("y")),
+                state=_parse_field(path, f"ghosts[{i}].state", entry.get("state")),
+                frightened=frightened,
+            )
+        )
+
+    start_raw = raw.get("start", {})
+    if not isinstance(start_raw, dict):
+        raise _fail(path, "[start] must be a table")
+    unknown = set(start_raw) - {
+        "boot_frames",
+        "coin_frames",
+        "coin_gap_frames",
+        "start_frames",
+        "ready_frames",
+    }
+    if unknown:
+        raise _fail(path, f"[start] has unknown keys: {sorted(unknown)}")
+    for key, value in start_raw.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise _fail(path, f"[start].{key} must be a non-negative integer")
+    start = StartSpec(**start_raw)
+
+    reward_raw = raw.get("reward", {})
+    if not isinstance(reward_raw, dict):
+        raise _fail(path, "[reward] must be a table")
+    unknown = set(reward_raw) - _REWARD_KEYS
+    if unknown:
+        raise _fail(path, f"[reward] has unknown keys: {sorted(unknown)}")
+    for key, value in reward_raw.items():
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            raise _fail(path, f"[reward].{key} must be a number")
+    reward = RewardSpec(**reward_raw)
+
+    done_raw = raw.get("done", [])
+    if not isinstance(done_raw, list):
+        raise _fail(path, "[[done]] must be an array")
+    state_keys = set(ram) | {
+        f"{g.name}_{attr}" for g in ghosts for attr in ("x", "y", "state", "frightened")
+    }
+    done: list[DoneCondition] = []
+    for i, entry in enumerate(done_raw):
+        if not isinstance(entry, dict):
+            raise _fail(path, f"done[{i}] must be a table")
+        unknown = set(entry) - {"field", "op", "value"}
+        if unknown:
+            raise _fail(path, f"done[{i}] has unknown keys: {sorted(unknown)}")
+        field_name = entry.get("field")
+        if field_name not in state_keys:
+            raise _fail(path, f"done[{i}].field {field_name!r} is not a RAM field")
+        op = entry.get("op")
+        if op not in _OPS:
+            raise _fail(path, f"done[{i}].op must be one of {sorted(_OPS)}")
+        value = entry.get("value")
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise _fail(path, f"done[{i}].value must be an integer")
+        done.append(DoneCondition(field=field_name, op=op, value=value))
+
+    return GameDef(
+        schema_version=version,
+        name=name,
+        mame_set=mame_set,
+        display_name=display_name,
+        screen_rotation=rotation,
+        inputs=inputs,
+        actions=tuple(actions),
+        ram=ram,
+        ghosts=tuple(ghosts),
+        start=start,
+        reward=reward,
+        done=tuple(done),
+    )

@@ -1,0 +1,116 @@
+from pathlib import Path
+
+import pytest
+
+from killscreen.game import FieldSpec, GameDefError, load_game
+
+FIXTURE = Path(__file__).parent / "fixtures" / "dummy.toml"
+
+
+def test_loads_valid_definition():
+    game = load_game(FIXTURE)
+    assert game.name == "dummy"
+    assert game.mame_set == "dummy"
+    assert game.screen_rotation == 90
+    assert game.action_names() == ["noop", "up", "down"]
+    assert game.action_input_string("noop") == "noop"
+    assert game.action_input_string("up") == "up"
+    assert game.inputs["start"] == (":IN1", "1 Player Start")
+    assert game.start.boot_frames == 10
+    assert len(game.ghosts) == 1
+
+
+def test_decode_state_round_trip():
+    game = load_game(FIXTURE)
+    reads, offsets = game.read_specs()
+    assert len(offsets) == len(game.state_keys())
+    # Build a fake byte image at the read positions.
+    values = [0] * len(reads)
+    # score: 0x00 0x12 0x34 (BCD big) -> 1234
+    score_off = dict(offsets)["score"]
+    values[score_off : score_off + 3] = [0x00, 0x12, 0x34]
+    # dots_remaining: 16-bit little -> 0x1234
+    dots_off = dict(offsets)["dots_remaining"]
+    values[dots_off : dots_off + 2] = [0x34, 0x12]
+    # counter: 16-bit big -> 0x1234
+    counter_off = dict(offsets)["counter"]
+    values[counter_off : counter_off + 2] = [0x12, 0x34]
+    blinky_x_off = dict(offsets)["blinky_x"]
+    values[blinky_x_off] = 0x42
+
+    state = game.decode_state(values)
+    assert state["score"] == 1234
+    assert state["dots_remaining"] == 0x1234
+    assert state["counter"] == 0x1234
+    assert state["blinky_x"] == 0x42
+
+
+def test_decode_bcd():
+    assert FieldSpec(0, 3, encoding="bcd", order="big").decode([0x00, 0x12, 0x34]) == 1234
+    assert FieldSpec(0, 3, encoding="bcd", order="big").decode([0x99, 0x99, 0x90]) == 999990
+    assert FieldSpec(0, 3, encoding="bcd", order="little").decode([0x34, 0x12, 0x00]) == 1234
+    assert FieldSpec(0, 3, encoding="bcd", order="little").decode([0x00, 0x30, 0x00]) == 3000
+
+
+def test_complement_field():
+    field = FieldSpec(0, 1, complement=244)
+    assert field.decode([0]) == 244
+    assert field.decode([244]) == 0
+    assert field.decode([10]) == 234
+
+
+def test_decode_binary_orders():
+    assert FieldSpec(0, 2, order="little").decode([0x34, 0x12]) == 0x1234
+    assert FieldSpec(0, 2, order="big").decode([0x12, 0x34]) == 0x1234
+    assert FieldSpec(0, 1).decode([0x7F]) == 0x7F
+
+
+def test_done_conditions():
+    game = load_game(FIXTURE)
+    state = {k: 1 for k in game.state_keys()}
+    state["lives"] = 1
+    assert not game.is_done(state)
+    state["lives"] = 0
+    assert game.is_done(state)
+
+
+def _write(tmp_path: Path, text: str) -> Path:
+    p = tmp_path / "game.toml"
+    p.write_text(text)
+    return p
+
+
+BASE = FIXTURE.read_text()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "match"),
+    [
+        ("schema_version = 1", "schema_version = 2", "schema_version"),
+        ('mame_set = "dummy"', 'mame_set = ""', "mame_set"),
+        ("screen_rotation = 90", "screen_rotation = 45", "screen_rotation"),
+        ('inputs = ["up"]', 'inputs = ["bogus"]', "unknown input"),
+        ('encoding = "bcd"', 'encoding = "hex"', "encoding"),
+        ("size = 3, encoding", "size = 9, encoding", "size"),
+        ("time_penalty = -0.001", "bogus = 1.0", "unknown keys"),
+        ('field = "lives"', 'field = "nope"', "not a RAM field"),
+        ('op = "=="', 'op = "=>"', "op must be"),
+        ('value = 0', 'value = "zero"', "value must be"),
+    ],
+)
+def test_rejects_invalid_definitions(tmp_path, old, new, match):
+    text = BASE.replace(old, new)
+    assert text != BASE
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, text))
+
+
+def test_rejects_duplicate_actions(tmp_path):
+    text = BASE + '\n[[actions]]\nname = "up"\ninputs = ["up"]\n'
+    with pytest.raises(GameDefError, match="duplicate action"):
+        load_game(_write(tmp_path, text))
+
+
+def test_rejects_missing_game_table(tmp_path):
+    with pytest.raises(GameDefError, match=r"\[game\]"):
+        load_game(_write(tmp_path, "schema_version = 1\n"))

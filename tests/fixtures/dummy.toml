@@ -1,0 +1,58 @@
+schema_version = 1
+
+[game]
+name = "dummy"
+mame_set = "dummy"
+display_name = "Dummy"
+screen_rotation = 90
+
+[start]
+boot_frames = 10
+coin_frames = 2
+coin_gap_frames = 3
+start_frames = 2
+ready_frames = 5
+
+[inputs]
+up = [":IN0", "P1 Up"]
+down = [":IN0", "P1 Down"]
+coin = [":IN0", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[ram]
+score = { address = 0x100, size = 3, encoding = "bcd", order = "big" }
+lives = { address = 0x110 }
+level = { address = 0x111 }
+dots_remaining = { address = 0x112, size = 2, order = "little" }
+ghosts_eaten = { address = 0x114 }
+counter = { address = 0x115, size = 2, order = "big" }
+
+[[ghosts]]
+name = "blinky"
+x = { address = 0x200 }
+y = { address = 0x201 }
+state = { address = 0x202 }
+
+[reward]
+score_scale = 0.01
+dot_eaten = 1.0
+ghost_eaten = 2.0
+death_penalty = -5.0
+level_clear_bonus = 10.0
+time_penalty = -0.001
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0
