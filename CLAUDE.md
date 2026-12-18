@@ -74,6 +74,30 @@ Verified API details (0.289):
 - RAM: `devices[":maincpu"].spaces["program"]:read_u8/u16/u32(addr)`. Pac-Man
   work RAM starts at 0x4C00 (0x0000-0x3FFF is ROM).
 
+## Environment conventions (milestone 3)
+
+- `KillscreenEnv` observation: rotated upright (per `screen_rotation`), grayscale
+  luma, nearest-neighbor downscale to `obs_size` (default 84x84), stacked
+  channel-first `(stack_frames, H, W)` uint8. `obs_mode="pixels+ram"` returns a
+  Dict with `pixels` plus `ram` float32 features normalized to [0, 1] by each
+  field's max representable value.
+- `info` holds flat scalar metrics only (`score`, `level`, `lives`,
+  `dots_eaten`, `dots_remaining`, `ghosts_eaten`, `game_state`,
+  `level_substate`). Do not put nested dicts in `info`: gymnasium's vector env
+  batching rebuilds arrays per key and costs ~0.5 ms/step. Full decoded RAM
+  state is available as `env.last_state`.
+- Determinism controls default on: `sticky_action_prob=0.25` and
+  `start_delay_max_frames=30` (drawn from `self.np_random` in `reset`). Set
+  both to 0 for reproducible evaluation.
+- MAME nvram/cfg/state/snapshot dirs are isolated per session in the temp dir
+  so parallel instances cannot race or persist state.
+- Vector env: `make_vector_env(game, n, **kwargs)` wraps
+  `gymnasium.vector.AsyncVectorEnv` with `partial(KillscreenEnv, ...)` (game
+  must be a path/name, not a GameDef). Measured on this host (32 threads,
+  frame_skip=4): N=1 1403, N=4 3860, N=8 5213, N=16 6412 steps/s. Raw bridge
+  processes reach ~20k steps/s at N=16; AsyncVectorEnv IPC (~1 ms/step) is the
+  limit. Threads are worse (GIL).
+
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, training)

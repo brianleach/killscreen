@@ -149,6 +149,9 @@ class GameDef:
                 layout.append((f"{g.name}_frightened", g.frightened))
         return layout
 
+    def state_fields(self) -> list[tuple[str, FieldSpec]]:
+        return self._layout()
+
     def state_keys(self) -> list[str]:
         return [key for key, _ in self._layout()]
 

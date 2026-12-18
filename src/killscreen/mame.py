@@ -97,6 +97,13 @@ class MameBridge:
         os.mkfifo(resp_fifo)
         config_path = self._tmp / "config.lua"
         config_path.write_text(self._config_lua(req_fifo, resp_fifo))
+        # Per-session MAME dirs: parallel instances must not share nvram/cfg,
+        # and nothing persists between sessions.
+        dirs = {}
+        for name in ("nvram", "cfg", "state", "snapshot"):
+            d = self._tmp / name
+            d.mkdir()
+            dirs[name] = d
 
         env = os.environ.copy()
         env["KILLSCREEN_BRIDGE_CONFIG"] = str(config_path)
@@ -111,6 +118,14 @@ class MameBridge:
                     self.romset,
                     "-rompath",
                     self.rom_path,
+                    "-nvram_directory",
+                    str(dirs["nvram"]),
+                    "-cfg_directory",
+                    str(dirs["cfg"]),
+                    "-state_directory",
+                    str(dirs["state"]),
+                    "-snapshot_directory",
+                    str(dirs["snapshot"]),
                     "-video",
                     "none",
                     "-sound",

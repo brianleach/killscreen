@@ -1,0 +1,247 @@
+"""Gymnasium environment built from a Killscreen game definition."""
+
+from __future__ import annotations
+
+from collections import deque
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+from killscreen.game import FieldSpec, GameDef, load_game
+from killscreen.mame import MameBridge
+from killscreen.reward import compute_reward
+
+_ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
+
+
+def resolve_game(game: str | Path | GameDef) -> GameDef:
+    if isinstance(game, GameDef):
+        return game
+    if isinstance(game, Path):
+        return load_game(game)
+    candidate = Path(game)
+    if candidate.suffix == ".toml" or candidate.exists():
+        return load_game(candidate)
+    repo_games = Path(__file__).resolve().parents[2] / "games"
+    path = repo_games / f"{game}.toml"
+    if path.exists():
+        return load_game(path)
+    raise FileNotFoundError(f"no game definition named {game!r} (looked in {repo_games})")
+
+
+def _field_max(field: FieldSpec) -> float:
+    if field.encoding == "bcd":
+        value = 10 ** (2 * field.size) - 1
+    else:
+        value = 2 ** (8 * field.size) - 1
+    if field.complement is not None:
+        value = max(value, field.complement)
+    return float(value)
+
+
+class KillscreenEnv(gym.Env):
+    """Lockstep RL environment over stock MAME.
+
+    Observation: grayscale, downscaled, frame-stacked pixels (stack, H, W),
+    uint8 in [0, 255]. With obs_mode="pixels+ram" the observation is a Dict
+    with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
+
+    Determinism: arcade games are deterministic given the same inputs, so by
+    default sticky actions (repeat previous action with probability
+    sticky_action_prob) and a randomized start delay (0..start_delay_max_frames
+    frames after READY) are applied to break fixed-pattern memorization.
+    """
+
+    metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
+
+    def __init__(
+        self,
+        game: str | Path | GameDef = "pacman",
+        *,
+        frame_skip: int = 4,
+        stack_frames: int = 4,
+        obs_size: tuple[int, int] = (84, 84),
+        obs_mode: str = "pixels",
+        sticky_action_prob: float = 0.25,
+        start_delay_max_frames: int = 30,
+        max_episode_steps: int | None = None,
+        render_mode: str | None = None,
+    ) -> None:
+        super().__init__()
+        if frame_skip < 1:
+            raise ValueError("frame_skip must be >= 1")
+        if stack_frames < 1:
+            raise ValueError("stack_frames must be >= 1")
+        if obs_mode not in ("pixels", "pixels+ram"):
+            raise ValueError("obs_mode must be 'pixels' or 'pixels+ram'")
+        if not 0.0 <= sticky_action_prob <= 1.0:
+            raise ValueError("sticky_action_prob must be in [0, 1]")
+        if start_delay_max_frames < 0:
+            raise ValueError("start_delay_max_frames must be >= 0")
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(f"unsupported render_mode {render_mode!r}")
+        obs_h, obs_w = obs_size
+        if obs_h < 1 or obs_w < 1:
+            raise ValueError("obs_size must be positive")
+
+        self.game = resolve_game(game)
+        self.frame_skip = frame_skip
+        self.stack_frames = stack_frames
+        self.obs_size = (obs_h, obs_w)
+        self.obs_mode = obs_mode
+        self.sticky_action_prob = sticky_action_prob
+        self.start_delay_max_frames = start_delay_max_frames
+        self.max_episode_steps = max_episode_steps
+        self.render_mode = render_mode
+
+        self._bridge = MameBridge(self.game.mame_set, inputs=self.game.inputs)
+        self._bridge.start()
+        try:
+            self._init_spaces()
+        except Exception:
+            self._bridge.close()
+            raise
+
+    def _init_spaces(self) -> None:
+        info = self._bridge.info()
+        if info.rotation != self.game.screen_rotation:
+            raise ValueError(
+                f"game definition expects rotation {self.game.screen_rotation}, "
+                f"MAME reports {info.rotation}"
+            )
+        self._reads, _ = self.game.read_specs()
+        self._state_fields = self.game.state_fields()
+        self._state_max = np.array(
+            [_field_max(field) for _, field in self._state_fields], dtype=np.float32
+        )
+
+        rot = self.game.screen_rotation
+        upright_h, upright_w = (info.width, info.height) if rot in (90, 270) else (
+            info.height,
+            info.width,
+        )
+        self._upright_size = (upright_h, upright_w)
+        obs_h, obs_w = self.obs_size
+        self._row_idx = np.minimum(
+            ((np.arange(obs_h) + 0.5) * upright_h / obs_h).astype(np.int64), upright_h - 1
+        )
+        self._col_idx = np.minimum(
+            ((np.arange(obs_w) + 0.5) * upright_w / obs_w).astype(np.int64), upright_w - 1
+        )
+
+        pixel_space = spaces.Box(
+            0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8
+        )
+        self._pixel_space = pixel_space
+        if self.obs_mode == "pixels":
+            self.observation_space = pixel_space
+        else:
+            self.observation_space = spaces.Dict(
+                {
+                    "pixels": pixel_space,
+                    "ram": spaces.Box(
+                        0.0, 1.0, shape=(len(self._state_fields),), dtype=np.float32
+                    ),
+                }
+            )
+        self.action_space = spaces.Discrete(len(self.game.actions))
+
+    # -- observation helpers ----------------------------------------------
+
+    def _upright_rgb(self, pixels: np.ndarray) -> np.ndarray:
+        img = np.rot90(pixels, k=_ROT_K[self.game.screen_rotation])
+        r = ((img >> 16) & 0xFF).astype(np.uint8)
+        g = ((img >> 8) & 0xFF).astype(np.uint8)
+        b = (img & 0xFF).astype(np.uint8)
+        return np.stack([r, g, b], axis=-1)
+
+    def _preprocess(self, pixels: np.ndarray) -> np.ndarray:
+        img = np.rot90(pixels, k=_ROT_K[self.game.screen_rotation])
+        r = (img >> 16) & 0xFF
+        g = (img >> 8) & 0xFF
+        b = img & 0xFF
+        gray = ((r * 299 + g * 587 + b * 114) // 1000).astype(np.uint8)
+        return gray[self._row_idx][:, self._col_idx]
+
+    def _ram_features(self, state: dict[str, int]) -> np.ndarray:
+        raw = np.array([state[key] for key, _ in self._state_fields], dtype=np.float32)
+        return np.clip(raw / self._state_max, 0.0, 1.0)
+
+    def _obs(self) -> np.ndarray | dict[str, np.ndarray]:
+        pixels = np.stack(self._frames)
+        if self.obs_mode == "pixels":
+            return pixels
+        return {"pixels": pixels, "ram": self._ram_features(self._prev_state)}
+
+    def _info(self, state: dict[str, int]) -> dict:
+        # Flat scalars only: nested dicts make vector-env info batching slow.
+        return {
+            "score": state.get("score"),
+            "level": state.get("level"),
+            "lives": state.get("lives"),
+            "dots_eaten": state.get("dots_eaten"),
+            "dots_remaining": state.get("dots_remaining"),
+            "ghosts_eaten": state.get("ghosts_eaten"),
+            "game_state": state.get("game_state"),
+            "level_substate": state.get("level_substate"),
+        }
+
+    @property
+    def last_state(self) -> dict[str, int]:
+        """Full decoded RAM state from the most recent reset/step."""
+        return dict(self._prev_state)
+
+    # -- gym API -----------------------------------------------------------
+
+    def reset(
+        self, *, seed: int | None = None, options: dict | None = None
+    ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
+        super().reset(seed=seed)
+        self._bridge.reset()
+        s = self.game.start
+        self._bridge.step("noop", s.boot_frames)
+        self._bridge.step("coin", s.coin_frames)
+        self._bridge.step("noop", s.coin_gap_frames)
+        self._bridge.step("start", s.start_frames)
+        delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
+        values, pixels = self._bridge.step("noop", s.ready_frames + delay, reads=self._reads)
+        state = self.game.decode_state(values)
+        self._prev_state = state
+        self._steps = 0
+        self._last_action = 0
+        self._last_frame = pixels
+        frame = self._preprocess(pixels)
+        self._frames = deque([frame] * self.stack_frames, maxlen=self.stack_frames)
+        return self._obs(), self._info(state)
+
+    def step(
+        self, action: int
+    ) -> tuple[np.ndarray | dict[str, np.ndarray], float, bool, bool, dict]:
+        if not self.action_space.contains(action):
+            raise ValueError(f"invalid action {action!r}")
+        action = int(action)
+        if self.np_random.random() < self.sticky_action_prob:
+            action = self._last_action
+        self._last_action = action
+        action_str = self.game.action_input_string(self.game.actions[action].name)
+        values, pixels = self._bridge.step(action_str, self.frame_skip, reads=self._reads)
+        state = self.game.decode_state(values)
+        reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
+        terminated = self.game.is_done(state)
+        self._steps += 1
+        truncated = self.max_episode_steps is not None and self._steps >= self.max_episode_steps
+        self._prev_state = state
+        self._last_frame = pixels
+        self._frames.append(self._preprocess(pixels))
+        return self._obs(), float(reward), terminated, truncated, self._info(state)
+
+    def render(self) -> np.ndarray:
+        if self.render_mode == "rgb_array":
+            return self._upright_rgb(self._last_frame)
+        return None
+
+    def close(self) -> None:
+        self._bridge.close()
+        super().close()
