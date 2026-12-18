@@ -9,7 +9,7 @@ adding a game is mostly data, not code.
 
 - Never download, bundle, or commit ROMs, BIOS files, or save states derived
   from them. ROMs are bring-your-own. The ROM directory comes from the
-  `KILLSCREEN_ROM_PATH` env var (local value: `/workspace/games/retropie/roms/arcade`).
+  `KILLSCREEN_ROM_PATH` env var.
 - Never stub or fake the emulator. If MAME or the ROM path is missing, stop and
   report what to install or set.
 - Stock MAME only. Do not fork or patch the emulator; if we hit a wall, stop and
