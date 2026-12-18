@@ -1,0 +1,271 @@
+"""Evaluation helpers: episode runner, video recording, champion/candidate gate."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from killscreen.env import KillscreenEnv
+
+PolicyFn = Callable[[Any, dict], int]
+
+GATE_METRICS = ("mean_highest_level", "mean_score", "mean_dots_eaten", "mean_ghosts_eaten")
+
+
+def random_policy(n_actions: int, seed: int = 0) -> PolicyFn:
+    rng = np.random.default_rng(seed)
+
+    def policy(obs: Any, info: dict) -> int:
+        return int(rng.integers(n_actions))
+
+    return policy
+
+
+def checkpoint_policy(model: Any, device: str = "cuda") -> PolicyFn:
+    from killscreen.ppo import greedy_action
+
+    def policy(obs: Any, info: dict) -> int:
+        return greedy_action(model, obs, device=device)
+
+    return policy
+
+
+class _VideoWriter:
+    def __init__(self, path: str, width: int, height: int, fps: int) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.proc = subprocess.Popen(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-s",
+                f"{width}x{height}",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "23",
+                str(self.path),
+            ],
+            stdin=subprocess.PIPE,
+        )
+
+    def write(self, frame: np.ndarray) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(np.ascontiguousarray(frame, dtype=np.uint8).tobytes())
+
+    def close(self) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.close()
+        self.proc.wait()
+
+
+def run_episode(
+    env: KillscreenEnv,
+    policy: PolicyFn,
+    seed: int,
+    *,
+    max_steps: int = 10_000,
+    video_path: str | None = None,
+) -> dict[str, Any]:
+    obs, info = env.reset(seed=seed)
+    prev_dots = int(info["dots_eaten"] or 0)
+    prev_ghosts = int(info["ghosts_eaten"] or 0)
+    prev_level = int(info["level"] or 0)
+    dots_total = 0
+    ghosts_total = 0
+    levels_cleared = 0
+    highest_level = prev_level
+    ep_return = 0.0
+    steps = 0
+    terminated = False
+
+    writer = None
+    if video_path is not None:
+        frame = env.render()
+        writer = _VideoWriter(
+            video_path, frame.shape[1], frame.shape[0], fps=max(1, 60 // env.frame_skip)
+        )
+        writer.write(frame)
+
+    try:
+        while steps < max_steps:
+            action = policy(obs, info)
+            obs, reward, terminated, truncated, info = env.step(action)
+            steps += 1
+            ep_return += reward
+            dots = int(info["dots_eaten"] or 0)
+            dots_total += dots - prev_dots if dots >= prev_dots else dots
+            prev_dots = dots
+            ghosts = int(info["ghosts_eaten"] or 0)
+            ghosts_total += ghosts - prev_ghosts if ghosts >= prev_ghosts else ghosts
+            prev_ghosts = ghosts
+            level = int(info["level"] or 0)
+            levels_cleared += max(0, level - prev_level)
+            highest_level = max(highest_level, level)
+            prev_level = level
+            if writer is not None:
+                writer.write(env.render())
+            if terminated or truncated:
+                break
+    finally:
+        if writer is not None:
+            writer.close()
+
+    return {
+        "seed": seed,
+        "return": float(ep_return),
+        "score": int(info["score"] or 0),
+        "highest_level": highest_level + 1,
+        "levels_cleared": int(levels_cleared),
+        "dots_eaten": int(dots_total),
+        "ghosts_eaten": int(ghosts_total),
+        "steps": steps,
+        "terminated": bool(terminated),
+    }
+
+
+def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {"episodes": list(episodes)}
+    for key in (
+        "return",
+        "score",
+        "highest_level",
+        "levels_cleared",
+        "dots_eaten",
+        "ghosts_eaten",
+        "steps",
+    ):
+        vals = np.array([e[key] for e in episodes], dtype=np.float64)
+        out[f"mean_{key}"] = float(vals.mean())
+        out[f"median_{key}"] = float(np.median(vals))
+        out[f"min_{key}"] = float(vals.min())
+        out[f"max_{key}"] = float(vals.max())
+    return out
+
+
+def evaluate_policy(
+    game: str,
+    policy_factory: Callable[[int], PolicyFn],
+    seeds: Sequence[int],
+    *,
+    obs_mode: str = "pixels",
+    frame_skip: int = 4,
+    stack_frames: int = 4,
+    obs_size: tuple[int, int] = (84, 84),
+    sticky_action_prob: float = 0.0,
+    start_delay_max_frames: int = 0,
+    max_steps: int = 10_000,
+    video_path: str | None = None,
+    video_seed: int | None = None,
+) -> dict[str, Any]:
+    """Evaluate a policy on held-out seeds (deterministic by default)."""
+    env = KillscreenEnv(
+        game,
+        obs_mode=obs_mode,
+        frame_skip=frame_skip,
+        stack_frames=stack_frames,
+        obs_size=obs_size,
+        sticky_action_prob=sticky_action_prob,
+        start_delay_max_frames=start_delay_max_frames,
+        render_mode="rgb_array" if video_path is not None else None,
+    )
+    episodes = []
+    try:
+        for seed in seeds:
+            policy = policy_factory(seed)
+            record = video_path if (video_seed is None or seed == video_seed) else None
+            episodes.append(run_episode(env, policy, seed, max_steps=max_steps, video_path=record))
+    finally:
+        env.close()
+    return summarize(episodes)
+
+
+def parse_seeds(spec: str) -> list[int]:
+    """Parse '10000-10019' or '1,2,3' into a list of ints."""
+    seeds: list[int] = []
+    for part in spec.split(","):
+        if "-" in part:
+            lo, hi = part.split("-", 1)
+            seeds.extend(range(int(lo), int(hi) + 1))
+        else:
+            seeds.append(int(part))
+    return seeds
+
+
+def compare_summaries(
+    candidate: dict[str, Any], champion: dict[str, Any] | None
+) -> tuple[bool, str]:
+    """Champion/candidate rule: candidate must strictly beat champion on the
+    first metric in GATE_METRICS that differs. No champion means promote."""
+    if champion is None:
+        return True, "no champion yet"
+    for metric in GATE_METRICS:
+        cand = candidate[metric]
+        champ = champion[metric]
+        if cand > champ:
+            return True, f"candidate better on {metric} ({cand:.3f} vs {champ:.3f})"
+        if cand < champ:
+            return False, f"candidate worse on {metric} ({cand:.3f} vs {champ:.3f})"
+    return False, "tie on all gate metrics; champion kept"
+
+
+def gate_report(
+    candidate_label: str,
+    candidate: dict[str, Any],
+    champion_label: str | None,
+    champion: dict[str, Any] | None,
+    promote: bool,
+    reason: str,
+    seeds: Sequence[int],
+) -> str:
+    lines = [
+        "# Champion/candidate gate",
+        "",
+        f"- candidate: {candidate_label}",
+        f"- champion: {champion_label or '(none)'}",
+        f"- seeds: {len(seeds)} held-out episodes ({seeds[0]}..{seeds[-1]})",
+        f"- date: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- verdict: {'PROMOTE candidate' if promote else 'KEEP champion'} ({reason})",
+        "",
+        "| metric | champion | candidate | delta |",
+        "|---|---:|---:|---:|",
+    ]
+    for metric in (
+        "mean_highest_level",
+        "mean_score",
+        "mean_dots_eaten",
+        "mean_ghosts_eaten",
+        "mean_levels_cleared",
+        "mean_return",
+        "mean_steps",
+        "max_highest_level",
+    ):
+        cand = candidate.get(metric)
+        champ = champion.get(metric) if champion else None
+        cand_s = f"{cand:.2f}" if isinstance(cand, (int, float)) else "-"
+        champ_s = f"{champ:.2f}" if isinstance(champ, (int, float)) else "-"
+        delta_s = (
+            f"{cand - champ:+.2f}"
+            if isinstance(cand, (int, float)) and isinstance(champ, (int, float))
+            else "-"
+        )
+        lines.append(f"| {metric} | {champ_s} | {cand_s} | {delta_s} |")
+    lines.append("")
+    return "\n".join(lines)

@@ -1,0 +1,190 @@
+"""Train PPO on a Killscreen game with a champion/candidate gate.
+
+Usage:
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/train_ppo.py \
+      --obs-mode pixels+ram --total-timesteps 2000000
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import time
+from pathlib import Path
+
+import torch
+
+from killscreen.eval import (
+    checkpoint_policy,
+    compare_summaries,
+    evaluate_policy,
+    gate_report,
+    parse_seeds,
+)
+from killscreen.game import load_game
+from killscreen.ppo import PPOConfig, load_checkpoint, save_checkpoint, train
+from killscreen.vec import make_vector_env
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKPOINT_DIR = ROOT / "checkpoints"
+RUN_DIR = ROOT / "runs"
+REPORT_DIR = ROOT / "reports"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--game", default="pacman")
+    parser.add_argument("--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram"])
+    parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--stack-frames", type=int, default=4)
+    parser.add_argument("--obs-size", default="84x84")
+    parser.add_argument("--num-envs", type=int, default=16)
+    parser.add_argument("--total-timesteps", type=int, default=2_000_000)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--learning-rate", type=float, default=2.5e-4)
+    parser.add_argument("--num-steps", type=int, default=128)
+    parser.add_argument("--update-epochs", type=int, default=4)
+    parser.add_argument("--ent-coef", type=float, default=0.01)
+    parser.add_argument("--sticky-action-prob", type=float, default=0.25)
+    parser.add_argument("--start-delay-max-frames", type=int, default=30)
+    parser.add_argument("--run-name", default=None)
+    parser.add_argument("--checkpoint-every", type=int, default=500_000)
+    parser.add_argument("--gate-seeds", default="10000-10019")
+    parser.add_argument("--max-eval-steps", type=int, default=6000)
+    args = parser.parse_args()
+
+    obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
+    run_name = args.run_name or f"{args.game}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
+    ckpt_dir = CHECKPOINT_DIR / run_name
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    log_path = RUN_DIR / run_name / "train.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    champion_path = CHECKPOINT_DIR / "champion.pt"
+    gate_seeds = parse_seeds(args.gate_seeds)
+
+    config = PPOConfig(
+        total_timesteps=args.total_timesteps,
+        learning_rate=args.learning_rate,
+        num_steps=args.num_steps,
+        update_epochs=args.update_epochs,
+        ent_coef=args.ent_coef,
+        seed=args.seed,
+    )
+
+    log_file = log_path.open("a")
+
+    def log_fn(record: dict) -> None:
+        log_file.write(json.dumps(record) + "\n")
+        log_file.flush()
+
+    game_def = load_game(ROOT / "games" / f"{args.game}.toml")
+
+    def make_meta(model) -> dict:
+        return {
+            "game": args.game,
+            "obs_mode": args.obs_mode,
+            "frame_skip": args.frame_skip,
+            "stack_frames": args.stack_frames,
+            "obs_size": [obs_h, obs_w],
+            "obs_shape": [args.stack_frames, obs_h, obs_w],
+            "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
+            "n_actions": len(game_def.actions),
+        }
+
+    def eval_checkpoint(path: Path, label: str) -> dict:
+        model, meta = load_checkpoint(str(path), device="cuda")
+        summary = evaluate_policy(
+            meta["game"],
+            lambda seed: checkpoint_policy(model, device="cuda"),
+            gate_seeds,
+            obs_mode=meta["obs_mode"],
+            frame_skip=meta["frame_skip"],
+            stack_frames=meta["stack_frames"],
+            obs_size=tuple(meta["obs_size"]),
+            sticky_action_prob=0.0,
+            start_delay_max_frames=0,
+            max_steps=args.max_eval_steps,
+        )
+        summary["label"] = label
+        return summary
+
+    def on_checkpoint(step: int, model, cfg: PPOConfig) -> None:
+        meta = make_meta(model)
+        cand_path = ckpt_dir / f"step_{step:07d}.pt"
+        save_checkpoint(str(cand_path), model, cfg, meta=meta)
+        candidate = eval_checkpoint(cand_path, str(cand_path.relative_to(ROOT)))
+        champion = None
+        champion_label = None
+        if champion_path.exists():
+            champion = eval_checkpoint(champion_path, "checkpoints/champion.pt")
+            champion_label = champion["label"]
+        promote, reason = compare_summaries(candidate, champion)
+        report = gate_report(
+            candidate["label"], candidate, champion_label, champion, promote, reason, gate_seeds
+        )
+        report_path = REPORT_DIR / f"{run_name}_gate_step{step:07d}.md"
+        report_path.write_text(report)
+        if promote:
+            shutil.copyfile(cand_path, champion_path)
+        summary = {
+            "type": "gate",
+            "step": step,
+            "promote": promote,
+            "reason": reason,
+            "candidate": {k: v for k, v in candidate.items() if k != "episodes"},
+            "champion": {k: v for k, v in champion.items() if k != "episodes"}
+            if champion
+            else None,
+            "report": str(report_path.relative_to(ROOT)),
+        }
+        log_fn(summary)
+        print(
+            f"[gate step {step}] promote={promote} ({reason}); "
+            f"cand level {candidate['mean_highest_level']:.2f} score {candidate['mean_score']:.0f}",
+            flush=True,
+        )
+
+    def on_update(step: int, stats: dict) -> None:
+        if step % (config.num_steps * args.num_envs * 10) == 0:
+            print(
+                f"step {step:>9d} sps {stats['sps']:>5d} "
+                f"ep_return {stats['mean_return']:8.1f} score {stats['mean_score']:7.1f} "
+                f"level {stats['mean_highest_level']:.2f} (max {stats['max_highest_level']:.0f}) "
+                f"dots {stats['mean_dots_eaten']:5.1f} ghosts {stats['mean_ghosts_eaten']:.2f}",
+                flush=True,
+            )
+
+    def env_fn():
+        return make_vector_env(
+            args.game,
+            num_envs=args.num_envs,
+            obs_mode=args.obs_mode,
+            frame_skip=args.frame_skip,
+            stack_frames=args.stack_frames,
+            obs_size=(obs_h, obs_w),
+            sticky_action_prob=args.sticky_action_prob,
+            start_delay_max_frames=args.start_delay_max_frames,
+        )
+
+    print(
+        f"run {run_name}: game={args.game} obs={args.obs_mode} envs={args.num_envs} "
+        f"steps={args.total_timesteps} device={'cuda' if torch.cuda.is_available() else 'cpu'}",
+        flush=True,
+    )
+    try:
+        train(
+            env_fn,
+            config,
+            log_fn=log_fn,
+            on_update=on_update,
+            on_checkpoint=on_checkpoint,
+            checkpoint_every=args.checkpoint_every,
+        )
+    finally:
+        log_file.close()
+
+
+if __name__ == "__main__":
+    main()

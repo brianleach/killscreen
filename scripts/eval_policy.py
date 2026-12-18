@@ -1,0 +1,109 @@
+"""Evaluate a random policy or a PPO checkpoint; optionally record a video.
+
+Usage:
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
+      --policy random --seeds 10000-10019
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
+      --policy checkpoints/champion.pt --seeds 10000-10019 --video runs/champion.mp4
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from killscreen.env import resolve_game
+from killscreen.eval import (
+    checkpoint_policy,
+    evaluate_policy,
+    parse_seeds,
+    random_policy,
+)
+from killscreen.ppo import load_checkpoint
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--policy", required=True, help="'random' or a checkpoint path")
+    parser.add_argument("--game", default="pacman")
+    parser.add_argument("--seeds", default="10000-10019")
+    parser.add_argument("--max-steps", type=int, default=10_000)
+    parser.add_argument(
+        "--video", default=None, help="mp4 output path (first seed or --video-seed)"
+    )
+    parser.add_argument("--video-seed", type=int, default=None)
+    parser.add_argument("--out", default=None, help="optional JSON summary path")
+    # Used only for the random policy; checkpoints carry their own env settings.
+    parser.add_argument("--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram"])
+    parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--stack-frames", type=int, default=4)
+    parser.add_argument("--obs-size", default="84x84")
+    args = parser.parse_args()
+
+    seeds = parse_seeds(args.seeds)
+    obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
+
+    if args.policy == "random":
+        game_def = resolve_game(ROOT / "games" / f"{args.game}.toml")
+        policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
+        env_kwargs = {
+            "obs_mode": args.obs_mode,
+            "frame_skip": args.frame_skip,
+            "stack_frames": args.stack_frames,
+            "obs_size": (obs_h, obs_w),
+        }
+        label = "random"
+    else:
+        model, meta = load_checkpoint(args.policy, device="cuda")
+        policy_factory = lambda seed: checkpoint_policy(model, device="cuda")  # noqa: E731
+        env_kwargs = {
+            "obs_mode": meta["obs_mode"],
+            "frame_skip": meta["frame_skip"],
+            "stack_frames": meta["stack_frames"],
+            "obs_size": tuple(meta["obs_size"]),
+        }
+        label = args.policy
+
+    summary = evaluate_policy(
+        args.game,
+        policy_factory,
+        seeds,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        max_steps=args.max_steps,
+        video_path=args.video,
+        video_seed=args.video_seed,
+        **env_kwargs,
+    )
+    summary["label"] = label
+
+    print(f"policy: {label}  seeds: {len(seeds)}  game: {args.game}")
+    print(
+        f"highest level  mean {summary['mean_highest_level']:.2f}  "
+        f"max {summary['max_highest_level']:.0f}"
+    )
+    print(f"score          mean {summary['mean_score']:.1f}  median {summary['median_score']:.1f}")
+    print(
+        f"dots eaten     mean {summary['mean_dots_eaten']:.1f}  "
+        f"ghosts eaten mean {summary['mean_ghosts_eaten']:.2f}"
+    )
+    print(
+        f"levels cleared mean {summary['mean_levels_cleared']:.2f}  "
+        f"steps mean {summary['mean_steps']:.0f}"
+    )
+    print(
+        f"return         mean {summary['mean_return']:.1f}  "
+        f"per-seed highest levels: {[e['highest_level'] for e in summary['episodes']]}"
+    )
+    if args.video:
+        print(f"video: {args.video}")
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
