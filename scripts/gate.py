@@ -1,0 +1,83 @@
+"""Champion/candidate gate: compare two checkpoints on fixed held-out seeds.
+
+Usage:
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/gate.py \
+      --candidate checkpoints/<run>/step_0005000.pt --promote
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+from pathlib import Path
+
+from killscreen.eval import (
+    checkpoint_policy,
+    compare_summaries,
+    evaluate_policy,
+    gate_report,
+    parse_seeds,
+)
+from killscreen.ppo import load_checkpoint
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAMPION = ROOT / "checkpoints" / "champion.pt"
+
+
+def eval_ckpt(path: Path, seeds: list[int], max_steps: int) -> dict:
+    model, meta = load_checkpoint(str(path), device="cuda")
+    summary = evaluate_policy(
+        meta["game"],
+        lambda seed: checkpoint_policy(model, device="cuda"),
+        seeds,
+        obs_mode=meta["obs_mode"],
+        frame_skip=meta["frame_skip"],
+        stack_frames=meta["stack_frames"],
+        obs_size=tuple(meta["obs_size"]),
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        max_steps=max_steps,
+    )
+    summary["label"] = str(path)
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--champion", default=str(CHAMPION))
+    parser.add_argument("--seeds", default="10000-10019")
+    parser.add_argument("--max-steps", type=int, default=10_000)
+    parser.add_argument(
+        "--promote", action="store_true", help="copy candidate over champion if it wins"
+    )
+    parser.add_argument("--report", default=None)
+    args = parser.parse_args()
+
+    seeds = parse_seeds(args.seeds)
+    cand_path = Path(args.candidate)
+    champ_path = Path(args.champion)
+    candidate = eval_ckpt(cand_path, seeds, args.max_steps)
+    champion = eval_ckpt(champ_path, seeds, args.max_steps) if champ_path.exists() else None
+    promote, reason = compare_summaries(candidate, champion)
+    report = gate_report(
+        candidate["label"],
+        candidate,
+        champion["label"] if champion else None,
+        champion,
+        promote,
+        reason,
+        seeds,
+    )
+    print(report)
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(report)
+        print(f"report written: {args.report}")
+    if args.promote and promote:
+        shutil.copyfile(cand_path, champ_path)
+        print(f"promoted: {cand_path} -> {champ_path}")
+
+
+if __name__ == "__main__":
+    main()

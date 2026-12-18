@@ -1,0 +1,399 @@
+"""Single-file CleanRL-style PPO.
+
+Decoupled from the Killscreen env package: this module only knows Gymnasium
+vector envs (Box pixel observations, or a Dict with "pixels" and "ram") and
+PyTorch. Any pipeline can drive it with its own env factory.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.distributions import Categorical
+
+
+@dataclass
+class PPOConfig:
+    total_timesteps: int = 2_000_000
+    learning_rate: float = 2.5e-4
+    num_steps: int = 128
+    update_epochs: int = 4
+    num_minibatches: int = 4
+    gamma: float = 0.99
+    gae_lambda: float = 0.95
+    clip_coef: float = 0.2
+    ent_coef: float = 0.01
+    vf_coef: float = 0.5
+    max_grad_norm: float = 0.5
+    anneal_lr: bool = True
+    seed: int = 1
+    device: str = "auto"
+
+
+class _Encoder(nn.Module):
+    """Small nature-CNN over stacked frames, optionally with RAM features."""
+
+    def __init__(self, obs_space: gym.Space, features_dim: int = 512) -> None:
+        super().__init__()
+        if isinstance(obs_space, gym.spaces.Dict):
+            pixel_space = obs_space["pixels"]
+            self.ram_dim = int(np.prod(obs_space["ram"].shape))
+        else:
+            pixel_space = obs_space
+            self.ram_dim = 0
+        channels, height, width = pixel_space.shape
+        self.conv = nn.Sequential(
+            nn.Conv2d(channels, 32, kernel_size=8, stride=4),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, kernel_size=4, stride=2),
+            nn.ReLU(),
+            nn.Conv2d(64, 64, kernel_size=3, stride=1),
+            nn.ReLU(),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            conv_out = self.conv(torch.zeros(1, channels, height, width)).shape[1]
+        self.fc = nn.Sequential(
+            nn.Linear(conv_out + self.ram_dim, features_dim),
+            nn.ReLU(),
+        )
+
+    def forward(self, obs: torch.Tensor | dict[str, torch.Tensor]) -> torch.Tensor:
+        if isinstance(obs, dict):
+            pixels = obs["pixels"].float() / 255.0
+            features = self.conv(pixels)
+            return self.fc(torch.cat([features, obs["ram"].float()], dim=1))
+        return self.fc(self.conv(obs.float() / 255.0))
+
+
+class ActorCritic(nn.Module):
+    def __init__(self, obs_space: gym.Space, n_actions: int) -> None:
+        super().__init__()
+        self.actor = nn.Sequential(_Encoder(obs_space), nn.Linear(512, n_actions))
+        self.critic = nn.Sequential(_Encoder(obs_space), nn.Linear(512, 1))
+        for module in self.modules():
+            if isinstance(module, (nn.Conv2d, nn.Linear)):
+                nn.init.orthogonal_(module.weight, gain=np.sqrt(2))
+                nn.init.constant_(module.bias, 0.0)
+        nn.init.orthogonal_(self.actor[-1].weight, gain=0.01)
+        nn.init.orthogonal_(self.critic[-1].weight, gain=1.0)
+
+    def get_value(self, obs: Any) -> torch.Tensor:
+        return self.critic(obs).squeeze(-1)
+
+    def get_action_and_value(
+        self, obs: Any, action: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        logits = self.actor(obs)
+        dist = Categorical(logits=logits)
+        if action is None:
+            action = dist.sample()
+        return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
+
+
+def _obs_to_tensor(obs: Any, device: torch.device) -> Any:
+    if isinstance(obs, dict):
+        return {k: torch.as_tensor(v, device=device) for k, v in obs.items()}
+    return torch.as_tensor(obs, device=device)
+
+
+def _batch_obs(obs: Any, device: torch.device) -> Any:
+    if isinstance(obs, dict):
+        return {k: _obs_to_tensor(v, device) for k, v in obs.items()}
+    return _obs_to_tensor(obs, device)
+
+
+def train(
+    env_fn: Callable[[], gym.vector.VectorEnv],
+    config: PPOConfig,
+    *,
+    on_update: Callable[[int, dict[str, Any]], None] | None = None,
+    on_checkpoint: Callable[[int, ActorCritic, PPOConfig], None] | None = None,
+    checkpoint_every: int = 250_000,
+    log_fn: Callable[[dict[str, Any]], None] | None = None,
+) -> ActorCritic:
+    """Train PPO on a vector env built by env_fn.
+
+    Episode metrics are read from the env's info dicts: score, level,
+    dots_eaten, ghosts_eaten, dots_remaining. Episode return is the sum of
+    env rewards. Calls on_checkpoint(global_step, model, config) every
+    checkpoint_every timesteps; on_update(global_step, stats) per update;
+    log_fn(record) for JSONL logging.
+    """
+    torch.manual_seed(config.seed)
+    np.random.seed(config.seed)
+    device = torch.device(
+        config.device
+        if config.device != "auto"
+        else ("cuda" if torch.cuda.is_available() else "cpu")
+    )
+    env = env_fn()
+    num_envs = env.num_envs
+    batch_size = config.num_steps * num_envs
+    minibatch_size = max(1, batch_size // config.num_minibatches)
+    n_updates = config.total_timesteps // batch_size
+
+    model = ActorCritic(env.single_observation_space, env.single_action_space.n).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate, eps=1e-5)
+
+    obs, infos = env.reset(seed=config.seed)
+    next_obs = obs
+
+    # Per-env episode trackers.
+    ep_returns = np.zeros(num_envs, dtype=np.float64)
+    ep_lengths = np.zeros(num_envs, dtype=np.int64)
+    ep_dots = np.zeros(num_envs, dtype=np.int64)
+    ep_ghosts = np.zeros(num_envs, dtype=np.int64)
+    ep_levels_cleared = np.zeros(num_envs, dtype=np.int64)
+    ep_highest_level = np.zeros(num_envs, dtype=np.int64)
+    prev_dots = np.zeros(num_envs, dtype=np.int64)
+    prev_ghosts = np.zeros(num_envs, dtype=np.int64)
+    prev_level = np.zeros(num_envs, dtype=np.int64)
+
+    recent_returns: deque[float] = deque(maxlen=50)
+    recent_scores: deque[float] = deque(maxlen=50)
+    recent_levels: deque[float] = deque(maxlen=50)
+    recent_dots: deque[float] = deque(maxlen=50)
+    recent_ghosts: deque[float] = deque(maxlen=50)
+    recent_cleared: deque[float] = deque(maxlen=50)
+    global_step = 0
+    start_time = time.perf_counter()
+    last_checkpoint = 0
+
+    obs_shape = env.single_observation_space
+    if isinstance(obs_shape, gym.spaces.Dict):
+        buf_obs: Any = {
+            k: torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.uint8)
+            if v.dtype == np.uint8
+            else torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.float32)
+            for k, v in obs_shape.spaces.items()
+        }
+    else:
+        buf_obs = torch.zeros((config.num_steps, num_envs, *obs_shape.shape), dtype=torch.uint8)
+    buf_actions = torch.zeros((config.num_steps, num_envs), dtype=torch.long)
+    buf_logprobs = torch.zeros((config.num_steps, num_envs))
+    buf_rewards = torch.zeros((config.num_steps, num_envs))
+    buf_dones = torch.zeros((config.num_steps, num_envs))
+    buf_values = torch.zeros((config.num_steps, num_envs))
+
+    for update in range(1, n_updates + 1):
+        if config.anneal_lr:
+            frac = 1.0 - (update - 1.0) / n_updates
+            optimizer.param_groups[0]["lr"] = frac * config.learning_rate
+
+        for step in range(config.num_steps):
+            global_step += num_envs
+            buf_obs_step = _obs_to_tensor(next_obs, device)
+            with torch.no_grad():
+                action, logprob, _, value = model.get_action_and_value(buf_obs_step)
+            if isinstance(buf_obs, dict):
+                for k in buf_obs:
+                    buf_obs[k][step] = torch.as_tensor(next_obs[k])
+            else:
+                buf_obs[step] = torch.as_tensor(next_obs)
+            buf_actions[step] = action.cpu()
+            buf_logprobs[step] = logprob.cpu()
+            buf_values[step] = value.cpu()
+
+            next_obs, reward, terminations, truncations, infos = env.step(action.cpu().numpy())
+            done = np.logical_or(terminations, truncations)
+            buf_rewards[step] = torch.as_tensor(reward, dtype=torch.float32)
+            buf_dones[step] = torch.as_tensor(done, dtype=torch.float32)
+
+            ep_returns += reward
+            ep_lengths += 1
+
+            # Track per-level counters (dots_eaten / ghosts_eaten reset on new
+            # level / new energizer, so negative deltas mean a reset).
+            cur_dots = np.asarray(infos.get("dots_eaten", np.zeros(num_envs)), dtype=np.int64)
+            cur_ghosts = np.asarray(infos.get("ghosts_eaten", np.zeros(num_envs)), dtype=np.int64)
+            cur_level = np.asarray(infos.get("level", np.zeros(num_envs)), dtype=np.int64)
+            dots_delta = np.where(cur_dots >= prev_dots, cur_dots - prev_dots, cur_dots)
+            ghost_delta = np.where(cur_ghosts >= prev_ghosts, cur_ghosts - prev_ghosts, cur_ghosts)
+            ep_dots += dots_delta
+            ep_ghosts += ghost_delta
+            ep_levels_cleared += np.maximum(0, cur_level - prev_level)
+            ep_highest_level = np.maximum(ep_highest_level, cur_level)
+            prev_dots, prev_ghosts, prev_level = cur_dots, cur_ghosts, cur_level
+
+            final_infos = infos.get("final_info")
+            for i in range(num_envs):
+                if not done[i]:
+                    continue
+                fi = final_infos[i] if final_infos is not None else None
+                final_score = fi.get("score") if fi else infos.get("score", [0] * num_envs)[i]
+                final_level = fi.get("level") if fi else cur_level[i]
+                highest = max(int(ep_highest_level[i]), int(final_level or 0))
+                record = {
+                    "type": "episode",
+                    "step": global_step,
+                    "env": i,
+                    "return": float(ep_returns[i]),
+                    "score": int(final_score or 0),
+                    "level": int(final_level or 0),
+                    "highest_level": highest + 1,
+                    "levels_cleared": int(ep_levels_cleared[i]),
+                    "dots_eaten": int(ep_dots[i]),
+                    "ghosts_eaten": int(ep_ghosts[i]),
+                    "length": int(ep_lengths[i]),
+                }
+                if log_fn is not None:
+                    log_fn(record)
+                recent_returns.append(record["return"])
+                recent_scores.append(record["score"])
+                recent_levels.append(record["highest_level"])
+                recent_dots.append(record["dots_eaten"])
+                recent_ghosts.append(record["ghosts_eaten"])
+                recent_cleared.append(record["levels_cleared"])
+                ep_returns[i] = 0.0
+                ep_lengths[i] = 0
+                ep_dots[i] = 0
+                ep_ghosts[i] = 0
+                ep_levels_cleared[i] = 0
+                ep_highest_level[i] = 0
+
+        with torch.no_grad():
+            next_value = model.get_value(_obs_to_tensor(next_obs, device)).cpu()
+        advantages = torch.zeros_like(buf_rewards)
+        lastgaelam = torch.zeros(num_envs)
+        for t in reversed(range(config.num_steps)):
+            if t == config.num_steps - 1:
+                nextnonterminal = 1.0 - torch.as_tensor(done, dtype=torch.float32)
+                nextvalues = next_value
+            else:
+                nextnonterminal = 1.0 - buf_dones[t + 1]
+                nextvalues = buf_values[t + 1]
+            delta = buf_rewards[t] + config.gamma * nextvalues * nextnonterminal - buf_values[t]
+            lastgaelam = delta + config.gamma * config.gae_lambda * nextnonterminal * lastgaelam
+            advantages[t] = lastgaelam
+        returns = advantages + buf_values
+
+        flat_obs = (
+            {k: v.reshape((-1, *v.shape[2:])) for k, v in buf_obs.items()}
+            if isinstance(buf_obs, dict)
+            else buf_obs.reshape((-1, *buf_obs.shape[2:]))
+        )
+        flat_actions = buf_actions.reshape(-1)
+        flat_logprobs = buf_logprobs.reshape(-1)
+        flat_advantages = advantages.reshape(-1)
+        flat_returns = returns.reshape(-1)
+
+        pg_losses, v_losses, entropy_losses = [], [], []
+        indices = np.arange(batch_size)
+        for _ in range(config.update_epochs):
+            np.random.shuffle(indices)
+            for start in range(0, batch_size, minibatch_size):
+                mb = indices[start : start + minibatch_size]
+                mb_obs = (
+                    {k: v[mb] for k, v in flat_obs.items()}
+                    if isinstance(flat_obs, dict)
+                    else flat_obs[mb]
+                )
+                mb_obs = _batch_obs(mb_obs, device)
+                _, newlogprob, entropy, newvalue = model.get_action_and_value(
+                    mb_obs, flat_actions[mb].to(device)
+                )
+                logratio = newlogprob - flat_logprobs[mb].to(device)
+                ratio = logratio.exp()
+                mb_adv = flat_advantages[mb].to(device)
+                mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
+                pg_loss1 = -mb_adv * ratio
+                pg_loss2 = -mb_adv * torch.clamp(ratio, 1 - config.clip_coef, 1 + config.clip_coef)
+                pg_loss = torch.max(pg_loss1, pg_loss2).mean()
+                v_loss = 0.5 * ((newvalue - flat_returns[mb].to(device)) ** 2).mean()
+                entropy_loss = entropy.mean()
+                loss = pg_loss - config.ent_coef * entropy_loss + config.vf_coef * v_loss
+                optimizer.zero_grad()
+                loss.backward()
+                nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
+                optimizer.step()
+                pg_losses.append(pg_loss.item())
+                v_losses.append(v_loss.item())
+                entropy_losses.append(entropy_loss.item())
+
+        stats = {
+            "type": "update",
+            "step": global_step,
+            "sps": int(global_step / max(time.perf_counter() - start_time, 1e-9)),
+            "pg_loss": float(np.mean(pg_losses)),
+            "v_loss": float(np.mean(v_losses)),
+            "entropy": float(np.mean(entropy_losses)),
+            "mean_return": float(np.mean(recent_returns)) if recent_returns else 0.0,
+            "mean_score": float(np.mean(recent_scores)) if recent_scores else 0.0,
+            "mean_highest_level": float(np.mean(recent_levels)) if recent_levels else 0.0,
+            "max_highest_level": float(np.max(recent_levels)) if recent_levels else 0.0,
+            "mean_dots_eaten": float(np.mean(recent_dots)) if recent_dots else 0.0,
+            "mean_ghosts_eaten": float(np.mean(recent_ghosts)) if recent_ghosts else 0.0,
+            "mean_levels_cleared": float(np.mean(recent_cleared)) if recent_cleared else 0.0,
+        }
+        if log_fn is not None:
+            log_fn(stats)
+        if on_update is not None:
+            on_update(global_step, stats)
+        if on_checkpoint is not None and global_step - last_checkpoint >= checkpoint_every:
+            last_checkpoint = global_step
+            on_checkpoint(global_step, model, config)
+
+    if on_checkpoint is not None and global_step > last_checkpoint:
+        on_checkpoint(global_step, model, config)
+    env.close()
+    return model
+
+
+def save_checkpoint(
+    path: str,
+    model: ActorCritic,
+    config: PPOConfig,
+    *,
+    meta: dict[str, Any] | None = None,
+) -> None:
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(),
+            "config": asdict(config),
+            "meta": meta or {},
+        },
+        path,
+    )
+
+
+def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[str, Any]]:
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    meta = ckpt.get("meta", {})
+    obs_space = _space_from_meta(meta)
+    n_actions = meta["n_actions"]
+    model = ActorCritic(obs_space, n_actions).to(device)
+    model.load_state_dict(ckpt["model_state_dict"])
+    model.eval()
+    return model, meta
+
+
+def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
+    obs_shape = meta["obs_shape"]
+    if meta["obs_mode"] == "pixels":
+        return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)
+    return gym.spaces.Dict(
+        {
+            "pixels": gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8),
+            "ram": gym.spaces.Box(0.0, 1.0, shape=(meta["ram_dim"],), dtype=np.float32),
+        }
+    )
+
+
+def greedy_action(model: ActorCritic, obs: Any, device: str = "cpu") -> int:
+    with torch.no_grad():
+        obs_t = _obs_to_tensor(obs, torch.device(device))
+        logits = model.actor(
+            obs_t.unsqueeze(0)
+            if not isinstance(obs_t, dict)
+            else {k: v.unsqueeze(0) for k, v in obs_t.items()}
+        )
+        return int(logits.argmax(dim=-1).item())
