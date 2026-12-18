@@ -1,0 +1,15 @@
+# ROMs and anything derived from them are bring-your-own. Never commit these.
+roms/
+*.zip
+states/
+checkpoints/
+data/
+runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
