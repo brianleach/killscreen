@@ -1,0 +1,30 @@
+[project]
+name = "killscreen"
+version = "0.1.0"
+description = "Gymnasium RL environments for golden-age arcade games on stock MAME"
+readme = "README.md"
+authors = [
+    { name = "Brian Leach" }
+]
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium>=0.29",
+    "numpy>=1.26",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
