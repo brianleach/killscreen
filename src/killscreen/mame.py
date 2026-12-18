@@ -1,0 +1,298 @@
+"""Lockstep client for stock MAME via the killscreen_bridge.lua script.
+
+Transport: two named pipes (FIFOs). Stock MAME's Lua has no sockets; a FIFO pair
+is the simplest reliable channel. The Lua script blocks on the request FIFO
+between commands, so emulation does not advance until Python asks for frames.
+"""
+
+from __future__ import annotations
+
+import os
+import select
+import shutil
+import subprocess
+import tempfile
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+BRIDGE_LUA = Path(__file__).resolve().parents[2] / "mame" / "killscreen_bridge.lua"
+
+# Pac-Man default input tokens. Milestone 2 moves this into the game definition.
+PACMAN_INPUTS: dict[str, tuple[str, str]] = {
+    "up": (":IN0", "P1 Up"),
+    "down": (":IN0", "P1 Down"),
+    "left": (":IN0", "P1 Left"),
+    "right": (":IN0", "P1 Right"),
+    "coin": (":IN0", "Coin 1"),
+    "start": (":IN1", "1 Player Start"),
+}
+
+
+@dataclass(frozen=True)
+class ScreenInfo:
+    width: int
+    height: int
+    rotation: int
+    flipx: bool
+    flipy: bool
+
+
+class MameBridgeError(RuntimeError):
+    pass
+
+
+class MameBridge:
+    """One MAME process in lockstep with Python."""
+
+    def __init__(
+        self,
+        romset: str,
+        *,
+        rom_path: str | None = None,
+        inputs: dict[str, tuple[str, str]] | None = None,
+        boot_delay: float = 1.0,
+        reset_frames: int = 60,
+        mame_bin: str = "mame",
+        timeout: float = 60.0,
+    ) -> None:
+        self.romset = romset
+        self.rom_path = rom_path or os.environ.get("KILLSCREEN_ROM_PATH")
+        if not self.rom_path:
+            raise MameBridgeError(
+                "KILLSCREEN_ROM_PATH is not set. Point it at your MAME ROM directory."
+            )
+        self.inputs = PACMAN_INPUTS if inputs is None else inputs
+        self.boot_delay = boot_delay
+        self.reset_frames = reset_frames
+        self.mame_bin = mame_bin
+        self.timeout = timeout
+
+        self._tmp: Path | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._req_fd: int | None = None
+        self._resp_fd: int | None = None
+        self._buf = bytearray()
+        self._stderr_path: Path | None = None
+
+    # -- lifecycle ---------------------------------------------------------
+
+    def __enter__(self) -> MameBridge:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def start(self) -> None:
+        if self._proc is not None:
+            raise MameBridgeError("bridge already started")
+        self._tmp = Path(tempfile.mkdtemp(prefix="killscreen-"))
+        req_fifo = self._tmp / "req.fifo"
+        resp_fifo = self._tmp / "resp.fifo"
+        os.mkfifo(req_fifo)
+        os.mkfifo(resp_fifo)
+        config_path = self._tmp / "config.lua"
+        config_path.write_text(self._config_lua(req_fifo, resp_fifo))
+
+        env = os.environ.copy()
+        env["KILLSCREEN_BRIDGE_CONFIG"] = str(config_path)
+        env["SDL_VIDEODRIVER"] = "dummy"
+        env["SDL_AUDIODRIVER"] = "dummy"
+        self._stderr_path = self._tmp / "mame.log"
+        stderr = open(self._stderr_path, "wb")
+        try:
+            self._proc = subprocess.Popen(
+                [
+                    self.mame_bin,
+                    self.romset,
+                    "-rompath",
+                    self.rom_path,
+                    "-video",
+                    "none",
+                    "-sound",
+                    "none",
+                    "-nothrottle",
+                    "-skip_gameinfo",
+                    "-frameskip",
+                    "0",
+                    "-noplugins",
+                    "-autoboot_script",
+                    str(BRIDGE_LUA),
+                    "-autoboot_delay",
+                    str(self.boot_delay),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr,
+                env=env,
+            )
+        finally:
+            stderr.close()
+
+        # O_RDWR on a FIFO never blocks and keeps both ends alive, so reads
+        # time out cleanly instead of seeing EOF when MAME dies.
+        self._req_fd = os.open(req_fifo, os.O_RDWR)
+        self._resp_fd = os.open(resp_fifo, os.O_RDWR)
+        try:
+            header = self._read_line()
+        except Exception:
+            self._kill()
+            raise
+        if not header.startswith("READY"):
+            self._kill()
+            raise MameBridgeError(f"unexpected bridge greeting: {header!r}")
+
+    def close(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            try:
+                self._send("QUIT")
+                self._read_line()
+            except Exception:
+                pass
+            try:
+                self._proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._kill()
+        self._buf.clear()
+        for attr in ("_req_fd", "_resp_fd"):
+            fd = getattr(self, attr)
+            if fd is not None:
+                os.close(fd)
+                setattr(self, attr, None)
+        if self._tmp is not None:
+            shutil.rmtree(self._tmp, ignore_errors=True)
+            self._tmp = None
+
+    def _kill(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.kill()
+            self._proc.wait(timeout=5)
+
+    # -- transport ---------------------------------------------------------
+
+    def _config_lua(self, req_fifo: Path, resp_fifo: Path) -> str:
+        rows = []
+        for token, (port, field) in self.inputs.items():
+            rows.append(f'  ["{token}"] = {{ port = "{port}", field = "{field}" }},')
+        inputs_lua = "\n".join(rows)
+        return (
+            "return {\n"
+            f'  req_fifo = "{req_fifo}",\n'
+            f'  resp_fifo = "{resp_fifo}",\n'
+            f"  reset_frames = {self.reset_frames},\n"
+            "  inputs = {\n"
+            f"{inputs_lua}\n"
+            "  },\n"
+            "}\n"
+        )
+
+    def _send(self, line: str) -> None:
+        assert self._req_fd is not None
+        os.write(self._req_fd, (line + "\n").encode())
+
+    def _fill(self, deadline: float) -> None:
+        assert self._resp_fd is not None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise MameBridgeError(f"timed out waiting for bridge reply{self._log_tail()}")
+        ready, _, _ = select.select([self._resp_fd], [], [], remaining)
+        if not ready:
+            return
+        chunk = os.read(self._resp_fd, 65536)
+        if not chunk:
+            raise MameBridgeError("bridge closed the response pipe")
+        self._buf.extend(chunk)
+
+    def _read_line(self) -> str:
+        deadline = time.monotonic() + self.timeout
+        while True:
+            idx = self._buf.find(b"\n")
+            if idx >= 0:
+                line = bytes(self._buf[:idx]).decode()
+                del self._buf[: idx + 1]
+                return line
+            self._fill(deadline)
+
+    def _read_exact(self, n: int) -> bytes:
+        deadline = time.monotonic() + self.timeout
+        while len(self._buf) < n:
+            self._fill(deadline)
+        out = bytes(self._buf[:n])
+        del self._buf[:n]
+        return out
+
+    def _log_tail(self) -> str:
+        if self._stderr_path is None or not self._stderr_path.exists():
+            return ""
+        text = self._stderr_path.read_text(errors="replace").strip()
+        return f"\n--- mame stderr ---\n{text[-2000:]}" if text else ""
+
+    # -- commands ----------------------------------------------------------
+
+    def ping(self) -> None:
+        self._send("PING")
+        reply = self._read_line()
+        if reply != "PONG":
+            raise MameBridgeError(f"unexpected PING reply: {reply!r}")
+
+    def info(self) -> ScreenInfo:
+        self._send("INFO")
+        parts = self._read_line().split()
+        if parts[0] != "OK":
+            raise MameBridgeError(f"INFO failed: {parts}")
+        return ScreenInfo(
+            width=int(parts[1]),
+            height=int(parts[2]),
+            rotation=int(parts[3]),
+            flipx=parts[4] == "true",
+            flipy=parts[5] == "true",
+        )
+
+    def _spec(self, reads: Sequence[tuple[int, int]] | None) -> str:
+        if not reads:
+            return ""
+        return ",".join(f"{addr:x}:{size}" for addr, size in reads)
+
+    def read(self, reads: Sequence[tuple[int, int]]) -> list[int]:
+        self._send("READ " + self._spec(reads))
+        parts = self._read_line().split()
+        if parts[0] != "OK":
+            raise MameBridgeError(f"READ failed: {parts}")
+        if len(parts) == 1:
+            return []
+        return [int(v) for v in parts[1].split(",")]
+
+    def step(
+        self,
+        action: str,
+        frames: int,
+        reads: Sequence[tuple[int, int]] | None = None,
+    ) -> tuple[list[int], np.ndarray]:
+        """Apply action, advance `frames` frames, return (ram values, pixels).
+
+        Pixels are a (height, width) uint32 array in MAME's RGB-packed format
+        (0xAARRGGBB), in the screen's native orientation.
+        """
+        self._send(f"STEP {action} {frames} {self._spec(reads)}")
+        parts = self._read_line().split()
+        if parts[0] != "OK":
+            raise MameBridgeError(f"STEP failed: {parts}")
+        values = [int(v) for v in parts[1].split(",")] if parts[1] != "-" else []
+        width, height = int(parts[2]), int(parts[3])
+        payload = self._read_exact(width * height * 4)
+        pixels = np.frombuffer(payload, dtype=np.uint32).reshape(height, width)
+        return values, pixels
+
+    def reset(self) -> None:
+        # soft_reset restarts the autoboot script, which replies READY.
+        self._send("RESET")
+        while True:
+            line = self._read_line()
+            if line.startswith("READY"):
+                return
+            if line.startswith("ERR"):
+                raise MameBridgeError(f"RESET failed: {line!r}")

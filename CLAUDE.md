@@ -44,7 +44,35 @@ through a plain `uv sync` that resolves torch from PyPI.
   pipelines (Flywheel, scripts) can drive the env.
 - Tests where cheap: game definition loader, reward computation, env API
   contract, Flywheel scorer contract.
-- MAME transport: TODO (decided in milestone 1, justified here).
+## MAME bridge (milestone 1, verified on MAME 0.289)
+
+Transport: two named pipes (FIFOs), one for requests and one for responses,
+created per session in a temp dir. Stock MAME's Lua has `io.open` but no
+sockets; a FIFO pair is the simplest reliable lockstep channel. The Lua script
+blocks on `req:read("*l")` between commands, which freezes emulation, so frames
+only advance when Python sends `STEP`. Replies are a text header line plus raw
+32-bit screen pixels. Python opens both FIFOs `O_RDWR` so neither side blocks
+on open and reads time out instead of hanging on EOF.
+
+Launch: `mame <set> -rompath $KILLSCREEN_ROM_PATH -video none -sound none
+-nothrottle -skip_gameinfo -frameskip 0 -noplugins -autoboot_script
+mame/killscreen_bridge.lua -autoboot_delay 1` with `SDL_VIDEODRIVER=dummy` and
+`SDL_AUDIODRIVER=dummy`. Bridge config (FIFO paths, input field map) is written
+to a temp Lua file and passed via `KILLSCREEN_BRIDGE_CONFIG`.
+
+Verified API details (0.289):
+- `emu.wait_next_frame()` works inside the `-autoboot_script` coroutine.
+- `screen:pixels()` returns a binary string of 32-bit 0xAARRGGBB pixels in
+  native orientation (Pac-Man: 288x224, `screen:orientation()` rotation 90;
+  rotate 90 degrees clockwise for the upright vertical monitor).
+- `machine:soft_reset()` re-runs the autoboot script (it runs from the machine
+  reset callback), so the bridge hands off to the restarted instance, which
+  settles `reset_frames` frames and sends `READY` again. Reset is deterministic.
+- Inputs: `port.fields[name]:set_value(1)` / `clear_value()`. Pac-Man's IN0
+  (coin + joystick) is not polled by the game until its attract loop reaches
+  the input check, a few hundred frames after boot; wait before coining up.
+- RAM: `devices[":maincpu"].spaces["program"]:read_u8/u16/u32(addr)`. Pac-Man
+  work RAM starts at 0x4C00 (0x0000-0x3FFF is ROM).
 
 ## Layout
 
