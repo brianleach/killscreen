@@ -32,6 +32,14 @@ The repository `.gitignore` excludes `roms/`, `*.zip`, `states/`,
   step N frames with injected inputs, read arbitrary RAM, return the screen
   pixels, and soft-reset deterministically. Random-agent smoke test
   (`scripts/smoke_random.py`) runs 1,000 steps at ~2,200 steps/s.
+- Milestone 2: game definition format. `games/pacman.toml` holds the MAME set,
+  start sequence, inputs, action set, RAM map (score, lives, level, dots,
+  Pac-Man and ghost positions/states, energizer timer, death flag, game
+  state), reward weights, and done conditions. `killscreen.game.load_game`
+  validates the file; `killscreen.reward.compute_reward` computes rewards from
+  RAM deltas. Every Pac-Man address was verified empirically against MAME
+  0.289 during live play (two full bot games) and cross-checked against the
+  published engine disassembly notes.
 
 See `CLAUDE.md` for conventions, transport rationale, and MAME API notes.
 
