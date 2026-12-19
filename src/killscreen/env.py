@@ -105,7 +105,6 @@ class KillscreenEnv(gym.Env):
             raise ValueError(f"game {self.game.name!r} has no [practice] section")
         self.practice_prob = practice_prob
         self._practice_saves = 0
-        self._practice_save_pending = False
         self._practice_start = False
         self.include_vram = include_vram
         self._last_vram: bytes | None = None
@@ -260,10 +259,6 @@ class KillscreenEnv(gym.Env):
         self, *, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
         super().reset(seed=seed)
-        if self._practice_save_pending:
-            # Never stepped past, so the state was never written.
-            self._practice_saves -= 1
-            self._practice_save_pending = False
         self._practice_start = (
             self._practice_saves > 0 and self.np_random.random() < self.practice_prob
         )
@@ -305,7 +300,6 @@ class KillscreenEnv(gym.Env):
         self._last_action = action
         action_str = self.game.action_input_string(self.game.actions[action].name)
         values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
-        self._practice_save_pending = False
         state = self.game.decode_state(values)
         reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
         terminated = self.game.is_done(state)
@@ -330,7 +324,6 @@ class KillscreenEnv(gym.Env):
         if any(now <= at < before for at in practice.save_at):
             self._bridge.save_state(str(self._practice_saves % PRACTICE_SLOTS))
             self._practice_saves += 1
-            self._practice_save_pending = True
 
     def render(self) -> np.ndarray:
         if self.render_mode == "rgb_array":

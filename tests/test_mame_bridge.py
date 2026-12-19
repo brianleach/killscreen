@@ -53,7 +53,8 @@ def test_load_state_returns_to_the_saved_moment(bridge):
     bridge.reset()
     bridge.step("noop", 400)
     bridge.save_state("a")
-    before, _, _ = bridge.step("noop", 1, reads=ram)
+    bridge.step("noop", 1)
+    saved, _, _ = bridge.step("noop", 1, reads=ram)
 
     def replay():
         bridge.load_state("a")
@@ -62,14 +63,38 @@ def test_load_state_returns_to_the_saved_moment(bridge):
         return first, later, pixels
 
     bridge.step("noop", 500)
-    moved_on, _, _ = bridge.step("noop", 1, reads=ram)
     one = replay()
     bridge.step("noop", 123)
     two = replay()
     assert one[:2] == two[:2]
     assert np.array_equal(one[2], two[2])
-    differs = [sum(a != b for a, b in zip(before, x, strict=True)) for x in (one[0], moved_on)]
-    assert differs[0] < differs[1]
+    # The load itself runs one frame, so the first step lands two frames after the save.
+    assert one[0] == saved
+
+
+def test_a_save_still_waiting_is_taken_before_a_reset_load_or_save(bridge):
+    ram = [(0x4C00 + i, 1) for i in range(0, 1024, 7)]
+
+    def run_to_save(name):
+        bridge.reset()
+        bridge.step("noop", 400)
+        bridge.save_state(name)
+
+    run_to_save("stepped")
+    bridge.step("noop", 1)
+    saved, _, _ = bridge.step("noop", 1, reads=ram)
+
+    run_to_save("reset")
+    bridge.reset()
+    bridge.step("noop", 30)
+    bridge.save_state("loaded")
+    bridge.load_state("reset")
+    assert bridge.step("noop", 1, reads=ram)[0] == saved
+
+    bridge.save_state("saved")
+    bridge.save_state("last")
+    for name in ("loaded", "saved", "last"):
+        bridge.load_state(name)
 
 
 def test_loading_a_missing_state_is_an_error(bridge):
