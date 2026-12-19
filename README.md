@@ -145,10 +145,10 @@ react to the ghosts. To make that harder, the environment defaults to:
   Gymnasium RNG, so `reset(seed=...)` remains reproducible.
 
 Tradeoff: these options add noise, so the learning curve is slightly noisier
-and peak scores can be lower than with pure determinism. For evaluation and
-champion/candidate comparisons, set both to 0 (or to fixed values) so runs are
-exactly reproducible; for training, leave them on so the policy cannot rely on
-a single memorized pattern.
+and peak scores can be lower than with pure determinism. Leave them on for training and for
+champion/candidate comparisons, so neither can rely on a single memorized
+pattern; the gate's fixed seeds keep it reproducible. Set both to 0 only to
+replay one exact game.
 
 ## Vectorized throughput (Pac-Man, frame_skip=4, 500 steps, 32-thread host)
 
@@ -254,8 +254,9 @@ after" goal.
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
   worth watching.
-- **The gate compares single games.** Pac-Man gate evaluation has no randomness,
-  so a lucky route can win or keep a promotion.
+- **The published gates compared single games.** They ran with no randomness, so
+  a lucky route could win or keep a promotion. The gate now plays with sticky
+  actions and start delays on, so each seed is a different game.
 - **Donkey Kong runs are not fully repeatable.** With the same seed and all
   randomness off, episode length still varies.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.

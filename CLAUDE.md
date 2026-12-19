@@ -124,7 +124,9 @@ Verified API details (0.289):
 - Champion gate: `reports/<run>_gate_step<N>.md`; champion is
   `checkpoints/<game>_champion.pt`; rule in `killscreen.eval.compare_summaries`:
   highest level, then score, then dots, then ghosts; ties keep the champion.
-  Evaluation is greedy, sticky 0, start delay 0, seeds 10000-10019.
+  Evaluation is greedy, sticky 0.25, start delay 0-30, seeds 10000-10019.
+  Reports up to `dkong_shaped` used sticky 0 and delay 0, so each Pac-Man one
+  compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
 - Known result (before the GAE fix, not retrained): champion scores 3,980 /
