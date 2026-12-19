@@ -44,6 +44,7 @@ def main() -> None:
     parser.add_argument("--num-steps", type=int, default=128)
     parser.add_argument("--update-epochs", type=int, default=4)
     parser.add_argument("--num-minibatches", type=int, default=4)
+    parser.add_argument("--gamma", type=float, default=0.99)
     parser.add_argument("--ent-coef", type=float, default=0.01)
     parser.add_argument("--sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
@@ -51,6 +52,8 @@ def main() -> None:
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument("--checkpoint-every", type=int, default=500_000)
     parser.add_argument("--gate-seeds", default="10000-10019")
+    parser.add_argument("--gate-sticky-action-prob", type=float, default=0.25)
+    parser.add_argument("--gate-start-delay-max-frames", type=int, default=30)
     parser.add_argument("--max-eval-steps", type=int, default=6000)
     args = parser.parse_args()
 
@@ -72,6 +75,7 @@ def main() -> None:
         num_steps=args.num_steps,
         update_epochs=args.update_epochs,
         num_minibatches=args.num_minibatches,
+        gamma=args.gamma,
         ent_coef=args.ent_coef,
         seed=args.seed,
     )
@@ -108,8 +112,8 @@ def main() -> None:
             frame_skip=meta["frame_skip"],
             stack_frames=meta["stack_frames"],
             obs_size=tuple(meta["obs_size"]),
-            sticky_action_prob=0.0,
-            start_delay_max_frames=0,
+            sticky_action_prob=args.gate_sticky_action_prob,
+            start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
         )
         summary["label"] = label
