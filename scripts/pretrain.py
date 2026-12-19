@@ -39,13 +39,29 @@ def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
     return {**rows, "returns": returns, "live": live, "level": level}
 
 
+def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
+    found = {g["downscale"].item() for g in games}
+    if len(found) != 1:
+        raise SystemExit(f"examples were made with different downscale settings: {sorted(found)}")
+    return found.pop()
+
+
+def stack_index(rows: torch.Tensor, first: torch.Tensor) -> torch.Tensor:
+    """Rows of the frames the env stacks at each row, oldest first.
+
+    `first` is the first row of each row's game, which stands in for the frames
+    before it, as the env repeats its first frame on reset.
+    """
+    back = torch.arange(STACK - 1, -1, -1, device=rows.device)
+    return torch.maximum(rows[:, None] - back, first[rows][:, None])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--examples", type=Path, required=True)
     parser.add_argument("--holdout", nargs="+", required=True, help="games kept for testing")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--game", default="pacman")
-    parser.add_argument("--downscale", default="area", choices=["area", "nearest"])
     parser.add_argument("--updates", type=int, default=20_000)
     parser.add_argument("--batch", type=int, default=512)
     parser.add_argument("--learning-rate", type=float, default=2.5e-4)
@@ -85,18 +101,16 @@ def main() -> None:
         "frame_skip": 4,
         "stack_frames": STACK,
         "obs_size": size,
-        "downscale": args.downscale,
+        "downscale": examples_downscale(games),
         "obs_shape": [STACK, *size],
         "ram_dim": data["ram"].shape[1],
         "n_actions": len(game.actions),
     }
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, eps=1e-5)
-    back = torch.arange(STACK - 1, -1, -1, device=device)
 
     def batch(rows: torch.Tensor) -> dict[str, torch.Tensor]:
-        stack = torch.maximum(rows[:, None] - back, first[rows][:, None])
-        return {"pixels": frames[stack], "ram": data["ram"][rows]}
+        return {"pixels": frames[stack_index(rows, first)], "ram": data["ram"][rows]}
 
     def report(update: int) -> None:
         with torch.no_grad():
