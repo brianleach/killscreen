@@ -81,6 +81,10 @@ local function apply_action(action)
   end
 end
 
+-- machine:load only schedules the load; this says when it has happened.
+local loaded = false
+local load_subscription = emu.add_machine_post_load_notifier(function() loaded = true end)
+
 local function advance(frames)
   for _ = 1, frames do
     emu.wait_next_frame()
@@ -131,6 +135,18 @@ while true do
       pixels = screen:pixels()
     end
     reply(string.format("OK %s %d %d %s", vals, screen.width, screen.height, rng), pixels)
+  elseif cmd == "SAVE" then
+    -- Taken at the next frame boundary, so saving adds no frames of its own.
+    machine:save(rest)
+    reply("OK")
+  elseif cmd == "LOAD" then
+    loaded = false
+    machine:load(rest)
+    for _ = 1, 10 do
+      advance(1)
+      if loaded then break end
+    end
+    reply(loaded and "OK" or "ERR state did not load")
   elseif cmd == "RESET" then
     -- The restarted script instance sends READY once the reset settles.
     machine:soft_reset()

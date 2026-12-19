@@ -3,7 +3,7 @@ import os
 import numpy as np
 import pytest
 
-from killscreen.mame import MameBridge
+from killscreen.mame import MameBridge, MameBridgeError
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
@@ -46,6 +46,61 @@ def test_reset_is_deterministic(bridge):
     bridge.reset()
     _, b, _ = bridge.step("noop", 60)
     assert np.array_equal(a, b)
+
+
+def test_load_state_returns_to_the_saved_moment(bridge):
+    ram = [(0x4C00 + i, 1) for i in range(0, 1024, 7)]
+    bridge.reset()
+    bridge.step("noop", 400)
+    bridge.save_state("a")
+    bridge.step("noop", 1)
+    saved, _, _ = bridge.step("noop", 1, reads=ram)
+
+    def replay():
+        bridge.load_state("a")
+        first, _, _ = bridge.step("noop", 1, reads=ram)
+        later, pixels, _ = bridge.step("noop", 60, reads=ram)
+        return first, later, pixels
+
+    bridge.step("noop", 500)
+    one = replay()
+    bridge.step("noop", 123)
+    two = replay()
+    assert one[:2] == two[:2]
+    assert np.array_equal(one[2], two[2])
+    # The load itself runs one frame, so the first step lands two frames after the save.
+    assert one[0] == saved
+
+
+def test_a_save_still_waiting_is_taken_before_a_reset_load_or_save(bridge):
+    ram = [(0x4C00 + i, 1) for i in range(0, 1024, 7)]
+
+    def run_to_save(name):
+        bridge.reset()
+        bridge.step("noop", 400)
+        bridge.save_state(name)
+
+    run_to_save("stepped")
+    bridge.step("noop", 1)
+    saved, _, _ = bridge.step("noop", 1, reads=ram)
+
+    run_to_save("reset")
+    bridge.reset()
+    bridge.step("noop", 30)
+    bridge.save_state("loaded")
+    bridge.load_state("reset")
+    assert bridge.step("noop", 1, reads=ram)[0] == saved
+
+    bridge.save_state("saved")
+    bridge.save_state("last")
+    for name in ("loaded", "saved", "last"):
+        bridge.load_state(name)
+
+
+def test_loading_a_missing_state_is_an_error(bridge):
+    with pytest.raises(MameBridgeError, match="LOAD nope failed"):
+        bridge.load_state("nope")
+    bridge.ping()
 
 
 def test_coin_and_start_begin_game(bridge):

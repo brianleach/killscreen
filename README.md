@@ -58,6 +58,12 @@ seeds (primary metric: highest level reached, then mean score, then dots
 eaten). Every comparison writes a side-by-side report to `reports/`.
 `scripts/gate.py` runs the same comparison by hand.
 
+`--practice-prob 0.75` starts most training episodes from a state saved late in an
+earlier game, so the agent gets more practice at finishing a board. The `[practice]`
+section of the game file says when to save. The states are MAME save states, kept in
+a temp directory and deleted when training ends. Gates and evaluation always play
+full games.
+
 ## Architecture
 
 ```

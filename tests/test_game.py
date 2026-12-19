@@ -105,6 +105,20 @@ def test_rejects_invalid_definitions(tmp_path, old, new, match):
         load_game(_write(tmp_path, text))
 
 
+@pytest.mark.parametrize(
+    ("section", "match"),
+    [
+        ('field = "nope"\nsave_at = [5]', "not a RAM field"),
+        ('field = "lives"\nsave_at = []', "save_at"),
+        ('field = "lives"\nsave_at = [0]', "save_at"),
+        ('field = "lives"', "exactly field and save_at"),
+    ],
+)
+def test_rejects_invalid_practice_section(tmp_path, section, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, BASE + "\n[practice]\n" + section + "\n"))
+
+
 def test_rejects_duplicate_actions(tmp_path):
     text = BASE + '\n[[actions]]\nname = "up"\ninputs = ["up"]\n'
     with pytest.raises(GameDefError, match="duplicate action"):

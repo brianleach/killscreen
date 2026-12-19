@@ -119,6 +119,12 @@ death_penalty = -200.0
 level_clear_bonus = 500.0
 time_penalty = 0.0
 
+[practice]
+# Training can start episodes from states saved as the board empties
+# (KillscreenEnv practice_prob). Evaluation never does.
+field = "dots_remaining"
+save_at = [80, 50, 30, 20, 10]
+
 [[done]]
 field = "lives"
 op = "=="
