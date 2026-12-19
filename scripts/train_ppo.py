@@ -45,10 +45,12 @@ def main() -> None:
     parser.add_argument("--learning-rate", type=float, default=2.5e-4)
     parser.add_argument("--num-steps", type=int, default=128)
     parser.add_argument("--update-epochs", type=int, default=4)
+    parser.add_argument("--num-minibatches", type=int, default=4)
     parser.add_argument("--ent-coef", type=float, default=0.01)
     parser.add_argument("--sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument("--run-name", default=None)
+    parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument("--checkpoint-every", type=int, default=500_000)
     parser.add_argument("--gate-seeds", default="10000-10019")
     parser.add_argument("--max-eval-steps", type=int, default=6000)
@@ -69,6 +71,7 @@ def main() -> None:
         learning_rate=args.learning_rate,
         num_steps=args.num_steps,
         update_epochs=args.update_epochs,
+        num_minibatches=args.num_minibatches,
         ent_coef=args.ent_coef,
         seed=args.seed,
     )
@@ -168,9 +171,26 @@ def main() -> None:
             start_delay_max_frames=args.start_delay_max_frames,
         )
 
+    init_state_dict = None
+    if args.resume:
+        model, meta = load_checkpoint(args.resume, device="cpu")
+        expected = {
+            "obs_mode": args.obs_mode,
+            "frame_skip": args.frame_skip,
+            "stack_frames": args.stack_frames,
+            "obs_size": [obs_h, obs_w],
+        }
+        for key, value in expected.items():
+            if meta.get(key) != value:
+                raise SystemExit(
+                    f"--resume checkpoint has {key}={meta.get(key)!r}, args give {value!r}"
+                )
+        init_state_dict = model.state_dict()
+
     print(
         f"run {run_name}: game={args.game} obs={args.obs_mode} envs={args.num_envs} "
-        f"steps={args.total_timesteps} device={'cuda' if torch.cuda.is_available() else 'cpu'}",
+        f"steps={args.total_timesteps} device={'cuda' if torch.cuda.is_available() else 'cpu'}"
+        + (f" resume={args.resume}" if args.resume else ""),
         flush=True,
     )
     try:
@@ -181,6 +201,7 @@ def main() -> None:
             on_update=on_update,
             on_checkpoint=on_checkpoint,
             checkpoint_every=args.checkpoint_every,
+            init_state_dict=init_state_dict,
         )
     finally:
         log_file.close()

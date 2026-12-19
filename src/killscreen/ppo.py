@@ -119,6 +119,7 @@ def train(
     on_checkpoint: Callable[[int, ActorCritic, PPOConfig], None] | None = None,
     checkpoint_every: int = 250_000,
     log_fn: Callable[[dict[str, Any]], None] | None = None,
+    init_state_dict: dict[str, Any] | None = None,
 ) -> ActorCritic:
     """Train PPO on a vector env built by env_fn.
 
@@ -142,6 +143,8 @@ def train(
     n_updates = config.total_timesteps // batch_size
 
     model = ActorCritic(env.single_observation_space, env.single_action_space.n).to(device)
+    if init_state_dict is not None:
+        model.load_state_dict(init_state_dict)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate, eps=1e-5)
 
     obs, infos = env.reset(seed=config.seed)

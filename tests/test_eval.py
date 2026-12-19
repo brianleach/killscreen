@@ -1,0 +1,129 @@
+import os
+
+import numpy as np
+import pytest
+
+from killscreen.env import KillscreenEnv
+from killscreen.eval import (
+    compare_summaries,
+    evaluate_policy,
+    gate_report,
+    parse_seeds,
+    random_policy,
+    run_episode,
+    summarize,
+)
+
+
+def _summary(**overrides):
+    base = {
+        "mean_highest_level": 1.0,
+        "mean_score": 500.0,
+        "mean_dots_eaten": 50.0,
+        "mean_ghosts_eaten": 0.0,
+        "mean_levels_cleared": 0.0,
+        "mean_return": 0.0,
+        "mean_steps": 500.0,
+        "max_highest_level": 1.0,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_parse_seeds():
+    assert parse_seeds("1,3,5") == [1, 3, 5]
+    assert parse_seeds("10-12") == [10, 11, 12]
+    assert parse_seeds("10000-10002,20000") == [10000, 10001, 10002, 20000]
+
+
+def test_summarize_aggregates():
+    eps = [
+        {
+            "seed": 1,
+            "return": 1.0,
+            "score": 100,
+            "highest_level": 1,
+            "levels_cleared": 0,
+            "dots_eaten": 10,
+            "ghosts_eaten": 0,
+            "steps": 100,
+        },
+        {
+            "seed": 2,
+            "return": 3.0,
+            "score": 300,
+            "highest_level": 2,
+            "levels_cleared": 1,
+            "dots_eaten": 30,
+            "ghosts_eaten": 2,
+            "steps": 300,
+        },
+    ]
+    s = summarize(eps)
+    assert s["mean_score"] == 200.0
+    assert s["max_highest_level"] == 2.0
+    assert s["mean_ghosts_eaten"] == 1.0
+    assert s["episodes"] == eps
+
+
+def test_gate_rule_metric_priority():
+    base = _summary()
+    # No champion promotes.
+    assert compare_summaries(base, None)[0] is True
+    # Higher level wins even with lower score.
+    better_level = _summary(mean_highest_level=1.2, mean_score=10.0)
+    assert compare_summaries(better_level, base)[0] is True
+    # Lower level loses even with higher score.
+    worse_level = _summary(mean_highest_level=0.9, mean_score=9999.0)
+    assert compare_summaries(worse_level, base)[0] is False
+    # Equal level: score breaks the tie.
+    better_score = _summary(mean_score=501.0)
+    assert compare_summaries(better_score, base)[0] is True
+    # Equal level and score: dots break the tie.
+    better_dots = _summary(mean_dots_eaten=51.0)
+    assert compare_summaries(better_dots, base)[0] is True
+    # Exact tie keeps the champion.
+    assert compare_summaries(dict(base), base)[0] is False
+
+
+def test_gate_report_contains_verdict_and_table():
+    report = gate_report(
+        "cand.pt",
+        _summary(mean_score=600.0),
+        "champ.pt",
+        _summary(),
+        True,
+        "candidate better on mean_score",
+        [1, 2],
+    )
+    assert "PROMOTE candidate" in report
+    assert "| mean_score | 500.00 | 600.00 | +100.00 |" in report
+    assert "2 held-out episodes" in report
+
+
+@pytest.mark.skipif(
+    not os.environ.get("KILLSCREEN_ROM_PATH"),
+    reason="KILLSCREEN_ROM_PATH not set",
+)
+def test_run_episode_with_random_policy():
+    env = KillscreenEnv("pacman", start_delay_max_frames=0, sticky_action_prob=0.0)
+    try:
+        policy = random_policy(len(env.game.actions), seed=0)
+        result = run_episode(env, policy, seed=5, max_steps=30)
+    finally:
+        env.close()
+    assert result["steps"] == 30
+    assert result["highest_level"] >= 1
+    assert result["dots_eaten"] >= 0
+
+
+@pytest.mark.skipif(
+    not os.environ.get("KILLSCREEN_ROM_PATH"),
+    reason="KILLSCREEN_ROM_PATH not set",
+)
+def test_evaluate_policy_is_deterministic():
+    kwargs = dict(max_steps=20, start_delay_max_frames=0, sticky_action_prob=0.0)
+    a = evaluate_policy("pacman", lambda seed: random_policy(5, seed=seed), [3, 4], **kwargs)
+    b = evaluate_policy("pacman", lambda seed: random_policy(5, seed=seed), [3, 4], **kwargs)
+    assert np.allclose(a["mean_score"], b["mean_score"])
+    assert [e["score"] for e in a["episodes"]] == [e["score"] for e in b["episodes"]]
