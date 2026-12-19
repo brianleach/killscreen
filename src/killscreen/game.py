@@ -102,6 +102,14 @@ class RewardSpec:
 
 
 @dataclass(frozen=True)
+class PracticeSpec:
+    """Save points for practice starts: when `field` drops to each `save_at` value."""
+
+    field: str
+    save_at: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class TextSpec:
     """Text observation: maze grid from video RAM plus actor positions."""
 
@@ -167,6 +175,7 @@ class GameDef:
     reward: RewardSpec
     done: tuple[DoneCondition, ...]
     text: TextSpec | None = None
+    practice: PracticeSpec | None = None
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -465,6 +474,7 @@ def load_game(path: str | Path) -> GameDef:
         done.append(DoneCondition(field=field_name, op=op, value=value))
 
     text = _parse_text(path, raw.get("text"), [g.name for g in ghosts])
+    practice = _parse_practice(path, raw.get("practice"), state_keys)
 
     return GameDef(
         schema_version=version,
@@ -481,7 +491,25 @@ def load_game(path: str | Path) -> GameDef:
         reward=reward,
         done=tuple(done),
         text=text,
+        practice=practice,
     )
+
+
+def _parse_practice(path: Path, raw: Any, state_keys: set[str]) -> PracticeSpec | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"field", "save_at"}:
+        raise _fail(path, "[practice] must be a table with exactly field and save_at")
+    if raw["field"] not in state_keys:
+        raise _fail(path, f"[practice].field {raw['field']!r} is not a RAM field")
+    save_at = raw["save_at"]
+    if (
+        not isinstance(save_at, list)
+        or not save_at
+        or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in save_at)
+    ):
+        raise _fail(path, "[practice].save_at must be a non-empty list of positive integers")
+    return PracticeSpec(field=raw["field"], save_at=tuple(save_at))
 
 
 _TEXT_INT_KEYS = (

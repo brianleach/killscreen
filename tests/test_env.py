@@ -1,10 +1,13 @@
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
 from killscreen.env import KillscreenEnv
+
+ROOT = Path(__file__).resolve().parents[1]
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
@@ -113,3 +116,41 @@ def test_sticky_actions_suppress_new_action():
     finally:
         sticky.close()
         clean.close()
+
+
+@pytest.fixture
+def practice_env(tmp_path):
+    text = (ROOT / "games" / "pacman.toml").read_text()
+    path = tmp_path / "pacman.toml"
+    path.write_text(text.replace("save_at = [80, 50, 30, 20, 10]", "save_at = [240, 235]"))
+    e = KillscreenEnv(path, sticky_action_prob=0.0, start_delay_max_frames=0, practice_prob=1.0)
+    yield e
+    e.close()
+
+
+def _eat_down_to(env, dots_remaining):
+    left = env.game.action_names().index("left")
+    for _ in range(200):
+        _, _, _, _, info = env.step(left)
+        if info["dots_remaining"] <= dots_remaining:
+            return info
+    raise AssertionError("Pac-Man did not eat enough dots")
+
+
+def test_practice_start_resumes_a_saved_board(practice_env):
+    _, info = practice_env.reset(seed=0)
+    assert (info["practice_start"], info["dots_remaining"]) == (0, 244)
+    _eat_down_to(practice_env, 238)
+    obs, info = practice_env.reset()
+    assert info["practice_start"] == 1
+    assert 238 <= info["dots_remaining"] <= 240
+    assert info["game_state"] == 3
+    assert np.array_equal(obs[0], obs[3])
+    _eat_down_to(practice_env, info["dots_remaining"] - 1)
+
+
+def test_reset_keeps_a_save_made_on_the_last_step(practice_env):
+    practice_env.reset(seed=0)
+    _eat_down_to(practice_env, 240)
+    _, info = practice_env.reset()
+    assert (info["practice_start"], info["dots_remaining"]) == (1, 240)

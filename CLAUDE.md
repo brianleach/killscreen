@@ -115,7 +115,20 @@ Verified API details (0.289):
   0xFD house interior, other values wall tiles. Tile col = (pixel_x >> 3) - 2,
   row = (pixel_y >> 3) - 1 into the 31-row grid.
 
+- Save states: `machine:save` / `machine:load` (0.289) only schedule the work.
+  `SAVE <path>` is taken at the start of the next `STEP`, so it adds no frames.
+  Another save or a load cancels a save still waiting, and one caught by a reset
+  loads back as a machine that resets again, so `MameBridge` steps one frame
+  before any of the three.
+  `LOAD <path>` advances until `emu.add_machine_post_load_notifier` fires. State
+  files stay in the session temp dir and are deleted on close; never commit them.
+
 ## Training and gate conventions (milestone 4)
+
+- Practice starts: `train_ppo.py --practice-prob P` starts that share of training
+  episodes from states each env saved when `[practice].field` dropped to a
+  `save_at` value (last 40 kept per env). Evaluation never uses them. Episode
+  records carry `practice_start`, and the printed averages skip those episodes.
 
 - `killscreen/ppo.py` imports only gymnasium/torch/numpy (no env package); it
   takes any vector env factory. `scripts/train_ppo.py` wires it to Killscreen.

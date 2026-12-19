@@ -261,12 +261,18 @@ def train(
                 cur_level = np.zeros(num_envs, dtype=np.int64)
             dots_delta = np.where(cur_dots >= prev_dots, cur_dots - prev_dots, cur_dots)
             ghost_delta = np.where(cur_ghosts >= prev_ghosts, cur_ghosts - prev_ghosts, cur_ghosts)
-            ep_dots += dots_delta
-            ep_ghosts += ghost_delta
-            ep_levels_cleared += np.maximum(0, cur_level - prev_level)
+            # A reset row compares two episodes, and a practice start begins
+            # with dots already eaten, so nothing there was earned.
+            played = ~buf_is_reset[step]
+            ep_dots += dots_delta * played
+            ep_ghosts += ghost_delta * played
+            ep_levels_cleared += np.maximum(0, cur_level - prev_level) * played
             ep_highest_level = np.maximum(ep_highest_level, cur_level)
             prev_dots, prev_ghosts, prev_level = cur_dots, cur_ghosts, cur_level
 
+            practice_start = _info_array(infos, "practice_start", num_envs)
+            if practice_start is None:
+                practice_start = np.zeros(num_envs, dtype=np.int64)
             final_infos = infos.get("final_info")
             for i in range(num_envs):
                 if not done[i]:
@@ -291,21 +297,24 @@ def train(
                     "dots_eaten": int(ep_dots[i]),
                     "ghosts_eaten": int(ep_ghosts[i]),
                     "length": int(ep_lengths[i]),
+                    "practice_start": bool(practice_start[i]),
                 }
                 if log_fn is not None:
                     log_fn(record)
-                recent_returns.append(record["return"])
-                recent_scores.append(record["score"])
-                recent_levels.append(record["highest_level"])
-                recent_dots.append(record["dots_eaten"])
-                recent_ghosts.append(record["ghosts_eaten"])
-                recent_cleared.append(record["levels_cleared"])
                 ep_returns[i] = 0.0
                 ep_lengths[i] = 0
                 ep_dots[i] = 0
                 ep_ghosts[i] = 0
                 ep_levels_cleared[i] = 0
                 ep_highest_level[i] = 0
+                if practice_start[i]:
+                    continue
+                recent_returns.append(record["return"])
+                recent_scores.append(record["score"])
+                recent_levels.append(record["highest_level"])
+                recent_dots.append(record["dots_eaten"])
+                recent_ghosts.append(record["ghosts_eaten"])
+                recent_cleared.append(record["levels_cleared"])
 
         with torch.no_grad():
             next_value = model.get_value(_obs_to_tensor(next_obs, device)).cpu()
