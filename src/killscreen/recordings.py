@@ -95,8 +95,9 @@ def read_recording(
                 actions.append(max(window[::-1], key=lambda a: count[a]))
             states.append([state[k] for k in keys])
     except MameExited:
-        # The recording stopped before the game ended.
-        states = states + states[-1:]
+        # The recording stopped before the game ended, inside an unfinished row.
+        if actions:
+            states.append([state[k] for k in keys])
     return {
         "frames": np.array(frames, dtype=np.uint8),
         "ram": np.array(ram, dtype=np.float32),
