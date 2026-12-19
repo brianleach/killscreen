@@ -150,8 +150,9 @@ better than the champion's 9.
 - **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
   the 244 dots. It now averages them. Whether that helps is open: a small network
   located the dots about as well from either view (98.5% and 98.8%). A from-scratch
-  run with the new view scored 2,245 at its 1.0M gate, against 2,784 for the old-view
-  run with the same settings. They are compared again at 3M steps.
+  run with the new view ate 200.6 dots a game at its 2.0M gate, against 186.8 for the
+  old-view run with the same settings, and scored 3,014 against 3,113. They are
+  compared again at 3M steps.
 - **Practice starts.** Built and tested, not yet used in a full run.
 - **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
   listed scores, about 1.4M steps in all. Four reach level 256. The agent has not

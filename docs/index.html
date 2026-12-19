@@ -148,7 +148,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <h2>Most dots were missing from its view</h2>
     <p>The agent sees the screen shrunk to 84 by 84. We did that by keeping single pixels, and a dot is only four pixels, so 180 of the 244 dots vanished. The new view averages the pixels instead, and every dot leaves a mark.</p>
     <p>This may not be what holds it back. A small test network located the dots almost equally well from either view, 98.5% against 98.8%, probably because dots are eaten in runs and the visible ones give away the rest. That test had few nearly empty boards, where the agent usually dies.</p>
-    <p>A fresh agent is now training with the new view. At 1M steps it scored 2,245 over 20 games, behind the 2,784 of the old-view run at the same point. We compare them again at 3M.</p>
+    <p>A fresh agent is now training with the new view. At 2M steps it ate 201 dots a game over 20 games, against 187 for the old-view run at the same point. Its score was a little lower, 3,014 against 3,113. We compare them again at 3M.</p>
   </div>
   <ul class="views">
     <li><img width="84" height="84" alt="The old 84 by 84 view: broken wall lines and only a few scattered dots" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAIAAACTCYeWAAAB9ElEQVR42u2b3a3DIAyFO1dm6JiZoBv0Pa8ZIJvcSOhGVDTUgPEPnPMQtSlgPiAyps7jkdVxHPE1/kqscvfT1zuxCYqtvvoKX1Qlvl8KT7QIaawFFy0zd7FH//q1DEHQqWVZ5jUP+E9t2yb2ITWva71s5PZ9b2nC67I/sU9XfF1Hg8/3bP9UHUamFnuDvwtv/yLCXx+8wOcA6fC9+6oAz7aEPC772BNQVFSYUou9wUxh5U3OpWekWXZ4MfzpMsNVrE8WZ15s8q3AB/5rFKaD97TD6+20BGyxubpMfMa1Arls8bs6gT0J+1ICPODnhW9vThdDefI9RnWtSt2GymQqB2qSViU3VIAHPODZOrQn0oFfSmQ/qmvHKfMxuk9E3bGn6BPxinRX+B1pqAMTSmrZaOlnAf6VKD/tg0x+Ch++/lzz48CPLF73Y8etmgunMgeY2N4CHvCABzxXYDdMVNfaRa5wqnGA7EZ1Zjd/SDwGPOABX9UzZGAy1GpskPKXYWUImJa2dt7GlnJObNoXPDXlfMiZr86pv4V3umVshZ9ov1znmYxkYFZ6dYpnMpuBKRHwIQ8P8ICfC37qqE7SaXW0LuAbdD2TuffqJnzoAA94Tfhpx2Dqyb9VekrjN0NuXdf6Icjfsazwcm4x/BgzH3or/Ga+G/0BFnjqm+OW90oAAAAASUVORK5CYII="><b>Old view</b><span>64 of 244 dots visible</span></li>
@@ -187,7 +187,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <p><b>Restarted too fast</b> Continuing at the original learning rate set the agent back for most of 15M steps. At a fifth of that rate there was no drop.</p>
     <p><b>Changed the rewards</b> Paying for dots and survival brought the first regular clears, 9 in 100 games. Training on for 3M more steps did not beat that.</p>
     <p><b>Slowed the learning again</b> This gave 14 and then 11 clears in 100 games. We stopped it at 1M steps to test the new view.</p>
-    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. No full run has used it yet.</p>
+    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that does not show better play yet. No full run has used it.</p>
   </div>
 </div></section>
 
