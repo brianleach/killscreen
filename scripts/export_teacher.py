@@ -37,11 +37,10 @@ def main() -> None:
 
     checkpoint = args.checkpoint or str(ROOT / "checkpoints" / f"{args.game}_champion.pt")
     model, meta = load_checkpoint(checkpoint, device="cuda")
-    game_path = ROOT / "games" / f"{meta['game']}.toml"
     policy_factory = lambda seed: checkpoint_policy(model, device="cuda")  # noqa: E731
 
     train_rows = export_rows(
-        game_path,
+        meta["game"],
         policy_factory,
         parse_seeds(args.train_seeds),
         max_steps=args.train_max_steps,
@@ -50,7 +49,7 @@ def main() -> None:
         start_delay_max_frames=args.start_delay_max_frames,
     )
     eval_rows = export_rows(
-        game_path,
+        meta["game"],
         policy_factory,
         parse_seeds(args.eval_seeds),
         max_steps=args.eval_max_steps,

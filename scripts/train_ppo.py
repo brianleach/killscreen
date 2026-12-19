@@ -96,11 +96,13 @@ def main() -> None:
             "n_actions": len(game_def.actions),
         }
 
+    eval_device = "cuda" if torch.cuda.is_available() else "cpu"
+
     def eval_checkpoint(path: Path, label: str) -> dict:
-        model, meta = load_checkpoint(str(path), device="cuda")
+        model, meta = load_checkpoint(str(path), device=eval_device)
         summary = evaluate_policy(
             meta["game"],
-            lambda seed: checkpoint_policy(model, device="cuda"),
+            lambda seed: checkpoint_policy(model, device=eval_device),
             gate_seeds,
             obs_mode=meta["obs_mode"],
             frame_skip=meta["frame_skip"],

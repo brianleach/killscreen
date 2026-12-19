@@ -11,6 +11,7 @@ import argparse
 import shutil
 from pathlib import Path
 
+from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
@@ -57,7 +58,8 @@ def main() -> None:
     cand_path = Path(args.candidate)
     cand_model, cand_meta = load_checkpoint(str(cand_path), device="cpu")
     del cand_model
-    default_champ = ROOT / "checkpoints" / f"{cand_meta['game']}_champion.pt"
+    game_name = resolve_game(cand_meta["game"]).name
+    default_champ = ROOT / "checkpoints" / f"{game_name}_champion.pt"
     champ_path = Path(args.champion) if args.champion else default_champ
     candidate = eval_ckpt(cand_path, seeds, args.max_steps)
     champion = eval_ckpt(champ_path, seeds, args.max_steps) if champ_path.exists() else None
