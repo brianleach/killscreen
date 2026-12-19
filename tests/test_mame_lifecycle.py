@@ -1,0 +1,33 @@
+"""Bridge startup and shutdown on real MAME, using machines that need no ROMs."""
+
+import os
+import shutil
+import tempfile
+
+import pytest
+
+from killscreen.mame import MameBridge, MameBridgeError
+
+pytestmark = pytest.mark.skipif(shutil.which("mame") is None, reason="mame not installed")
+
+
+def test_failed_start_reports_mame_error_and_cleans_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    roms = tmp_path / "roms"
+    roms.mkdir()
+    fds = len(os.listdir("/dev/fd"))
+    bridge = MameBridge("pacman", rom_path=str(roms))
+    for _ in range(2):  # a failed start can be retried
+        with pytest.raises(MameBridgeError, match=r"(?s)MAME exited with code.*NOT FOUND"):
+            bridge.start()
+    assert len(os.listdir("/dev/fd")) == fds
+    assert list(tmp_path.iterdir()) == [roms]
+
+
+def test_mame_exits_when_the_python_side_goes_away(tmp_path):
+    # apexc is a MAME machine with no ROMs.
+    with MameBridge("apexc", rom_path=str(tmp_path), inputs={}) as bridge:
+        bridge.step("noop", 5)
+        os.close(bridge._req_fd)
+        bridge._req_fd = None
+        assert bridge._proc.wait(timeout=10) == 0

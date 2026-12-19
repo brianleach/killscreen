@@ -13,8 +13,9 @@ import argparse
 from pathlib import Path
 
 from killscreen.distill import export_rows, write_rows
+from killscreen.env import resolve_game
 from killscreen.eval import checkpoint_policy, parse_seeds
-from killscreen.ppo import load_checkpoint
+from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,13 +36,14 @@ def main() -> None:
     parser.add_argument("--eval-out", default=str(ROOT / "data/pacman_distill/eval.jsonl"))
     args = parser.parse_args()
 
-    checkpoint = args.checkpoint or str(ROOT / "checkpoints" / f"{args.game}_champion.pt")
-    model, meta = load_checkpoint(checkpoint, device="cuda")
-    game_path = ROOT / "games" / f"{meta['game']}.toml"
-    policy_factory = lambda seed: checkpoint_policy(model, device="cuda")  # noqa: E731
+    game_name = resolve_game(args.game).name
+    checkpoint = args.checkpoint or str(ROOT / "checkpoints" / f"{game_name}_champion.pt")
+    device = auto_device()
+    model, meta = load_checkpoint(checkpoint, device=device)
+    policy_factory = lambda seed: checkpoint_policy(model, device=device)  # noqa: E731
 
     train_rows = export_rows(
-        game_path,
+        meta["game"],
         policy_factory,
         parse_seeds(args.train_seeds),
         max_steps=args.train_max_steps,
@@ -50,7 +52,7 @@ def main() -> None:
         start_delay_max_frames=args.start_delay_max_frames,
     )
     eval_rows = export_rows(
-        game_path,
+        meta["game"],
         policy_factory,
         parse_seeds(args.eval_seeds),
         max_steps=args.eval_max_steps,

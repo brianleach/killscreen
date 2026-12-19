@@ -4,6 +4,8 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
+Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/)
+
 The name comes from the kill screen: the point where the original games break
 (level 256 in Pac-Man, level 22 in Donkey Kong). The benchmark question is "how
 close does the agent get to the kill screen?"
@@ -35,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 61 unit + integration tests
+uv run pytest                          # 68 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -97,6 +99,17 @@ verified MAME 0.289 API notes.
 All numbers are on 20 held-out seeds (10000-10019), greedy policy, sticky
 actions and start delay disabled for evaluation.
 
+**These results predate a PPO fix.** The trainer read the done flag one step
+late, so the last reward of an episode, including the final death penalty,
+never reached earlier steps. The fix is in, but nothing has been retrained. This
+applies to every PPO and LLM number in this README.
+
+With all randomness off, a greedy Pac-Man policy plays the same game on every
+seed, so each PPO score below is one game, not an average of 20. The 3,980 was
+a lucky route: with sticky actions (0.25) and start delays (0-30) on, the same
+champion averages 2,258 score and 172 dots over 20 games (`eval_policy.py
+--sticky-action-prob 0.25 --start-delay-max-frames 30 --seeds 20000-20019`).
+
 | policy | score | dots eaten | ghosts eaten | highest level | levels cleared |
 |---|---:|---:|---:|---:|---:|
 | random | 555.5 | 53.4 | 0.05 | 1.0 | 0.0 |
@@ -104,13 +117,13 @@ actions and start delay disabled for evaluation.
 
 Headline metric: highest level reached. Both random and PPO reach level 1 only;
 the PPO champion scores ~7x random, eats ~3.4x the dots, and eats 5 ghosts per
-episode, but does not yet clear level 1 reliably (it needs all 244 dots). Best
-training episode (stochastic policy): 5,200 score, 196 dots. Training logs
-(`runs/<run>/train.jsonl`) and every gate comparison (`reports/`) are kept
-locally; checkpoints and runs are gitignored.
+episode, but has never cleared level 1 (it needs all 244 dots). Best
+training episode (stochastic policy): 5,200 score, 184 dots. Training logs
+(`runs/<run>/train.jsonl`) and checkpoints are kept locally and gitignored;
+every gate comparison is tracked in `reports/`.
 
 The PPO training curve: held-out score 70 -> 100 -> 830 -> 1,030 across the
-first 2M-step run's gates, 1,100 -> 1,640 -> 2,370 in the first 2M
+first 2M-step run's gates, 1,100 -> 1,640 -> 2,370 -> 1,920 in the first 2M
 continuation, and 2,390 -> 2,360 -> 3,980 -> 2,420 in the second (lower
 entropy, lr 3e-4). The gate kept the 3,980 champion (1.51M into the second
 continuation, ~5M steps total). Greedy evaluation is used by the gate, so
@@ -220,28 +233,31 @@ policies are degenerate):
 | policy | score | max height reached (px) | steps | highest level |
 |---|---:|---:|---:|---:|
 | random | 65.0 | - | 540 | 1.0 |
-| PPO, score-only reward (800k steps) | 220 | 14.3 | 707 | 1.0 |
-| PPO, score + height shaping (800k steps) | 255 | 16.1 | 816 | 1.0 |
+| PPO, score-only reward (800k steps) | 195 ± 43 | 14.3 | 709 | 1.0 |
+| PPO, score + height shaping (800k steps) | 205 ± 29 | 15.6 | 772 | 1.0 |
 
-Shaping (potential on `mario_y`, scale -1) improved training return from
--121 to +54 and slightly improved held-out score, height and survival, but
-neither run learned to climb ladders or clear a screen, and both greedy
+± is the standard error over the 20 seeds; `scripts/eval_dk_sample.py`
+reproduces the PPO rows. Shaping (potential on `mario_y`, scale -1) made no
+measurable difference to the held-out score, and neither run learned to climb ladders or clear a screen, and both greedy
 policies are degenerate (always `right`). Donkey Kong's ladders need a
 specific `up` at the right column; 800k steps of exploration did not find
 them. The gate kept the unshaped champion because both candidates scored 0
 under greedy play. This is an honest miss of the milestone's "show before and
-after" goal: shaping moves the needle a little, not qualitatively.
+after" goal.
 
 ## Known limitations
 
-- **Level 1 is not cleared reliably yet.** The PPO champion averages 182 of 244
-  dots per episode and has not cleared a level on held-out seeds; the target is
-  unmet. More training, better reward shaping (time penalty, survival bonus),
+- **Level 1 has not been cleared.** The PPO champion eats 182 of 244 dots in its
+  evaluation game and 172 on average with randomness on; the target is unmet. More training, better reward shaping (time penalty, survival bonus),
   or a stronger algorithm is the next step.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
   worth watching.
+- **The gate compares single games.** Pac-Man gate evaluation has no randomness,
+  so a lucky route can win or keep a promotion.
+- **Donkey Kong runs are not fully repeatable.** With the same seed and all
+  randomness off, episode length still varies.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
