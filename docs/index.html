@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Killscreen</title>
-<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man and Donkey Kong results, the twelve champion gates, an LLM distillation test, known limits and setup steps. Blue arcade styling with a field of 244 dots.">
+<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man and Donkey Kong results, the ten champion gates, an LLM distillation test, known limits and setup steps. Blue arcade styling with a field of 244 dots.">
 <meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a PPO baseline, champion gates and LLM distillation. Results so far, and what they do not show.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -95,7 +95,7 @@ footer{background:var(--blue);color:#fff}footer p{max-width:none;margin:0 0 8px}
 <section class="band soft"><div class="in">
   <h2>Read these numbers with two cautions</h2>
   <div class="two">
-    <p><b>Level 1 is still not cleared.</b> The agent averages 226 dots. Its best of 100 test games ate 232, and the best game during training ate 242. Clearing the level takes all 244.</p>
+    <p><b>Level 1 is still not cleared.</b> The agent averages 226 dots. Its best of 100 test games ate 232, and the best game during training ate 242. Clearing the level takes all 244. A newer run has cleared it in fewer than 1 in 100 recent training games, but not yet in a test.</p>
     <p><b>Some results are from before a fix.</b> The trainer used to read the end-of-game flag one step late. The new agent was trained after that was fixed. The older agent, the language model and Donkey Kong have not been retrained.</p>
   </div>
 </div></section>
