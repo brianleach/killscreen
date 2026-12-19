@@ -96,38 +96,37 @@ verified MAME 0.289 API notes.
 
 ## Results (Pac-Man)
 
-All numbers are on 20 held-out seeds (10000-10019), greedy policy, sticky
-actions and start delay disabled for evaluation.
-
-**These results predate a PPO fix.** The trainer read the done flag one step
-late, so the last reward of an episode, including the final death penalty,
-never reached earlier steps. The fix is in, but nothing has been retrained. This
-applies to every PPO and LLM number in this README.
-
-With all randomness off, a greedy Pac-Man policy plays the same game on every
-seed, so each PPO score below is one game, not an average of 20. The 3,980 was
-a lucky route: with sticky actions (0.25) and start delays (0-30) on, the same
-champion averages 2,258 score and 172 dots over 20 games (`eval_policy.py
---sticky-action-prob 0.25 --start-delay-max-frames 30 --seeds 20000-20019`).
+PPO rows: greedy policy, 100 games on seeds 20000-20099, which no gate uses, with
+sticky actions (0.25) and start delays (0-30) on; ± is the standard error
+(`eval_policy.py --sticky-action-prob 0.25 --start-delay-max-frames 30
+--seeds 20000-20099`). The random row is 20 games with both off.
 
 | policy | score | dots eaten | ghosts eaten | highest level | levels cleared |
 |---|---:|---:|---:|---:|---:|
 | random | 555.5 | 53.4 | 0.05 | 1.0 | 0.0 |
-| PPO champion (~5M steps, pixels+ram) | 3,980 | 182 | 5.0 | 1.0 | 0.0 |
+| previous PPO champion (~5M steps, before the fix below) | 2,332 ± 42 | 172.3 | 1.9 | 1.0 | 0.0 |
+| PPO champion (9M steps, pixels+ram) | 6,565 ± 101 | 225.6 | 7.5 | 1.0 | 0.0 |
 
-Headline metric: highest level reached. Both random and PPO reach level 1 only;
-the PPO champion scores ~7x random, eats ~3.4x the dots, and eats 5 ghosts per
-episode, but has never cleared level 1 (it needs all 244 dots). Best
-training episode (stochastic policy): 5,200 score, 184 dots. Training logs
+Headline metric: highest level reached. Every agent is still on level 1, which
+needs all 244 dots. The champion's best of those 100 games ate 232; the best
+training game ate 242. Training logs
 (`runs/<run>/train.jsonl`) and checkpoints are kept locally and gitignored;
 every gate comparison is tracked in `reports/`.
 
-The PPO training curve: held-out score 70 -> 100 -> 830 -> 1,030 across the
-first 2M-step run's gates, 1,100 -> 1,640 -> 2,370 -> 1,920 in the first 2M
-continuation, and 2,390 -> 2,360 -> 3,980 -> 2,420 in the second (lower
-entropy, lr 3e-4). The gate kept the 3,980 champion (1.51M into the second
-continuation, ~5M steps total). Greedy evaluation is used by the gate, so
-early soft policies look worse than they sample.
+The champion was trained from scratch for 10M steps with rewards scaled down 100x
+(`score_scale` 0.01, `death_penalty` -2, `level_clear_bonus` 5 in a copy of
+`games/pacman.toml`), `--gamma 0.995 --ent-coef 0.01 --num-steps 256
+--num-minibatches 8`. Its gate scores, each an average of 20 varied games, were
+2,784, 3,113, 3,719, 5,474, 5,180, 5,116, 6,082, 6,521, 6,619 and 6,513. A second
+10M-step run continued an older checkpoint with the original reward sizes and
+levelled off near 2,800 and 195 dots. The two runs differ in starting point,
+reward scale and gamma, so they do not show which change mattered.
+
+**Older results predate a PPO fix.** The trainer used to read the done flag one
+step late, so the last reward of an episode, including the final death penalty,
+never reached earlier steps. This affects the previous champion and every LLM
+and Donkey Kong number below. The previous champion was also published at 3,980:
+that was one game, repeated on every seed because all randomness was off.
 
 ## Determinism, sticky actions, and start delays
 
@@ -191,7 +190,7 @@ sequential gameplay evals.
 |---|---:|---:|---:|---:|
 | random | 586.7 | 57.3 | 0.0 | 1.0 |
 | LLM: Qwen3-0.6B + LoRA adapter | 1,640 | 132 | 1.0 | 1.0 |
-| PPO teacher (champion) | 3,980 | 182 | 5.0 | 1.0 |
+| PPO teacher (previous champion, one game) | 3,980 | 182 | 5.0 | 1.0 |
 
 - Flywheel run `pacman-8b27ad5656`: 10,907 training rows, LoRA r16, 682 steps,
   47 min on the Framework (ROCm), final train loss 0.22, valid loss 0.20,
@@ -247,16 +246,17 @@ after" goal.
 
 ## Known limitations
 
-- **Level 1 has not been cleared.** The PPO champion eats 182 of 244 dots in its
-  evaluation game and 172 on average with randomness on; the target is unmet. More training, better reward shaping (time penalty, survival bonus),
-  or a stronger algorithm is the next step.
+- **Level 1 has not been cleared.** The PPO champion averages 226 of 244 dots; the
+  target is unmet. More training, better reward shaping, or a stronger algorithm
+  is the next step.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
   worth watching.
-- **The published gates compared single games.** They ran with no randomness, so
-  a lucky route could win or keep a promotion. The gate now plays with sticky
-  actions and start delays on, so each seed is a different game.
+- **Older gates compared single games.** Pac-Man reports for `ppo_pixels_ram*`
+  ran with no randomness, so a lucky route could win or keep a promotion. The
+  gate now plays with sticky actions and start delays on, so each seed is a
+  different game.
 - **Donkey Kong runs are not fully repeatable.** With all randomness off the seed
   should not matter, but episode length still varies.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
