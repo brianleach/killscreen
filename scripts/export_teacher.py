@@ -24,7 +24,7 @@ def main() -> None:
     parser.add_argument("--checkpoint", default=str(ROOT / "checkpoints" / "champion.pt"))
     parser.add_argument("--train-seeds", default="20000-20019")
     parser.add_argument("--train-max-steps", type=int, default=1500)
-    parser.add_argument("--train-max-rows", type=int, default=12000)
+    parser.add_argument("--train-max-rows", type=int, default=20000)
     parser.add_argument("--eval-seeds", default="30000-30014")
     parser.add_argument("--eval-max-steps", type=int, default=1000)
     parser.add_argument("--eval-max-rows", type=int, default=250)
@@ -47,9 +47,6 @@ def main() -> None:
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
     )
-    n_train = write_rows(args.train_out, train_rows)
-    print(f"train rows: {n_train} -> {args.train_out}")
-
     eval_rows = export_rows(
         game_path,
         policy_factory,
@@ -60,6 +57,21 @@ def main() -> None:
         start_delay_max_frames=args.start_delay_max_frames,
         eval_rows=True,
     )
+
+    # Keep eval prompts out of training and drop duplicate states.
+    eval_prompts = {row["messages"][0]["content"] for row in eval_rows}
+    seen: set[str] = set()
+    deduped = []
+    for row in train_rows:
+        prompt = row["messages"][0]["content"]
+        if prompt in eval_prompts or prompt in seen:
+            continue
+        seen.add(prompt)
+        deduped.append(row)
+    train_rows = deduped
+
+    n_train = write_rows(args.train_out, train_rows)
+    print(f"train rows: {n_train} (unique, eval-free) -> {args.train_out}")
     n_eval = write_rows(args.eval_out, eval_rows)
     print(f"eval rows: {n_eval} -> {args.eval_out}")
 

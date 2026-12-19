@@ -47,7 +47,7 @@ def main() -> None:
     obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
 
     if args.policy == "random":
-        game_def = resolve_game(ROOT / "games" / f"{args.game}.toml")
+        game_def = resolve_game(args.game)
         policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
         env_kwargs = {
             "obs_mode": args.obs_mode,

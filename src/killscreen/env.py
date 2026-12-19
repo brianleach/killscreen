@@ -221,6 +221,9 @@ class KillscreenEnv(gym.Env):
         return {
             "score": state.get("score"),
             "level": state.get("level"),
+            "level_display": state["level"] + self.game.level_offset
+            if "level" in state
+            else None,
             "lives": state.get("lives"),
             "dots_eaten": state.get("dots_eaten"),
             "dots_remaining": state.get("dots_remaining"),

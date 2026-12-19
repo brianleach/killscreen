@@ -218,7 +218,10 @@ def train(
             # level / new energizer, so negative deltas mean a reset).
             cur_dots = np.asarray(infos.get("dots_eaten", np.zeros(num_envs)), dtype=np.int64)
             cur_ghosts = np.asarray(infos.get("ghosts_eaten", np.zeros(num_envs)), dtype=np.int64)
-            cur_level = np.asarray(infos.get("level", np.zeros(num_envs)), dtype=np.int64)
+            cur_level = np.asarray(
+                infos.get("level_display", infos.get("level", np.zeros(num_envs))),
+                dtype=np.int64,
+            )
             dots_delta = np.where(cur_dots >= prev_dots, cur_dots - prev_dots, cur_dots)
             ghost_delta = np.where(cur_ghosts >= prev_ghosts, cur_ghosts - prev_ghosts, cur_ghosts)
             ep_dots += dots_delta
@@ -233,7 +236,11 @@ def train(
                     continue
                 fi = final_infos[i] if final_infos is not None else None
                 final_score = fi.get("score") if fi else infos.get("score", [0] * num_envs)[i]
-                final_level = fi.get("level") if fi else cur_level[i]
+                final_level = (
+                    fi.get("level_display", fi.get("level"))
+                    if fi
+                    else int(cur_level[i])
+                )
                 highest = max(int(ep_highest_level[i]), int(final_level or 0))
                 record = {
                     "type": "episode",
@@ -242,7 +249,7 @@ def train(
                     "return": float(ep_returns[i]),
                     "score": int(final_score or 0),
                     "level": int(final_level or 0),
-                    "highest_level": highest + 1,
+                    "highest_level": highest,
                     "levels_cleared": int(ep_levels_cleared[i]),
                     "dots_eaten": int(ep_dots[i]),
                     "ghosts_eaten": int(ep_ghosts[i]),
