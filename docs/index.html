@@ -177,7 +177,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <p class="note">The other five are short games that end between levels 4 and 13. Together the 13 games hold about 1.4 million moves.</p>
     </div>
   </div>
-  <p>We trained an agent only to copy these moves. In games it had not seen, it picked the expert's move 64% of the time, but only 39% on level 1, which each recording plays just once. In our 100 test games it averaged 132 dots and cleared nothing, well short of our own agents. A likely reason is that experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them. It is now training on by itself from there, with the new view and practice starts.</p>
+  <p>We trained an agent only to copy these moves. In games it had not seen, it picked the expert's move 64% of the time, but only 39% on level 1, which each recording plays just once. In our 100 test games it averaged 132 dots and cleared nothing, well short of our own agents. A likely reason is that experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them. It has since trained on by itself from there, with the new view and practice starts. After 3M steps it averages 230 dots in the same 100 games, with no clears, and it is still improving. Its rewards also differ from the fresh agent's, so we cannot say how much the experts helped.</p>
 </div></section>
 
 <section class="band soft"><div class="in">
