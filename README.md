@@ -154,10 +154,14 @@ better than the champion's 9.
   steps averaged 193.1 dots and 2,752 points with the new view, 181.0 and 2,952 with
   the old. That is one run each. It passed the bar set beforehand, 186 dots, so new
   runs use the new view.
-- **Practice starts.** Built and tested, not yet used in a full run.
+- **Practice starts.** The first full run has started, from the 14-clear checkpoint
+  above with the old view. It is tested on 100 games at 3M steps, and has to clear
+  at least 22 to count as better.
 - **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
-  listed scores, about 1.4M steps in all. Four reach level 256. The agent has not
-  learned from them yet.
+  listed scores, about 1.4M steps in all. Four reach level 256. An agent
+  trained only to copy 11 of them picks the player's move 64% of the time in the
+  other two, and 39% on level 1. Over the 100 test games it averages 132.4 dots and
+  1,663 ± 59 points, with no clears. Training on from it has not been tried.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
