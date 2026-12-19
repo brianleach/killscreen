@@ -126,7 +126,8 @@ Dots count level 1 only, at most 244 a game.
 | the same run at 1.0M steps | 6,958 ± 105 | 233.2 | 11 of 100 |
 | practice starts from the 14-clear checkpoint, 3.0M more steps | 7,013 ± 143 | 232.7 | 18 of 100 |
 | copied experts, then 6.0M steps with the new view and practice starts | 2,747 ± 9 | 236.5 | 1 of 100 |
-| **best so far**: that agent, also paid to approach dots, 3.0M more steps | 3,033 ± 36 | 240.2 | 37 of 100 |
+| that agent, also paid to approach dots, 3.0M more steps | 3,033 ± 36 | 240.2 | 37 of 100 |
+| **best so far**: the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -184,7 +185,9 @@ better than the champion's 9.
   from it with `dot_distance_scale = 0.05` and learning rate 4e-5 cleared 37 of 100
   games at 3.0M steps; the bar set beforehand was 22. Steps and learning rate changed
   along with the reward, so the gain is not all shown to come from the reward.
-  No agent has cleared level 2 yet.
+  At 4.0M steps it cleared 42, which is not clearly better than 37. A 10M-step run
+  continues from there; its bar is 56 clears at 5M steps. No agent has cleared
+  level 2 yet.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
