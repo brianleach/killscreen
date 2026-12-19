@@ -118,6 +118,7 @@ Dots count level 1 only, at most 244 a game.
 | **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 231.7 | 9 of 100 |
 | same rewards at learning rate 1.5e-5, 0.5M more steps | 6,937 ± 123 | 233.5 | 14 of 100 |
 | the same run at 1.0M steps | 6,958 ± 105 | 233.2 | 11 of 100 |
+| practice starts from the 14-clear checkpoint, 3.0M more steps | 7,013 ± 143 | 232.7 | 18 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -155,14 +156,17 @@ better than the champion's 9.
   the old. At the 3.0M gate it ate 205.2 dots against 193.4 but scored 2,967 against
   3,719. That is one run each. It passed the bar set beforehand, 186 dots, so new
   runs use the new view.
-- **Practice starts.** The first full run has started, from the 14-clear checkpoint
-  above with the old view. It is tested on 100 games at 3M steps, and has to clear
-  at least 22 to count as better.
+- **Practice starts.** A run from the 14-clear checkpoint, with the old view and
+  `--practice-prob 0.75`, cleared 18 of 100 games at 3.0M steps. That is the most so
+  far, but short of the 22 set beforehand as the bar. Its clear rate in full training
+  games stayed between 16% and 21%, so it was stopped.
 - **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
   listed scores, about 1.4M steps in all. Four reach level 256. An agent
   trained only to copy 11 of them picks the player's move 64% of the time in the
   other two, and 39% on level 1. Over the 100 test games it averages 132.4 dots and
-  1,663 ± 59 points, with no clears. Training on from it has not been tried.
+  1,663 ± 59 points, with no clears. A run
+  that continues from it with the new view and practice starts is in progress; its bar
+  is 205 dots a game in full training games from 2M to 3M steps.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
