@@ -116,6 +116,8 @@ Dots count level 1 only, at most 244 a game.
 | same rewards, 19M more steps | 7,132 ± 75 | 229.7 | 0 of 100 |
 | paid more for dots, 18M more steps | 6,947 ± 85 | 230.8 | 1 of 100 |
 | **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 231.7 | 9 of 100 |
+| same rewards at learning rate 1.5e-5, 0.5M more steps | 6,937 ± 123 | 233.5 | 14 of 100 |
+| the same run at 1.0M steps | 6,958 ± 105 | 233.2 | 11 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -138,9 +140,22 @@ extra. Over 60 recorded games each, agents trained both ways had used all four e
 nearly every game, and died on the last one with 10 to 14 dots left on average.
 The last stage changed both the rewards and the learning rate. Resuming at 2.5e-4
 set the policy back for most of the next 15M steps; resuming at 5e-5 had no such
-drop in the first 0.5M. That last run is still going, and the champion is its best
-checkpoint so far: the gates at 1.0M and 1.5M steps cleared level 1 in 1 and 0 of
-20 games, against 3 of 20 for the champion.
+drop in the first 0.5M. That run was stopped at 3.5M steps, and the champion is its
+best checkpoint. A second run from the champion, at 1.5e-5, passed the gate twice and
+was stopped at 1.0M steps. With 100 games each, its 14 and 11 clears are not clearly
+better than the champion's 9.
+
+### In progress (December 19, 2026)
+
+- **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
+  the 244 dots. It now averages them. Whether that helps is open: a small network
+  located the dots about as well from either view (98.5% and 98.8%). A from-scratch
+  run with the new view scored 2,245 at its 1.0M gate, against 2,783 for the old-view
+  run with the same settings. They are compared again at 3M steps.
+- **Practice starts.** Built and tested, not yet used in a full run.
+- **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
+  listed scores, about 1.4M steps in all. Four reach level 256. The agent has not
+  learned from them yet.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
