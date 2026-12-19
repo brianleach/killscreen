@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Killscreen</title>
-<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, what changed in training, an LLM distillation test and setup steps. Blue arcade styling with a grid of 256 levels.">
+<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, expert recordings that reach the kill screen, a log of what was tried, an LLM distillation test and setup steps. Blue arcade styling with a grid of 256 levels.">
 <meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a PPO baseline, champion gates and LLM distillation. Results so far, and what they do not show.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,6 +46,12 @@ figure{margin:0}
 .shots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:20px 0 14px;padding:0;list-style:none}
 .shots img{display:block;width:100%;height:auto;aspect-ratio:7/9;background:#000;image-rendering:pixelated}
 .shots b{display:block;margin-top:10px;line-height:1.35}.shots span{font-size:15px;line-height:1.5;display:block}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none;align-self:center}
+.views img{display:block;width:100%;height:auto;aspect-ratio:7/9;background:#000;image-rendering:pixelated}
+.views b{display:block;margin-top:10px}.views span{font-size:15px}
+.expert{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:24px clamp(28px,5vw,64px);margin-bottom:14px}
+.expert img{display:block;width:100%;height:auto;background:#000;image-rendering:pixelated}.expert figcaption{margin-top:10px}
+.log p{border-top:5px solid var(--bar);padding-top:10px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px clamp(28px,5vw,64px)}
 .two>p{margin:0}.two b{display:block}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:0 0 14px}
@@ -53,7 +59,7 @@ th,td{text-align:right;padding:10px 0 10px 12px;border-bottom:1px solid var(--li
 th{font-size:14px;color:var(--mute);font-weight:600}
 th:first-child,td:first-child{text-align:left;padding-left:0}
 .bars{margin:20px 0 14px;padding:0;list-style:none}
-.bars li{display:grid;grid-template-columns:15rem minmax(0,1fr) 3.2rem 8.5rem;gap:16px;align-items:center;padding:7px 0;font-variant-numeric:tabular-nums;line-height:1.35}
+.bars li{display:grid;grid-template-columns:15rem minmax(0,1fr) 3.2rem 9.5rem;gap:16px;align-items:center;padding:7px 0;font-variant-numeric:tabular-nums;line-height:1.35}
 .bars.plain li{grid-template-columns:15rem minmax(0,1fr) 3.2rem}
 .bars .t{height:20px;background:var(--line);border-radius:0 4px 4px 0}
 .bars .t i{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
@@ -65,7 +71,7 @@ th:first-child,td:first-child{text-align:left;padding-left:0}
 .steps b{display:block;font-size:17px}
 .big{font:400 clamp(52px,8vw,84px)/1 var(--display);margin:0 0 6px}
 footer{background:var(--blue);color:#fff}footer p{max-width:none;margin:0 0 8px}
-@media(max-width:860px){.hero .in,.two{grid-template-columns:minmax(0,1fr)}.steps,.shots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.hero .in,.two,.expert{grid-template-columns:minmax(0,1fr)}.expert img{max-width:280px}.steps,.shots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){
 .bars li,.bars.plain li{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0}
 .bars .l{grid-area:1/1}.bars .v{grid-area:1/2;font-size:20px;line-height:1.1}.bars .t{grid-area:2/1/3/3;height:24px}.bars .n{grid-area:3/1/4/3}
@@ -82,7 +88,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <div>
     <p class="name">Killscreen</p>
     <h1>Our <span style="white-space:nowrap">Pac-Man</span> agent has started clearing level 1</h1>
-    <p>It cleared the level in 9 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
+    <p>Its best checkpoint cleared the level in 14 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is one data file.</p>
     <nav class="links" aria-label="Project links">
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
@@ -120,9 +126,10 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <li><span class="l">Retrained from scratch</span><span class="t"><i style="width:92.2%"></i></span><span class="v">225</span><span class="n">0 of 100 cleared</span></li>
     <li><span class="l">Same rewards, 19M more steps</span><span class="t"><i style="width:94.3%"></i></span><span class="v">230</span><span class="n">0 of 100 cleared</span></li>
     <li><span class="l">Paid more for dots</span><span class="t"><i style="width:94.7%"></i></span><span class="v">231</span><span class="n">1 of 100 cleared</span></li>
-    <li class="top"><span class="l">Paid for dots and survival</span><span class="t"><i style="width:95.1%"></i></span><span class="v">232</span><span class="n">9 of 100 cleared</span></li>
+    <li><span class="l">Paid for dots and survival</span><span class="t"><i style="width:95.1%"></i></span><span class="v">232</span><span class="n">9 of 100 cleared</span></li>
+    <li class="top"><span class="l">Same, learning more slowly</span><span class="t"><i style="width:95.7%"></i></span><span class="v">234</span><span class="n">14 of 100 cleared</span></li>
   </ol>
-  <p class="note">The last change barely moved the average. What changed is how often the agent finishes the board. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last four share the same 100 seeds. Random play was measured without that randomness.</p>
+  <p class="note">The last two changes barely moved the average. What changed is how often the agent finishes the board. The step from 9 to 14 could still be luck: the same run cleared 11 of 100 half a million steps later. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last five share the same 100 seeds. Random play was measured without that randomness.</p>
 </div></section>
 
 <section class="band"><div class="in two">
@@ -138,6 +145,54 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 
 <section class="band soft"><div class="in two">
   <div>
+    <h2>Most dots were missing from its view</h2>
+    <p>The agent sees the screen shrunk to 84 by 84. We did that by keeping single pixels, and a dot is only four pixels, so 180 of the 244 dots vanished. The new view averages the pixels instead, and every dot leaves a mark.</p>
+    <p>This may not be what holds it back. A small test network located the dots almost equally well from either view, 98.5% against 98.8%, because dots are eaten in runs and the visible ones give away the rest. That test had few nearly empty boards, where the agent usually dies.</p>
+    <p>A fresh agent is now training with the new view. At 1M steps it scored 2,245 over 20 games, behind the 2,783 of the old-view run at the same point. We compare them again at 3M.</p>
+  </div>
+  <ul class="views">
+    <li><img width="84" height="84" alt="The old 84 by 84 view: broken wall lines and only a few scattered dots" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAIAAACTCYeWAAAB9ElEQVR42u2b3a3DIAyFO1dm6JiZoBv0Pa8ZIJvcSOhGVDTUgPEPnPMQtSlgPiAyps7jkdVxHPE1/kqscvfT1zuxCYqtvvoKX1Qlvl8KT7QIaawFFy0zd7FH//q1DEHQqWVZ5jUP+E9t2yb2ITWva71s5PZ9b2nC67I/sU9XfF1Hg8/3bP9UHUamFnuDvwtv/yLCXx+8wOcA6fC9+6oAz7aEPC772BNQVFSYUou9wUxh5U3OpWekWXZ4MfzpMsNVrE8WZ15s8q3AB/5rFKaD97TD6+20BGyxubpMfMa1Arls8bs6gT0J+1ICPODnhW9vThdDefI9RnWtSt2GymQqB2qSViU3VIAHPODZOrQn0oFfSmQ/qmvHKfMxuk9E3bGn6BPxinRX+B1pqAMTSmrZaOlnAf6VKD/tg0x+Ch++/lzz48CPLF73Y8etmgunMgeY2N4CHvCABzxXYDdMVNfaRa5wqnGA7EZ1Zjd/SDwGPOABX9UzZGAy1GpskPKXYWUImJa2dt7GlnJObNoXPDXlfMiZr86pv4V3umVshZ9ov1znmYxkYFZ6dYpnMpuBKRHwIQ8P8ICfC37qqE7SaXW0LuAbdD2TuffqJnzoAA94Tfhpx2Dqyb9VekrjN0NuXdf6Icjfsazwcm4x/BgzH3or/Ga+G/0BFnjqm+OW90oAAAAASUVORK5CYII="><b>Old view</b><span>64 of 244 dots visible</span></li>
+    <li><img width="84" height="84" alt="The new 84 by 84 view of the same moment: faint dots fill every corridor" src="data:image/png;base64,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"><b>New view</b><span>All 244 visible, some faintly</span></li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Learning from people who got there</h2>
+  <div class="expert">
+    <figure><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="data:image/png;base64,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"><figcaption class="note">Level 256, reached by an expert player and replayed on our MAME. Our agent has not been here.</figcaption></figure>
+    <div>
+      <p>Players have shared recordings of their joystick inputs on the <a href="http://replay.marpirc.net/">MAME Action Replay Page</a> for decades. MAME can replay them, so we can save what our agent would have seen next to what the expert did. We tried 16. The 13 made on newer MAME versions replay to exactly their listed score, and four reach level 256.</p>
+      <p>Level reached in the eight longest games. A full bar is level 256.</p>
+      <ol class="bars plain">
+        <li class="top"><span class="l">3,333,360 points, a perfect game</span><span class="t"><i style="width:100.0%"></i></span><span class="v">256</span></li>
+        <li><span class="l">3,333,270 points</span><span class="t"><i style="width:100.0%"></i></span><span class="v">256</span></li>
+        <li><span class="l">3,333,270 points</span><span class="t"><i style="width:100.0%"></i></span><span class="v">256</span></li>
+        <li><span class="l">3,127,160 points</span><span class="t"><i style="width:100.0%"></i></span><span class="v">256</span></li>
+        <li><span class="l">3,258,530 points</span><span class="t"><i style="width:97.7%"></i></span><span class="v">250</span></li>
+        <li><span class="l">1,796,170 points</span><span class="t"><i style="width:57.8%"></i></span><span class="v">148</span></li>
+        <li><span class="l">1,133,550 points</span><span class="t"><i style="width:37.5%"></i></span><span class="v">96</span></li>
+        <li><span class="l">334,640 points</span><span class="t"><i style="width:12.5%"></i></span><span class="v">32</span></li>
+      </ol>
+      <p class="note">The other five are short games that end between levels 4 and 13. Together the 13 games hold about 1.4 million moves.</p>
+    </div>
+  </div>
+  <p>Next, the agent learns to copy these moves and then keeps training by itself. Copying alone will probably not be enough. Experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them.</p>
+</div></section>
+
+<section class="band soft"><div class="in">
+  <h2>What we tried, and what happened</h2>
+  <div class="two log">
+    <p><b>Fixed the cost of dying</b> A trainer bug hid the final death from the moves that led to it. Retrained from scratch with the fix and rescaled rewards, the agent went from 172 to 225 dots.</p>
+    <p><b>Trained for longer</b> Another 19M steps on the same rewards reached 230 dots and cleared nothing.</p>
+    <p><b>Restarted too fast</b> Continuing at the original learning rate set the agent back for most of 15M steps. At a fifth of that rate there was no drop.</p>
+    <p><b>Changed the rewards</b> Paying for dots and survival brought the first regular clears, 9 in 100 games. Training on for 3M more steps did not beat that.</p>
+    <p><b>Slowed the learning again</b> This gave 14 and then 11 clears in 100 games. We stopped it at 1M steps to test the new view.</p>
+    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. No full run has used it yet.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div>
     <h2>Teaching a language model to play</h2>
     <p>The first agent played, and each moment was written out as a text maze with the move it chose. A LoRA adapter for Qwen3-0.6B was trained on 10,907 of those examples with <a href="https://github.com/brianleach/flywheel">Flywheel</a>, in 47 minutes on one machine.</p>
     <p>In one real game it gave no invalid replies, ate 132 dots and scored 1,640, which is 41% of its teacher's score. Both were trained before a fix to how the trainer handles the end of a game.</p>
@@ -148,7 +203,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   </div>
 </div></section>
 
-<section class="band"><div class="in">
+<section class="band soft"><div class="in">
   <h2>How it works</h2>
   <ol class="steps">
     <li><b>MAME waits</b> A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
@@ -166,7 +221,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <p class="note">Pac-Man, four frames per step, on a 32-thread desktop. Passing data between processes is the limit, not MAME.</p>
 </div></section>
 
-<section class="band soft"><div class="in two">
+<section class="band"><div class="in two">
   <div>
     <h2>Run it</h2>
     <p>You need Linux, MAME 0.289, uv, and your own legally obtained Pac-Man ROM set. None are included or downloaded.</p>
