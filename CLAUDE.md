@@ -129,9 +129,9 @@ Verified API details (0.289):
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result (before the GAE fix, not retrained): champion scores 3,980 /
-  182 dots in the no-randomness gate, 2,258 / 172 over 20 games with sticky
-  0.25 and delay 30. Level 1 not yet cleared.
+- Known result: champion (10M-step fresh run, rewards scaled by 0.01, gamma
+  0.995) scores 6,565 / 226 dots over 100 games with sticky 0.25 and delay 30;
+  the pre-GAE-fix champion scores 2,332 / 172. Level 1 not yet cleared.
 
 ## LLM distillation / Flywheel (milestone 6)
 
