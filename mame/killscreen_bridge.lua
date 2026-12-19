@@ -114,6 +114,14 @@ while true do
     ))
   elseif cmd == "READ" then
     reply("OK " .. read_ram(rest))
+  elseif cmd == "HELD" then
+    local held = {}
+    for token, field in pairs(inputs) do
+      if (field.port:read() ~ field.defvalue) & field.mask ~= 0 then
+        held[#held + 1] = token
+      end
+    end
+    reply("OK " .. table.concat(held, " "))
   elseif cmd == "STEP" then
     -- STEP <action> <frames> <reads or -> <range addr:len or -> <pixels 0|1>
     local action, frames_s, spec, range_spec, want_pixels = rest:match(
