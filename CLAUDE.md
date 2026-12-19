@@ -169,7 +169,8 @@ Verified API details (0.289):
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
-- `docs/` - Flywheel integration design and proposals
+- `docs/` - Flywheel integration design and proposals, plus `index.html`, the
+  GitHub Pages landing page (keep its numbers in step with the README)
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup

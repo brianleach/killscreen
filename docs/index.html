@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Killscreen</title>
+<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man and Donkey Kong results, the twelve champion gates, an LLM distillation test, known limits and setup steps. Blue arcade styling with a field of 244 dots.">
+<meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a PPO baseline, champion gates and LLM distillation. Results so far, and what they do not show.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0f2e);--ink:light-dark(#11143a,#eef0ff);--mute:light-dark(#4d5175,#aeb4dc);--line:light-dark(#d3d6ec,#2c3268);--soft:light-dark(#eceefb,#171c4a);--bar:light-dark(#8f97d8,#5b66c4);--hot:light-dark(#c92a4b,#ff7d95);--blue:#1c2ab5;--dot:#ffc9bd;
+--display:"Jersey 25","Trebuchet MS",sans-serif;--body:"Public Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--body);overflow-x:clip}
+.band{padding:clamp(32px,5vw,64px) max(5vw,16px)}
+.in{max-width:1120px;margin:0 auto}
+.soft{background:var(--soft)}
+h1,h2{font-family:var(--display);font-weight:400;line-height:1;margin:0 0 16px;text-wrap:balance}
+h1{font-size:clamp(42px,5.6vw,62px)}h2{font-size:clamp(32px,4vw,44px)}
+h3{font-size:17px;margin:24px 0 6px}
+p{margin:0 0 14px;max-width:68ch}
+a{color:inherit;text-decoration-thickness:2px;text-underline-offset:3px}
+a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+code,pre{font-family:var(--mono);font-size:14px}
+pre{overflow-x:auto;background:var(--soft);padding:16px;margin:0 0 16px;line-height:1.6}
+.soft pre{background:var(--bg)}
+.note{color:var(--mute);font-size:15px}
+.hero{background:var(--blue);color:#fff}
+.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(28px,5vw,64px);align-items:center}
+.name{font:400 30px/1 var(--display);margin:0 0 24px}
+.links{display:flex;flex-wrap:wrap;gap:4px 20px;font-weight:600;margin:20px 0 12px}
+.links a{padding:10px 0}
+.hero .note{color:#d5d9ff}
+figure{margin:0}
+#dots{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:clamp(3px,.7vw,8px)}
+#dots i{aspect-ratio:1;border-radius:50%;background:var(--dot)}
+#dots .b{background:#ff9d8b}#dots .c{background:#ffe04a}#dots .d{background:none;border:2px solid #7f8af0}
+.key{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 0;padding:0;list-style:none;line-height:1.35;font-size:14px}
+.key b{display:block;font:400 36px/1 var(--display)}
+.key li{border-top:5px solid var(--dot);padding-top:8px}
+.key li:nth-child(2){border-color:#ff9d8b}.key li:nth-child(3){border-color:#ffe04a}.key li:nth-child(4){border-color:#7f8af0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px clamp(28px,5vw,64px)}
+.two>p{margin:0}.two b{display:block}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:0 0 14px}
+th,td{text-align:right;padding:10px 0 10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+.bars{margin:20px 0 14px;padding:0;list-style:none}
+.bars li{display:grid;grid-template-columns:9.5rem minmax(0,1fr) 3.4rem 6rem;gap:12px;align-items:center;padding:4px 0;font-size:15px;font-variant-numeric:tabular-nums}
+.bars .t{height:16px;position:relative}
+.bars .t i{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
+.bars .top i{background:var(--hot)}.bars .top{font-weight:700}
+.bars .v{text-align:right}.bars .n{white-space:nowrap;color:var(--mute);font-size:14px}
+.bars .top .n{color:var(--ink)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin:20px 0;padding:0;list-style:none}
+.steps li{border-top:5px solid var(--bar);padding-top:12px;font-size:15px;line-height:1.5}
+.steps b{display:block;font-size:17px}
+.big{font:400 clamp(52px,8vw,84px)/1 var(--display);margin:0 0 6px}
+footer{background:var(--blue);color:#fff}footer p{max-width:none;margin:0 0 8px}
+@media(max-width:860px){.hero .in,.two{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.key{grid-template-columns:repeat(2,minmax(0,1fr))}.bars li{grid-template-columns:5.6rem minmax(0,1fr) 3rem 5.4rem;gap:8px;font-size:14px}table{font-size:14px}th{font-size:13px}th,td{padding-left:8px}}
+@media(max-width:400px){.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band hero"><div class="in">
+  <div>
+    <p class="name">Killscreen</p>
+    <h1>Our best <span style="white-space:nowrap">Pac-Man</span> agent eats 182 of the 244 dots on level 1</h1>
+    <p>The original game breaks at level 256, its kill screen. Killscreen measures how close an agent can get to it. No agent here has cleared level 1 in evaluation yet.</p>
+    <p>It is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. A game is one data file: memory addresses, inputs, rewards and end conditions.</p>
+    <nav class="links" aria-label="Project links">
+      <a href="https://github.com/brianleach/killscreen">GitHub</a>
+      <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
+      <a href="https://github.com/brianleach/killscreen/tree/master/reports">Gate reports</a>
+    </nav>
+    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 18, 2026.</p>
+  </div>
+  <figure>
+    <div id="dots" role="img" aria-label="244 dots: random play eats 53, the language model 132, the PPO agent 182, and 62 are left"></div>
+    <ul class="key">
+      <li><b>53</b>Random play</li>
+      <li><b>132</b>Small language model</li>
+      <li><b>182</b>PPO agent</li>
+      <li><b>244</b>Level cleared</li>
+    </ul>
+    <p class="note" style="margin-top:14px">Average dots eaten per game. Each band adds to the ones before it. These are counts, not maze positions.</p>
+  </figure>
+</div></header>
+
+<section class="band soft"><div class="in">
+  <h2>Read these numbers with two cautions</h2>
+  <div class="two">
+    <p><b>The agents were trained with a bug.</b>The PPO trainer read the end-of-game flag one step late, so the final reward of a game, including the penalty for dying, never reached the moves that led to it. The bug is fixed, but nothing has been retrained. Every PPO and language model result here predates the fix.</p>
+    <p><b>The Pac-Man score is one game.</b>Evaluation switches off all randomness, so the 20 test seeds play the same game 20 times. One lucky route can win a promotion. The random baseline does vary from seed to seed.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Pac-Man results</h2>
+  <table>
+    <thead><tr><th>Player</th><th>Score</th><th>Dots</th><th>Ghosts</th><th>Level</th></tr></thead>
+    <tbody>
+      <tr><td>Random play</td><td>556</td><td>53</td><td>0.05</td><td>1</td></tr>
+      <tr><td>Qwen3-0.6B, taught by the PPO agent</td><td>1,640</td><td>132</td><td>1</td><td>1</td></tr>
+      <tr><td><b>PPO agent, about 5M steps</b></td><td><b>3,980</b></td><td><b>182</b></td><td><b>5</b></td><td><b>1</b></td></tr>
+    </tbody>
+  </table>
+  <p class="note">Random and PPO: 20 seeds. Language model: 3 seeds, up to 2,000 steps. The PPO agent sees pixels plus game memory.</p>
+  <h3>Twelve gates on the way there</h3>
+  <p>Every 500,000 steps the current agent is compared with the reigning champion and takes its place only if it does better: highest level first, then score. The bars show each candidate's score. Random play averages 556.</p>
+  <ol class="bars" id="gates"></ol>
+  <p class="note">Runs 2 and 3 each continue from an earlier checkpoint. Step counts are within each run.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>Teaching a language model to play</h2>
+    <p>The PPO agent played, and each moment was written out as a text maze with the move it chose. A LoRA adapter for Qwen3-0.6B was trained on 10,907 of those examples with <a href="https://github.com/brianleach/flywheel">Flywheel</a>, in 47 minutes on one machine.</p>
+    <p>Playing real Pac-Man one move at a time, it gave no invalid replies and scored 41% of its teacher's score.</p>
+  </div>
+  <div>
+    <p class="big">26% to 67%</p>
+    <p>Agreement with the teacher's move on 250 held-out positions, before and after training. The 95% interval on the gain is 33 to 48 points.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Donkey Kong does not climb yet</h2>
+  <p>The second game tests whether adding one really is mostly data. It needed three additions to the file format and no code written only for Donkey Kong. Its score is sparse, so one run also rewarded height. That helped a little. Neither agent learned to climb a ladder.</p>
+  <table>
+    <thead><tr><th>Player</th><th>Score</th><th>Height, px</th><th>Steps</th></tr></thead>
+    <tbody>
+      <tr><td>Random play</td><td>65</td><td>not measured</td><td>540</td></tr>
+      <tr><td>PPO, score only, 800k steps</td><td>220</td><td>14.3</td><td>707</td></tr>
+      <tr><td>PPO, score plus height, 800k steps</td><td>255</td><td>16.1</td><td>816</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Average of 20 seeds. The PPO rows sample moves at random from the policy. When each agent always takes its top choice, it only walks right and scores 0.</p>
+</div></section>
+
+<section class="band soft"><div class="in">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><b>MAME waits</b>A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
+    <li><b>Python steps</b>Each step sends inputs, advances four frames, and returns pixels and memory values.</li>
+    <li><b>The game file decides</b>Rewards, game over and the text view come from one TOML file per game.</li>
+    <li><b>Any agent plugs in</b>The result is a standard Gymnasium environment: pixels, pixels plus memory, or text.</li>
+  </ol>
+  <h3>Speed, in steps per second</h3>
+  <ol class="bars" id="speed"></ol>
+  <p class="note">Pac-Man, four frames per step, on a 32-thread desktop. Passing data between processes is the limit, not MAME.</p>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div>
+    <h2>Run it</h2>
+    <p>You need Linux, MAME 0.289, uv, and your own legally obtained Pac-Man ROM set. None are included or downloaded.</p>
+    <pre>git clone https://github.com/brianleach/killscreen
+cd killscreen
+export KILLSCREEN_ROM_PATH=/path/to/roms
+uv sync
+uv run python scripts/smoke_random.py</pre>
+    <p class="note">Training needs the <code>train</code> group. Its PyTorch build is pinned for AMD Strix Halo; see <code>pyproject.toml</code> for CUDA and macOS.</p>
+  </div>
+  <div>
+    <h2>Add a game</h2>
+    <p>Find the memory addresses, check each one against live play, and write them down. From the Donkey Kong file:</p>
+    <pre>[ram]
+lives = { address = 0x6228 }
+mario_y = { address = 0x6205 }
+
+[reward]
+potential_field = "mario_y"
+potential_scale = -1.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0</pre>
+  </div>
+</div></section>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+$('dots').innerHTML=Array.from({length:244},(_,i)=>'<i class="'+(i<53?'a':i<132?'b':i<182?'c':'d')+'"></i>').join('');
+const row=(l,v,max,n,top)=>'<li'+(top?' class="top"':'')+'><span>'+l+'</span><span class="t"><i style="width:'+v/max*100+'%"></i></span><span class="v">'+v.toLocaleString('en-US')+'</span><span class="n">'+n+'</span></li>';
+const gates=[[1,'0.5M',70,1],[1,'1.0M',100,1],[1,'1.5M',830,1],[1,'2.0M',1030,1],[2,'0.5M',1100,1],[2,'1.0M',1640,1],[2,'1.5M',2370,1],[2,'2.0M',1920,0],[3,'0.5M',2390,1],[3,'1.0M',2360,0],[3,'1.5M',3980,1],[3,'2.0M',2420,0]];
+$('gates').innerHTML=gates.map(([r,s,v,p])=>row('Run '+r+', '+s,v,3980,v===3980?'Champion':p?'Promoted':'Turned away',v===3980)).join('');
+$('speed').innerHTML=[[1,1403],[4,3860],[8,5213],[16,6412]].map(([n,v])=>row(n+(n>1?' games':' game'),v,6412,'')).join('');
+}
+</script>
+</body>
+</html>
