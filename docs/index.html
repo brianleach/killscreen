@@ -83,34 +83,34 @@ footer{background:var(--blue);color:#fff}footer p{max-width:none;margin:0 0 8px}
   <figure>
     <div id="dots" role="img" aria-label="244 dots: random play eats 53, the language model 132, the PPO agent 182, and 62 are left"></div>
     <ul class="key">
-      <li><b>53</b>Random play</li>
-      <li><b>132</b>Small language model</li>
-      <li><b>182</b>PPO agent</li>
-      <li><b>244</b>Level cleared</li>
+      <li><b>53</b> Random play</li>
+      <li><b>132</b> Small language model</li>
+      <li><b>182</b> PPO agent</li>
+      <li><b>244</b> Level cleared</li>
     </ul>
-    <p class="note" style="margin-top:14px">Average dots eaten per game. Each band adds to the ones before it. These are counts, not maze positions.</p>
+    <p class="note" style="margin-top:14px">Dots eaten per game. Each band adds to the ones before it. These are counts, not maze positions.</p>
   </figure>
 </div></header>
 
 <section class="band soft"><div class="in">
   <h2>Read these numbers with two cautions</h2>
   <div class="two">
-    <p><b>The agents were trained with a bug.</b>The PPO trainer read the end-of-game flag one step late, so the final reward of a game, including the penalty for dying, never reached the moves that led to it. The bug is fixed, but nothing has been retrained. Every PPO and language model result here predates the fix.</p>
-    <p><b>The Pac-Man score is one game.</b>Evaluation switches off all randomness, so the 20 test seeds play the same game 20 times. One lucky route can win a promotion. The random baseline does vary from seed to seed.</p>
+    <p><b>The agents were trained with a bug.</b> The PPO trainer read the end-of-game flag one step late, so the final reward of a game, including the penalty for the last death, never reached the moves that led to it. The bug is fixed, but nothing has been retrained. Every PPO and language model result here predates the fix.</p>
+    <p><b>The Pac-Man scores are one game each.</b> Evaluation switches off all randomness, so every seed plays the same game, for the PPO agent and the language model. 3,980 was a lucky route: with random delays and repeated moves switched on, the same agent averages 2,258 over 20 games.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
   <h2>Pac-Man results</h2>
   <table>
-    <thead><tr><th>Player</th><th>Score</th><th>Dots</th><th>Ghosts</th><th>Level</th></tr></thead>
+    <thead><tr><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Dots</th><th scope="col">Ghosts</th><th scope="col">Level</th></tr></thead>
     <tbody>
       <tr><td>Random play</td><td>556</td><td>53</td><td>0.05</td><td>1</td></tr>
       <tr><td>Qwen3-0.6B, taught by the PPO agent</td><td>1,640</td><td>132</td><td>1</td><td>1</td></tr>
       <tr><td><b>PPO agent, about 5M steps</b></td><td><b>3,980</b></td><td><b>182</b></td><td><b>5</b></td><td><b>1</b></td></tr>
     </tbody>
   </table>
-  <p class="note">Random and PPO: 20 seeds. Language model: 3 seeds, up to 2,000 steps. The PPO agent sees pixels plus game memory.</p>
+  <p class="note">Random play is an average of 20 games. The PPO agent sees pixels plus game memory.</p>
   <h3>Twelve gates on the way there</h3>
   <p>Every 500,000 steps the current agent is compared with the reigning champion and takes its place only if it does better: highest level first, then score. The bars show each candidate's score. Random play averages 556.</p>
   <ol class="bars" id="gates"></ol>
@@ -131,25 +131,25 @@ footer{background:var(--blue);color:#fff}footer p{max-width:none;margin:0 0 8px}
 
 <section class="band"><div class="in">
   <h2>Donkey Kong does not climb yet</h2>
-  <p>The second game tests whether adding one really is mostly data. It needed three additions to the file format and no code written only for Donkey Kong. Its score is sparse, so one run also rewarded height. That helped a little. Neither agent learned to climb a ladder.</p>
+  <p>The second game tests whether adding one really is mostly data. It needed three additions to the file format and no Donkey Kong code in the environment or the trainer. Its score is sparse, so one run also rewarded height. The scores are too close to call, and neither agent learned to climb a ladder.</p>
   <table>
-    <thead><tr><th>Player</th><th>Score</th><th>Height, px</th><th>Steps</th></tr></thead>
+    <thead><tr><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Height, px</th><th scope="col">Steps</th></tr></thead>
     <tbody>
       <tr><td>Random play</td><td>65</td><td>not measured</td><td>540</td></tr>
-      <tr><td>PPO, score only, 800k steps</td><td>220</td><td>14.3</td><td>707</td></tr>
-      <tr><td>PPO, score plus height, 800k steps</td><td>255</td><td>16.1</td><td>816</td></tr>
+      <tr><td>PPO, score only, 800k steps</td><td>195 ± 43</td><td>14.3</td><td>709</td></tr>
+      <tr><td>PPO, score plus height, 800k steps</td><td>205 ± 29</td><td>15.6</td><td>772</td></tr>
     </tbody>
   </table>
-  <p class="note">Average of 20 seeds. The PPO rows sample moves at random from the policy. When each agent always takes its top choice, it only walks right and scores 0.</p>
+  <p class="note">Average of 20 games; ± is the standard error. The PPO rows sample moves at random from the policy. When each agent always takes its top choice, it only walks right and scores 0.</p>
 </div></section>
 
 <section class="band soft"><div class="in">
   <h2>How it works</h2>
   <ol class="steps">
-    <li><b>MAME waits</b>A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
-    <li><b>Python steps</b>Each step sends inputs, advances four frames, and returns pixels and memory values.</li>
-    <li><b>The game file decides</b>Rewards, game over and the text view come from one TOML file per game.</li>
-    <li><b>Any agent plugs in</b>The result is a standard Gymnasium environment: pixels, pixels plus memory, or text.</li>
+    <li><b>MAME waits</b> A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
+    <li><b>Python steps</b> Each step sends inputs, advances four frames, and returns pixels and memory values.</li>
+    <li><b>The game file decides</b> Rewards, game over and the text view come from one TOML file per game.</li>
+    <li><b>Any agent plugs in</b> The result is a standard Gymnasium environment: pixels, pixels plus memory, or text.</li>
   </ol>
   <h3>Speed, in steps per second</h3>
   <ol class="bars" id="speed"></ol>
