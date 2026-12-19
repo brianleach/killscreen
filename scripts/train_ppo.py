@@ -49,6 +49,12 @@ def main() -> None:
     parser.add_argument("--ent-coef", type=float, default=0.01)
     parser.add_argument("--sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
+    parser.add_argument(
+        "--practice-prob",
+        type=float,
+        default=0.0,
+        help="chance that a training episode starts from a state saved late in a board",
+    )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument("--checkpoint-every", type=int, default=500_000)
@@ -179,6 +185,7 @@ def main() -> None:
             downscale=args.downscale,
             sticky_action_prob=args.sticky_action_prob,
             start_delay_max_frames=args.start_delay_max_frames,
+            practice_prob=args.practice_prob,
         )
 
     init_state_dict = None

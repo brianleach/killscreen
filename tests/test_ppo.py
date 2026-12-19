@@ -139,3 +139,44 @@ def test_train_skips_autoreset_rows(monkeypatch):
     )
     train(lambda: gym.vector.SyncVectorEnv([_ThreeStepEnv] * 2), config)
     assert sorted(trained) == [0] * 6 + [1] * 4 + [2] * 4
+
+
+class _PracticeEnv(gym.Env):
+    """Two-step episodes: a normal one, then one that starts late on level 2."""
+
+    observation_space = gym.spaces.Box(0, 255, shape=(4, 84, 84), dtype=np.uint8)
+    action_space = gym.spaces.Discrete(5)
+    episode = -1
+
+    def _info(self):
+        practice = self.episode % 2
+        return {
+            "score": 100,
+            "level_display": 1 + practice,
+            "dots_eaten": self.t + 200 * practice,
+            "ghosts_eaten": 0,
+            "practice_start": practice,
+        }
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.episode += 1
+        self.t = 0
+        return np.zeros((4, 84, 84), dtype=np.uint8), self._info()
+
+    def step(self, action):
+        self.t += 1
+        return np.zeros((4, 84, 84), dtype=np.uint8), 0.0, self.t == 2, False, self._info()
+
+
+def test_practice_starts_do_not_count_as_progress():
+    config = PPOConfig(
+        total_timesteps=12, num_steps=12, update_epochs=1, num_minibatches=1, device="cpu"
+    )
+    records = []
+    train(lambda: gym.vector.SyncVectorEnv([_PracticeEnv]), config, log_fn=records.append)
+    episodes = [r for r in records if r["type"] == "episode"]
+    assert [e["practice_start"] for e in episodes] == [False, True, False, True]
+    assert all(e["dots_eaten"] == 2 and e["levels_cleared"] == 0 for e in episodes)
+    stats = next(r for r in records if r["type"] == "update")
+    assert stats["mean_highest_level"] == 1.0

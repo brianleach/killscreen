@@ -16,6 +16,8 @@ from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
+# Saved states kept per environment; the oldest is overwritten first.
+PRACTICE_SLOTS = 40
 
 
 def resolve_game(game: str | Path | GameDef) -> GameDef:
@@ -84,6 +86,7 @@ class KillscreenEnv(gym.Env):
         max_episode_steps: int | None = None,
         render_mode: str | None = None,
         include_vram: bool = False,
+        practice_prob: float = 0.0,
     ) -> None:
         super().__init__()
         if frame_skip < 1:
@@ -102,6 +105,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError("start_delay_max_frames must be >= 0")
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
             raise ValueError(f"unsupported render_mode {render_mode!r}")
+        if not 0.0 <= practice_prob <= 1.0:
+            raise ValueError("practice_prob must be in [0, 1]")
         obs_h, obs_w = obs_size
         if obs_h < 1 or obs_w < 1:
             raise ValueError("obs_size must be positive")
@@ -109,6 +114,11 @@ class KillscreenEnv(gym.Env):
         self.game = resolve_game(game)
         if (obs_mode == "text" or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
+        if practice_prob > 0 and self.game.practice is None:
+            raise ValueError(f"game {self.game.name!r} has no [practice] section")
+        self.practice_prob = practice_prob
+        self._practice_saves = 0
+        self._practice_start = False
         self.include_vram = include_vram
         self._last_vram: bytes | None = None
         self.frame_skip = frame_skip
@@ -251,6 +261,7 @@ class KillscreenEnv(gym.Env):
             "ghosts_eaten": state.get("ghosts_eaten"),
             "game_state": state.get("game_state"),
             "level_substate": state.get("level_substate"),
+            "practice_start": int(self._practice_start),
         }
 
     @property
@@ -269,14 +280,22 @@ class KillscreenEnv(gym.Env):
         self, *, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
         super().reset(seed=seed)
-        self._bridge.reset()
-        s = self.game.start
-        self._bridge.step("noop", s.boot_frames)
-        self._bridge.step("coin", s.coin_frames)
-        self._bridge.step("noop", s.coin_gap_frames)
-        self._bridge.step("start", s.start_frames)
-        delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
-        values, pixels, vram = self._bridge_step("noop", s.ready_frames + delay)
+        self._practice_start = (
+            self._practice_saves > 0 and self.np_random.random() < self.practice_prob
+        )
+        if self._practice_start:
+            slots = min(self._practice_saves, PRACTICE_SLOTS)
+            self._bridge.load_state(str(self.np_random.integers(slots)))
+            values, pixels, vram = self._bridge_step("noop", 1)
+        else:
+            self._bridge.reset()
+            s = self.game.start
+            self._bridge.step("noop", s.boot_frames)
+            self._bridge.step("coin", s.coin_frames)
+            self._bridge.step("noop", s.coin_gap_frames)
+            self._bridge.step("start", s.start_frames)
+            delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
+            values, pixels, vram = self._bridge_step("noop", s.ready_frames + delay)
         state = self.game.decode_state(values)
         self._prev_state = state
         self._steps = 0
@@ -307,6 +326,8 @@ class KillscreenEnv(gym.Env):
         terminated = self.game.is_done(state)
         self._steps += 1
         truncated = self.max_episode_steps is not None and self._steps >= self.max_episode_steps
+        if self.practice_prob > 0 and not terminated:
+            self._save_practice_state(state)
         self._prev_state = state
         if self.obs_mode == "text":
             assert vram is not None
@@ -316,6 +337,14 @@ class KillscreenEnv(gym.Env):
             self._last_frame = pixels
             self._frames.append(self._preprocess(pixels))
         return self._obs(), float(reward), terminated, truncated, self._info(state)
+
+    def _save_practice_state(self, state: dict[str, int]) -> None:
+        practice = self.game.practice
+        assert practice is not None
+        before, now = self._prev_state[practice.field], state[practice.field]
+        if any(now <= at < before for at in practice.save_at):
+            self._bridge.save_state(str(self._practice_saves % PRACTICE_SLOTS))
+            self._practice_saves += 1
 
     def render(self) -> np.ndarray:
         if self.render_mode == "rgb_array":
