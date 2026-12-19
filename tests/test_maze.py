@@ -65,7 +65,9 @@ def test_env_pays_for_moving_towards_the_nearest_dot():
     )
     left, right = 3, 4
     try:
-        env.reset(seed=0)
+        _, info = env.reset(seed=0)
+        assert "dot_distance" in env.last_state
+        assert "dot_distance" not in info
         for _ in range(12):
             env.step(left)
         paid = []
