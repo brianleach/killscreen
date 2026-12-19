@@ -1,0 +1,50 @@
+# pacman: Flywheel config for distilling the Killscreen PPO teacher into a
+# small LLM. Started from the `flywheel init` starter template and adapted.
+# Rows come from scripts/export_teacher.py; the gate scores action agreement
+# with the teacher via scripts/flywheel_scorer.py. Real gameplay is measured
+# by scripts/gameplay_eval.py (Flywheel's gate is not a gameplay simulator).
+name: pacman
+task: lora-llm
+data_policy: local-only
+base_model: Qwen/Qwen3-0.6B
+chat_template_kwargs:
+  enable_thinking: false
+# All Flywheel state (data, runs, artifacts) stays under killscreen/data/.
+root: data/flywheel
+sources:
+  - type: file
+    path: data/pacman_distill/train.jsonl
+labeler:
+  rules:
+    min_answer_chars: 0
+  spot_check:
+    sample: 5
+train:
+  # torch (ROCm) on the Framework; FLYWHEEL_PYTHON points at the LoRA venv.
+  backend: torch
+  env:
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+  hyperparameters:
+    rank: 16
+    alpha: 32
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+    learning_rate: 5.0e-4
+    epochs: 1
+    batch_size: 4
+    grad_accum: 4
+    max_seq_len: 512
+    save_steps: 50
+eval:
+  # Held out from training (different teacher episode seeds). With
+  # metric: command rows need no reference answer; the scorer reads the
+  # teacher action from row.meta.teacher_action.
+  path: data/pacman_distill/eval.jsonl
+  metric: command
+  command: [".venv/bin/python", "scripts/flywheel_scorer.py"]
+  command_timeout_s: 60
+  max_tokens: 8
+gate:
+  margin: 0.01
+serve:
+  port: 8400
+  max_tokens: 8

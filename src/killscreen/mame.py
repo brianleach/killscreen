@@ -286,21 +286,31 @@ class MameBridge:
         action: str,
         frames: int,
         reads: Sequence[tuple[int, int]] | None = None,
-    ) -> tuple[list[int], np.ndarray]:
-        """Apply action, advance `frames` frames, return (ram values, pixels).
+        *,
+        range_read: tuple[int, int] | None = None,
+        pixels: bool = True,
+    ) -> tuple[list[int], np.ndarray | None, bytes | None]:
+        """Apply action, advance `frames` frames.
 
-        Pixels are a (height, width) uint32 array in MAME's RGB-packed format
-        (0xAARRGGBB), in the screen's native orientation.
+        Returns (ram values, pixels, range bytes). Pixels are a (height, width)
+        uint32 array in MAME's RGB-packed format (0xAARRGGBB), native
+        orientation, or None when pixels=False. Range bytes come from a
+        contiguous read of (address, length) main-CPU bytes, or None.
         """
-        self._send(f"STEP {action} {frames} {self._spec(reads)}")
+        spec = self._spec(reads) or "-"
+        range_spec = f"{range_read[0]:x}:{range_read[1]:x}" if range_read else "-"
+        self._send(f"STEP {action} {frames} {spec} {range_spec} {1 if pixels else 0}")
         parts = self._read_line().split()
         if parts[0] != "OK":
             raise MameBridgeError(f"STEP failed: {parts}")
         values = [int(v) for v in parts[1].split(",")] if parts[1] != "-" else []
         width, height = int(parts[2]), int(parts[3])
-        payload = self._read_exact(width * height * 4)
-        pixels = np.frombuffer(payload, dtype=np.uint32).reshape(height, width)
-        return values, pixels
+        range_bytes = bytes.fromhex(parts[4]) if parts[4] != "-" else None
+        frame = None
+        if pixels:
+            payload = self._read_exact(width * height * 4)
+            frame = np.frombuffer(payload, dtype=np.uint32).reshape(height, width)
+        return values, frame, range_bytes
 
     def reset(self) -> None:
         # soft_reset restarts the autoboot script, which replies READY.
