@@ -88,7 +88,7 @@ Verified API details (0.289):
   state is available as `env.last_state`.
 - Determinism controls default on: `sticky_action_prob=0.25` and
   `start_delay_max_frames=30` (drawn from `self.np_random` in `reset`). Set
-  both to 0 for reproducible evaluation.
+  both to 0 only to replay one exact game.
 - MAME nvram/cfg/state/snapshot dirs are isolated per session in the temp dir
   so parallel instances cannot race or persist state.
 - Vector env: `make_vector_env(game, n, **kwargs)` wraps

@@ -109,7 +109,9 @@ sticky actions (0.25) and start delays (0-30) on; ± is the standard error
 
 Headline metric: highest level reached. Every agent is still on level 1, which
 needs all 244 dots. The champion's best of those 100 games ate 232; the best
-training game ate 242. Training logs
+training game ate 242. A newer run that pays more for dots and level clears has
+cleared level 1 in under 1% of its recent training games, but not yet in a gate.
+Training logs
 (`runs/<run>/train.jsonl`) and checkpoints are kept locally and gitignored;
 every gate comparison is tracked in `reports/`.
 
