@@ -175,7 +175,12 @@ def evaluate_policy(
     video_path: str | None = None,
     video_seed: int | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a policy on held-out seeds (deterministic by default)."""
+    """Evaluate a policy on held-out seeds (deterministic by default).
+
+    video_path records one episode: video_seed, or the first seed if unset.
+    """
+    if video_seed is None:
+        video_seed = seeds[0]
     env = KillscreenEnv(
         game,
         obs_mode=obs_mode,
@@ -190,7 +195,7 @@ def evaluate_policy(
     try:
         for seed in seeds:
             policy = policy_factory(seed)
-            record = video_path if (video_seed is None or seed == video_seed) else None
+            record = video_path if seed == video_seed else None
             episodes.append(run_episode(env, policy, seed, max_steps=max_steps, video_path=record))
     finally:
         env.close()
