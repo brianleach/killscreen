@@ -321,6 +321,23 @@ class MameBridge:
             frame = np.frombuffer(payload, dtype=np.uint32).reshape(height, width)
         return values, frame, range_bytes
 
+    def _state_path(self, name: str) -> Path:
+        assert self._tmp is not None
+        return self._tmp / "state" / f"{name}.sta"
+
+    def save_state(self, name: str) -> None:
+        """Save the machine at the start of the next step, under the session temp dir."""
+        self._send(f"SAVE {self._state_path(name)}")
+        reply = self._read_line()
+        if reply != "OK":
+            raise MameBridgeError(f"SAVE failed: {reply!r}")
+
+    def load_state(self, name: str) -> None:
+        self._send(f"LOAD {self._state_path(name)}")
+        reply = self._read_line()
+        if reply != "OK":
+            raise MameBridgeError(f"LOAD {name} failed: {reply!r}")
+
     def reset(self) -> None:
         # soft_reset restarts the autoboot script, which replies READY.
         self._send("RESET")
