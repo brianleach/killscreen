@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 81 tests; some need the ROMs or torch
+uv run pytest                          # 90 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -63,6 +63,12 @@ earlier game, so the agent gets more practice at finishing a board. The `[practi
 section of the game file says when to save. The states are MAME save states, kept in
 a temp directory and deleted when training ends. Gates and evaluation always play
 full games.
+
+The agent can also start by copying recorded players. `scripts/import_recordings.py`
+replays MAME input recordings (`.inp`) and saves what the agent would have seen next
+to what the player did. `scripts/pretrain.py` trains a policy on that, for
+`train_ppo.py --resume`. Like ROMs, recordings are bring-your-own: keep them out of
+the repository, and check that each one replays to its known score.
 
 ## Architecture
 
