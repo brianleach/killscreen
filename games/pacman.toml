@@ -12,6 +12,8 @@ mame_set = "pacman"
 display_name = "Pac-Man"
 # Native MAME frame is 288x224 landscape; rotate 90 degrees clockwise to upright.
 screen_rotation = 90
+# Level RAM is 0-based; the displayed level is raw + 1.
+level_offset = 1
 
 [start]
 # Pac-Man does not poll IN0 (coin/joystick) until ~200-300 frames into attract.

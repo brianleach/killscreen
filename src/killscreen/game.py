@@ -25,6 +25,8 @@ _REWARD_KEYS = {
     "death_penalty",
     "level_clear_bonus",
     "time_penalty",
+    "potential_field",
+    "potential_scale",
 }
 
 
@@ -92,6 +94,11 @@ class RewardSpec:
     death_penalty: float = 0.0
     level_clear_bonus: float = 0.0
     time_penalty: float = 0.0
+    # Potential-based shaping: scale * (potential(cur) - potential(prev)) for a
+    # state field (e.g. potential_field="mario_y", potential_scale=-1 rewards
+    # climbing, since Y grows downward). Zero keeps reward unshaped.
+    potential_field: str | None = None
+    potential_scale: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -151,6 +158,7 @@ class GameDef:
     mame_set: str
     display_name: str
     screen_rotation: int
+    level_offset: int
     inputs: dict[str, tuple[str, str]]
     actions: tuple[ActionSpec, ...]
     ram: dict[str, FieldSpec]
@@ -273,7 +281,10 @@ def load_game(path: str | Path) -> GameDef:
     rotation = game.get("screen_rotation", 0)
     if rotation not in _ROTATIONS:
         raise _fail(path, f"[game].screen_rotation must be one of {sorted(_ROTATIONS)}")
-    unknown = set(game) - {"name", "mame_set", "display_name", "screen_rotation"}
+    level_offset = game.get("level_offset", 1)
+    if not isinstance(level_offset, int) or isinstance(level_offset, bool) or level_offset < 0:
+        raise _fail(path, "[game].level_offset must be a non-negative integer")
+    unknown = set(game) - {"name", "mame_set", "display_name", "screen_rotation", "level_offset"}
     if unknown:
         raise _fail(path, f"[game] has unknown keys: {sorted(unknown)}")
 
@@ -319,6 +330,47 @@ def load_game(path: str | Path) -> GameDef:
     if not isinstance(ram_raw, dict) or not ram_raw:
         raise _fail(path, "missing [ram] table")
     ram = {key: _parse_field(path, f"ram.{key}", val) for key, val in ram_raw.items()}
+
+    # Record arrays: count copies of a struct at base + i * stride. Expands to
+    # ram fields named <name>_<index>_<field>.
+    records_raw = raw.get("ram_records", [])
+    if not isinstance(records_raw, list):
+        raise _fail(path, "[[ram_records]] must be an array")
+    for i, entry in enumerate(records_raw):
+        where = f"ram_records[{i}]"
+        if not isinstance(entry, dict):
+            raise _fail(path, f"{where} must be a table")
+        unknown = set(entry) - {"name", "base", "count", "stride", "fields"}
+        if unknown:
+            raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
+        rname = entry.get("name")
+        if not isinstance(rname, str) or not rname:
+            raise _fail(path, f"{where}.name must be a non-empty string")
+        base = entry.get("base")
+        count = entry.get("count")
+        stride = entry.get("stride")
+        for key, value in (("base", base), ("count", count), ("stride", stride)):
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise _fail(path, f"{where}.{key} must be an integer")
+        if base < 0 or count < 1 or stride < 1:
+            raise _fail(path, f"{where} needs base >= 0, count >= 1, stride >= 1")
+        fields = entry.get("fields")
+        if not isinstance(fields, dict) or not fields:
+            raise _fail(path, f"{where}.fields must be a non-empty table")
+        for fname, ftable in fields.items():
+            if not isinstance(ftable, dict) or "offset" not in ftable:
+                raise _fail(path, f"{where}.fields.{fname} needs an offset")
+            offset = ftable["offset"]
+            if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+                raise _fail(path, f"{where}.fields.{fname}.offset must be a non-negative integer")
+            if offset >= stride:
+                raise _fail(path, f"{where}.fields.{fname}.offset must be < stride")
+            for idx in range(count):
+                spec = {k: v for k, v in ftable.items() if k != "offset"}
+                spec["address"] = base + idx * stride + offset
+                ram[f"{rname}_{idx}_{fname}"] = _parse_field(
+                    path, f"{where}[{idx}].{fname}", spec
+                )
 
     ghosts_raw = raw.get("ghosts", [])
     if not isinstance(ghosts_raw, list):
@@ -376,6 +428,10 @@ def load_game(path: str | Path) -> GameDef:
     if unknown:
         raise _fail(path, f"[reward] has unknown keys: {sorted(unknown)}")
     for key, value in reward_raw.items():
+        if key == "potential_field":
+            if not isinstance(value, str) or not value:
+                raise _fail(path, "[reward].potential_field must be a non-empty string")
+            continue
         if not isinstance(value, int | float) or isinstance(value, bool):
             raise _fail(path, f"[reward].{key} must be a number")
     reward = RewardSpec(**reward_raw)
@@ -386,6 +442,10 @@ def load_game(path: str | Path) -> GameDef:
     state_keys = set(ram) | {
         f"{g.name}_{attr}" for g in ghosts for attr in ("x", "y", "state", "frightened")
     }
+    if reward.potential_field is not None and reward.potential_field not in state_keys:
+        raise _fail(
+            path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field"
+        )
     done: list[DoneCondition] = []
     for i, entry in enumerate(done_raw):
         if not isinstance(entry, dict):
@@ -412,6 +472,7 @@ def load_game(path: str | Path) -> GameDef:
         mame_set=mame_set,
         display_name=display_name,
         screen_rotation=rotation,
+        level_offset=level_offset,
         inputs=inputs,
         actions=tuple(actions),
         ram=ram,

@@ -63,3 +63,17 @@ def test_time_penalty_scales_with_steps():
 def test_missing_fields_are_ignored():
     r = compute_reward({}, {}, SPEC)
     assert r == -0.001
+
+
+def test_potential_shaping_rewards_height_progress():
+    spec = RewardSpec(potential_field="mario_y", potential_scale=-1.0)
+    # Climbing up: Y decreases by 20 -> +20 reward.
+    assert compute_reward({"mario_y": 240}, {"mario_y": 220}, spec) == 20.0
+    # Falling back down loses the same progress.
+    assert compute_reward({"mario_y": 220}, {"mario_y": 240}, spec) == -20.0
+    # A jump up and back down cancels out.
+    up = compute_reward({"mario_y": 240}, {"mario_y": 227}, spec)
+    down = compute_reward({"mario_y": 227}, {"mario_y": 240}, spec)
+    assert up + down == 0.0
+    # Zero scale leaves reward unshaped.
+    assert compute_reward({"mario_y": 240}, {"mario_y": 220}, RewardSpec()) == 0.0

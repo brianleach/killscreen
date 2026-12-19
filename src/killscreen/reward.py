@@ -44,4 +44,9 @@ def compute_reward(
     if spec.time_penalty:
         reward += spec.time_penalty * steps
 
+    if spec.potential_field and spec.potential_scale:
+        field = spec.potential_field
+        if field in prev and field in cur:
+            reward += spec.potential_scale * (cur[field] - prev[field])
+
     return reward

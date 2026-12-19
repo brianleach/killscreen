@@ -15,6 +15,7 @@ from pathlib import Path
 
 import torch
 
+from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
@@ -22,7 +23,6 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.game import load_game
 from killscreen.ppo import PPOConfig, load_checkpoint, save_checkpoint, train
 from killscreen.vec import make_vector_env
 
@@ -82,7 +82,7 @@ def main() -> None:
         log_file.write(json.dumps(record) + "\n")
         log_file.flush()
 
-    game_def = load_game(ROOT / "games" / f"{args.game}.toml")
+    game_def = resolve_game(args.game)
 
     def make_meta(model) -> dict:
         return {

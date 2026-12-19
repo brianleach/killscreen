@@ -1,0 +1,119 @@
+# Donkey Kong (MAME set `dkong`).
+# RAM map first source: the arcade-autopsy Donkey Kong notes
+# (docs/games/donkey-kong/ram-map.md and hardware.md), verified empirically on
+# MAME 0.289 through the bridge: mode/step sequence, coin/start, Mario x/y and
+# jump, lives, level, screen, bonus, barrel records, and a barrel-jump score
+# (+100 -> 0x60B3 0 -> 1). Work RAM is 0x6000-0x6BFF.
+
+schema_version = 1
+
+[game]
+name = "dkong"
+mame_set = "dkong"
+display_name = "Donkey Kong"
+# Native frame is 256x224 landscape; MAME rotates the output 270 degrees.
+screen_rotation = 270
+# Level RAM is 1-based (starts at 1), so the displayed level is raw + 0.
+level_offset = 0
+
+[start]
+# Power-on attract is ready quickly; coin -> mode 2, start -> mode 3.
+boot_frames = 120
+coin_frames = 10
+coin_gap_frames = 30
+start_frames = 10
+# Step 0x0C (playing, Mario alive) starts 1020 frames after the start press.
+ready_frames = 1020
+
+[inputs]
+left = [":IN0", "P1 Left"]
+right = [":IN0", "P1 Right"]
+up = [":IN0", "P1 Up"]
+down = [":IN0", "P1 Down"]
+jump = [":IN0", "P1 Button 1"]
+coin = [":IN2", "Coin 1"]
+start = [":IN2", "1 Player Start"]
+
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "jump"
+inputs = ["jump"]
+
+[ram]
+# Score P1: 3 bytes packed BCD, little-endian. Points are multiples of 100,
+# so the low byte is always 0x00. Barrel jump = 100, fireball jump = 100.
+score = { address = 0x60B2, size = 3, encoding = "bcd", order = "little" }
+credits = { address = 0x6001, encoding = "bcd" }
+# Top-level mode: 1 attract, 2 waiting with credits, 3 playing.
+mode = { address = 0x6005 }
+# Step within the mode: 0x0C playing (only step where Mario is alive), 0x0D dying.
+step = { address = 0x600A }
+# Lives left for the current player; 0 after the last death (game over).
+lives = { address = 0x6228 }
+# Level number as shown (1-based); screen: 1 barrels, 2 conveyors, 3 elevators, 4 rivets.
+level = { address = 0x6229 }
+screen = { address = 0x6227 }
+# Mario: alive flag, pixel x/y (Y grows downward; jumping makes Y smaller),
+# on-ladder, in-air, holding hammer, past jump apex.
+mario_alive = { address = 0x6200 }
+mario_x = { address = 0x6203 }
+mario_y = { address = 0x6205 }
+mario_on_ladder = { address = 0x6215 }
+mario_jumping = { address = 0x6216 }
+mario_hammer = { address = 0x6217 }
+mario_past_apex = { address = 0x621F }
+# Bonus timer in hundreds: start value for the screen and current value.
+bonus_start = { address = 0x62B0 }
+bonus_left = { address = 0x62B1 }
+# Internal difficulty ramp, 1..5.
+difficulty = { address = 0x6380 }
+
+# Ten barrel slots and five fireball slots, 0x20 bytes each. Same record
+# layout as Mario's record: status at +0x00, pixel x at +0x03, pixel y at +0x05.
+[[ram_records]]
+name = "barrel"
+base = 0x6700
+count = 10
+stride = 0x20
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+[[ram_records]]
+name = "fireball"
+base = 0x6400
+count = 5
+stride = 0x20
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+[reward]
+# Score alone is sparse (100 points per barrel jumped, nothing for climbing).
+# Height progress: mario_y grows downward, so potential_scale = -1 rewards
+# climbing up a girder or ladder and penalizes falling back down; jumps cancel
+# out over the arc. To reproduce the unshaped baseline, set potential_scale = 0.
+score_scale = 1.0
+death_penalty = -50.0
+level_clear_bonus = 2000.0
+potential_field = "mario_y"
+potential_scale = -1.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

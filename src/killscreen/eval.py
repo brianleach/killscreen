@@ -87,7 +87,7 @@ def run_episode(
     obs, info = env.reset(seed=seed)
     prev_dots = int(info["dots_eaten"] or 0)
     prev_ghosts = int(info["ghosts_eaten"] or 0)
-    prev_level = int(info["level"] or 0)
+    prev_level = int(info["level_display"] or 0)
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -116,7 +116,7 @@ def run_episode(
             ghosts = int(info["ghosts_eaten"] or 0)
             ghosts_total += ghosts - prev_ghosts if ghosts >= prev_ghosts else ghosts
             prev_ghosts = ghosts
-            level = int(info["level"] or 0)
+            level = int(info["level_display"] or 0)
             levels_cleared += max(0, level - prev_level)
             highest_level = max(highest_level, level)
             prev_level = level
@@ -132,7 +132,7 @@ def run_episode(
         "seed": seed,
         "return": float(ep_return),
         "score": int(info["score"] or 0),
-        "highest_level": highest_level + 1,
+        "highest_level": highest_level,
         "levels_cleared": int(levels_cleared),
         "dots_eaten": int(dots_total),
         "ghosts_eaten": int(ghosts_total),
