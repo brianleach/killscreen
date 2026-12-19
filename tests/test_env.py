@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
-from killscreen.env import KillscreenEnv
+from killscreen.env import KillscreenEnv, _area_weights
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,6 +116,44 @@ def test_sticky_actions_suppress_new_action():
     finally:
         sticky.close()
         clean.close()
+
+
+def test_every_dot_is_visible_to_the_agent():
+    e = KillscreenEnv(
+        "pacman", start_delay_max_frames=0, include_vram=True, render_mode="rgb_array"
+    )
+    try:
+        obs, _ = e.reset(seed=0)
+        text, vram, screen = e.game.text, e.last_vram, e.render().max(axis=2)
+    finally:
+        e.close()
+    dots = 0
+    for row in range(text.grid_height):
+        for col in range(text.grid_width):
+            tile = vram[col * text.grid_stride + row + text.grid_row_offset]
+            if tile not in (text.dot_tile, text.energizer_tile):
+                continue
+            dots += 1
+            top, left = (row + 3) * 8, col * 8  # the maze starts three tiles down
+            lit_rows, lit_cols = np.nonzero(screen[top : top + 8, left : left + 8])
+            assert len(lit_rows) > 0
+            seen = obs[0][
+                (top + lit_rows) * 84 // screen.shape[0], (left + lit_cols) * 84 // screen.shape[1]
+            ]
+            assert seen.max() >= 16, f"dot at row {row}, column {col}"
+    assert dots == 244
+
+
+def test_unknown_downscale_is_rejected():
+    with pytest.raises(ValueError, match="downscale"):
+        KillscreenEnv("pacman", downscale="bilinear")
+
+
+def test_area_downscale_keeps_the_mean():
+    idx, weights = _area_weights(288, 84)
+    line = np.random.default_rng(0).random(288)
+    assert np.allclose(weights.sum(axis=1), 1.0)
+    assert np.isclose((line[idx] * weights).sum(axis=1).mean(), line.mean())
 
 
 @pytest.fixture

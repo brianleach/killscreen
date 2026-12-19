@@ -67,6 +67,7 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
             "frame_skip": 4,
             "stack_frames": 4,
             "obs_size": [84, 84],
+            "downscale": "area",
             "obs_shape": [4, 84, 84],
             "ram_dim": 12 if mode == "pixels+ram" else 0,
             "n_actions": 5,
@@ -75,6 +76,9 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         save_checkpoint(str(path), model, PPOConfig(), meta=meta)
         loaded, loaded_meta = load_checkpoint(str(path), device="cpu")
         assert loaded_meta == meta
+        del meta["downscale"]
+        save_checkpoint(str(path), model, PPOConfig(), meta=meta)
+        assert load_checkpoint(str(path))[1]["downscale"] == "nearest"
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
 

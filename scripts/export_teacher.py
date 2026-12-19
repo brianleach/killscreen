@@ -50,6 +50,7 @@ def main() -> None:
         max_rows=args.train_max_rows,
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
+        downscale=meta["downscale"],
     )
     eval_rows = export_rows(
         meta["game"],
@@ -60,6 +61,7 @@ def main() -> None:
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
         eval_rows=True,
+        downscale=meta["downscale"],
     )
 
     # Keep eval prompts out of training and drop duplicate states.

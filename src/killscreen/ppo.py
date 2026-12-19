@@ -414,6 +414,8 @@ def save_checkpoint(
 def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[str, Any]]:
     ckpt = torch.load(path, map_location=device, weights_only=True)
     meta = ckpt.get("meta", {})
+    # Checkpoints from before this setting were trained on nearest-pixel frames.
+    meta.setdefault("downscale", "nearest")
     obs_space = _space_from_meta(meta)
     n_actions = meta["n_actions"]
     model = ActorCritic(obs_space, n_actions).to(device)
