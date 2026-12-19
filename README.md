@@ -100,19 +100,20 @@ PPO rows: greedy policy, 100 games, with sticky actions (0.25) and start delays
 (0-30) on; ± is the standard error (`eval_policy.py --sticky-action-prob 0.25
 --start-delay-max-frames 30 --seeds 30000-30099`). No gate uses these seeds. The
 first agent was measured on 20000-20099. The random row is 20 games with both off.
-Dots include any eaten on level 2.
+Dots count level 1 only, at most 244 a game.
 
-| policy | score | dots eaten | games clearing level 1 |
+| policy | score | level 1 dots | games clearing level 1 |
 |---|---:|---:|---:|
 | random | 555.5 | 53.4 | 0 of 20 |
 | first agent (~5M steps, before the fix below) | 2,332 ± 42 | 172.3 | 0 of 100 |
 | retrained from scratch (9M steps) | 6,513 ± 104 | 224.9 | 0 of 100 |
 | same rewards, 19M more steps | 7,132 ± 75 | 229.7 | 0 of 100 |
-| paid more for dots, 18M more steps | 6,947 ± 85 | 231.9 | 1 of 100 |
-| **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 241.3 | 9 of 100 |
+| paid more for dots, 18M more steps | 6,947 ± 85 | 230.8 | 1 of 100 |
+| **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 231.7 | 9 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
-games; no agent has cleared level 2. Training logs (`runs/<run>/train.jsonl`) and
+games, with almost the same average dots and score as the agent it continued from;
+no agent has cleared level 2. Training logs (`runs/<run>/train.jsonl`) and
 checkpoints are kept locally and gitignored; gate comparisons are tracked in
 `reports/`.
 
@@ -124,13 +125,16 @@ changes are made in a copy of `games/pacman.toml`. All stages use `--gamma 0.995
 |---|---:|---:|---:|---:|---:|---:|---:|
 | from scratch | 10M | 2.5e-4 | 0.01 | 0 | 0 | -2 | 5 |
 | paid more for dots | 18M | 2.5e-4 | 0.01 | 0.2 | 0 | -2 | 50 |
-| paid for dots and survival | 0.5M so far | 5e-5 | 0 | 0.3 | 0.3 | -5 | 50 |
+| paid for dots and survival | 0.5M | 5e-5 | 0 | 0.3 | 0.3 | -5 | 50 |
 
-With score-based rewards a ghost is worth 20 to 160 dots. Over 60 recorded games
-each, those agents had used all four energizers by the end of their second life in
+With score-only rewards a ghost is worth 20 to 160 dots, and 7 to 53 once dots paid
+extra. Over 60 recorded games each, agents trained both ways had used all four energizers by the end of their second life in
 nearly every game, and died on the last one with 10 to 14 dots left on average.
 The last stage changed both the rewards and the learning rate. Resuming at 2.5e-4
-set the policy back for most of the next 15M steps; resuming at 5e-5 did not.
+set the policy back for most of the next 15M steps; resuming at 5e-5 had no such
+drop in the first 0.5M. That last run is still going, and the champion is its best
+checkpoint so far: the gates at 1.0M and 1.5M steps cleared level 1 in 1 and 0 of
+20 games, against 3 of 20 for the champion.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,

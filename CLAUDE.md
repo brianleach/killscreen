@@ -130,7 +130,7 @@ Verified API details (0.289):
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
 - Known result: champion (`ppo_clear` at 0.5M steps) clears level 1 in 9 of 100
-  games (seeds 30000-30099, sticky 0.25, delay 30): 6,798 / 241 dots. Reward and
+  games (seeds 30000-30099, sticky 0.25, delay 30): 6,798 / 232 level 1 dots. Reward and
   learning-rate stages are in the README. Resume at lr 5e-5; 2.5e-4 sets the
   policy back.
 - Donkey Kong is on hold until Pac-Man reaches the kill screen. Train one run at

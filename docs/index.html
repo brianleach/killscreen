@@ -113,16 +113,16 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 
 <section class="band soft"><div class="in">
   <h2>How it got here</h2>
-  <p>Average dots eaten per test game. A full bar is 244, every dot on level 1.</p>
+  <p>Average level 1 dots eaten per test game. A full bar is all 244.</p>
   <ol class="bars">
     <li><span class="l">Random play</span><span class="t"><i style="width:21.7%"></i></span><span class="v">53</span><span class="n">0 of 20 cleared</span></li>
     <li><span class="l">First agent</span><span class="t"><i style="width:70.5%"></i></span><span class="v">172</span><span class="n">0 of 100 cleared</span></li>
     <li><span class="l">Retrained from scratch</span><span class="t"><i style="width:92.2%"></i></span><span class="v">225</span><span class="n">0 of 100 cleared</span></li>
     <li><span class="l">Same rewards, 19M more steps</span><span class="t"><i style="width:94.3%"></i></span><span class="v">230</span><span class="n">0 of 100 cleared</span></li>
-    <li><span class="l">Paid more for dots</span><span class="t"><i style="width:95.1%"></i></span><span class="v">232</span><span class="n">1 of 100 cleared</span></li>
-    <li class="top"><span class="l">Paid for dots and survival</span><span class="t"><i style="width:98.8%"></i></span><span class="v">241</span><span class="n">9 of 100 cleared</span></li>
+    <li><span class="l">Paid more for dots</span><span class="t"><i style="width:94.7%"></i></span><span class="v">231</span><span class="n">1 of 100 cleared</span></li>
+    <li class="top"><span class="l">Paid for dots and survival</span><span class="t"><i style="width:95.1%"></i></span><span class="v">232</span><span class="n">9 of 100 cleared</span></li>
   </ol>
-  <p class="note">The averages include dots eaten on level 2. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last four share the same 100 seeds. Random play was measured without that randomness.</p>
+  <p class="note">The last change barely moved the average. What changed is how often the agent finishes the board. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last four share the same 100 seeds. Random play was measured without that randomness.</p>
 </div></section>
 
 <section class="band"><div class="in two">
@@ -132,7 +132,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   </div>
   <div>
     <h2>So the rewards changed</h2>
-    <p>It now earns the same for a ghost as for a dot, loses more for dying, and gets a large bonus for clearing the level. Its score fell a little, from 7,132 to 6,798, and it began to finish the board.</p>
+    <p>It now earns the same for a ghost as for a dot, loses more for dying, and gets a large bonus for clearing the level. Its score stayed about the same, 6,947 before and 6,798 after, and it began to finish the board.</p>
   </div>
 </div></section>
 
@@ -151,12 +151,12 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 <section class="band"><div class="in">
   <h2>Donkey Kong is on hold</h2>
   <p>The second game showed that adding one is mostly data: it needed three additions to the file format and no Donkey Kong code in the environment or the trainer. Neither agent learned to climb a ladder. Work on it is paused until Pac-Man reaches the kill screen.</p>
-  <table>
-    <thead><tr><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Height, px</th><th scope="col">Steps</th></tr></thead>
-    <tbody>
-      <tr><td>Random play</td><td data-l="Score">65</td><td data-l="Height, px">not measured</td><td data-l="Steps">540</td></tr>
-      <tr><td>PPO, score only, 800k steps</td><td data-l="Score">195 ± 43</td><td data-l="Height, px">14.3</td><td data-l="Steps">709</td></tr>
-      <tr><td>PPO, score plus height, 800k steps</td><td data-l="Score">205 ± 29</td><td data-l="Height, px">15.6</td><td data-l="Steps">772</td></tr>
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Player</th><th role="columnheader" scope="col">Score</th><th role="columnheader" scope="col">Height, px</th><th role="columnheader" scope="col">Steps</th></tr></thead>
+    <tbody role="rowgroup">
+      <tr role="row"><td role="cell">Random play</td><td role="cell" data-l="Score">65</td><td role="cell" data-l="Height, px">not measured</td><td role="cell" data-l="Steps">540</td></tr>
+      <tr role="row"><td role="cell">PPO, score only, 800k steps</td><td role="cell" data-l="Score">195 ± 43</td><td role="cell" data-l="Height, px">14.3</td><td role="cell" data-l="Steps">709</td></tr>
+      <tr role="row"><td role="cell">PPO, score plus height, 800k steps</td><td role="cell" data-l="Score">205 ± 29</td><td role="cell" data-l="Height, px">15.6</td><td role="cell" data-l="Steps">772</td></tr>
     </tbody>
   </table>
   <p class="note">Average of 20 games; ± is the standard error. The PPO rows sample moves at random from the policy. These agents, the language model and the first Pac-Man agent were trained before a fix to how the trainer handles the end of a game.</p>
