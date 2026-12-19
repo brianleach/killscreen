@@ -172,6 +172,25 @@ See `docs/flywheel-integration.md` for the design and
 `docs/flywheel-proposal.md` for changes that would help Flywheel support
 sequential gameplay evals. LLM results are filled in below once the run lands.
 
+## Donkey Kong (second game)
+
+`games/dkong.toml` was added using only the add-a-game guide, with the
+arcade-autopsy Donkey Kong notes as the first source for the RAM map and every
+address verified empirically on MAME 0.289. The second game forced three
+format fixes, all in the format rather than in the game:
+
+- `[[ram_records]]`: ten barrel slots and five fireball slots at a fixed
+  stride expand into `barrel_<i>_<field>` RAM fields.
+- `[reward].potential_field` / `potential_scale`: potential-based shaping on
+  a state field. Donkey Kong's score is sparse (100 points per barrel jumped,
+  nothing for climbing), so `mario_y` with scale -1 rewards height progress
+  and cancels out over a jump.
+- `[game].level_offset`: Pac-Man's level RAM is 0-based and Donkey Kong's is
+  1-based; `level_offset` keeps the headline "highest level reached" metric
+  correct for both.
+
+Results are filled in below after the unshaped vs shaped comparison.
+
 ## Known limitations
 
 - **Level 1 is not cleared reliably yet.** The PPO champion averages 182 of 244
@@ -204,9 +223,13 @@ sequential gameplay evals. LLM results are filled in below once the run lands.
    verify every address empirically through `MameBridge` (watch values change
    during play, e.g. with a small bot script). Record encoding (binary/BCD, byte
    order, complement) and evidence.
-4. Write `games/<name>.toml`: `[game]`, `[start]` sequence, `[inputs]`,
-   `[[actions]]`, `[ram]` fields, `[[ghosts]]` (if any), `[reward]`, `[[done]]`,
-   and `[text]` for LLM distillation. `killscreen.game.load_game` validates it.
+4. Write `games/<name>.toml`: `[game]` (set, `screen_rotation`, `level_offset`
+   for 0- vs 1-based level RAM), `[start]` sequence, `[inputs]`, `[[actions]]`,
+   `[ram]` fields, `[[ram_records]]` for strided record arrays (barrels,
+   fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
+   terms plus optional potential-based shaping via `potential_field` and
+   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
+   `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.
 6. Run `scripts/smoke_random.py`-style checks, then `scripts/train_ppo.py

@@ -24,6 +24,9 @@ def test_scorer_contract_exact_and_parsed_match():
     row = {"messages": [{"role": "user", "content": "x"}], "meta": {"teacher_action": "up"}}
     assert _run({"key": "k", "row": row, "answer": "up"}) == "1.0"
     assert _run({"key": "k", "row": row, "answer": "The action is up."}) == "1.0"
+    # Un-normalized row with teacher_action at top level also scores.
+    raw = {"messages": [{"role": "user", "content": "x"}], "teacher_action": "up"}
+    assert _run({"key": "k", "row": raw, "answer": "up"}) == "1.0"
 
 
 def test_scorer_contract_mismatch_and_invalid():
