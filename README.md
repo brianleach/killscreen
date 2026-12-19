@@ -122,6 +122,9 @@ Dots count level 1 only, at most 244 a game.
 | same rewards, 19M more steps | 7,132 ± 75 | 229.7 | 0 of 100 |
 | paid more for dots, 18M more steps | 6,947 ± 85 | 230.8 | 1 of 100 |
 | **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 231.7 | 9 of 100 |
+| same rewards at learning rate 1.5e-5, 0.5M more steps | 6,937 ± 123 | 233.5 | 14 of 100 |
+| the same run at 1.0M steps | 6,958 ± 105 | 233.2 | 11 of 100 |
+| practice starts from the 14-clear checkpoint, 3.0M more steps | 7,013 ± 143 | 232.7 | 18 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -144,9 +147,36 @@ extra. Over 60 recorded games each, agents trained both ways had used all four e
 nearly every game, and died on the last one with 10 to 14 dots left on average.
 The last stage changed both the rewards and the learning rate. Resuming at 2.5e-4
 set the policy back for most of the next 15M steps; resuming at 5e-5 had no such
-drop in the first 0.5M. That last run is still going, and the champion is its best
-checkpoint so far: the gates at 1.0M and 1.5M steps cleared level 1 in 1 and 0 of
-20 games, against 3 of 20 for the champion.
+drop in the first 0.5M. That run was stopped at 3.5M steps, and the champion is its
+best checkpoint. A second run from the champion, at 1.5e-5, passed the gate twice and
+was stopped at 1.0M steps. With 100 games each, its 14 and 11 clears are not clearly
+better than the champion's 9.
+
+### In progress (December 19, 2026)
+
+- **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
+  the 244 dots. It now averages them. A small network located the
+  dots about as well from either view (98.5% and 98.8%), so a from-scratch run was
+  compared with the earlier one at the same settings. Training episodes from 2M to 3M
+  steps averaged 193.1 dots and 2,752 points with the new view, 181.0 and 2,952 with
+  the old. At the 3.0M gate it ate 205.2 dots against 193.4 but scored 2,967 against
+  3,719. That is one run each. It passed the bar set beforehand, 186 dots, so new
+  runs use the new view.
+- **Practice starts.** A run from the 14-clear checkpoint, with the old view and
+  `--practice-prob 0.75`, cleared 18 of 100 games at 3.0M steps. That is the most so
+  far, but short of the 22 set beforehand as the bar. Its clear rate in full training
+  games stayed between 16% and 21%, so it was stopped.
+- **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
+  listed scores, about 1.4M steps in all. Four reach level 256. An agent
+  trained only to copy 11 of them picks the player's move 64% of the time in the
+  other two, and 39% on level 1. Over the 100 test games it averages 132.4 dots and
+  1,663 ± 59 points, with no clears. A run
+  that continues from it with the new view and practice starts averaged 208.2 dots in
+  full training games from 2M to 3M steps. The bar set beforehand was 205; the
+  from-scratch run with the new view had 193.1. The two also differ in rewards and
+  learning rate, so this does not show how much the experts helped. At 3.0M steps it
+  averages 229.8 dots and 2,704 ± 11 points over the 100 test games, with no clears.
+  It is still training, and is tested on 100 games again at 6M steps.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
