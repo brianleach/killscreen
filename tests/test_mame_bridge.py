@@ -103,6 +103,20 @@ def test_loading_a_missing_state_is_an_error(bridge):
     bridge.ping()
 
 
+def test_held_inputs_names_what_is_pressed(bridge):
+    bridge.reset()
+    bridge.step("noop", 2)
+    assert bridge.held_inputs() == []
+    bridge.step("up", 1)
+    assert bridge.held_inputs() == ["up"]
+    bridge.step("coin+left", 1)
+    assert bridge.held_inputs() == ["coin", "left"]
+    bridge.step("start", 1)
+    assert bridge.held_inputs() == ["start"]
+    bridge.step("noop", 1)
+    assert bridge.held_inputs() == []
+
+
 def test_coin_and_start_begin_game(bridge):
     bridge.reset()
     bridge.step("noop", 360)
