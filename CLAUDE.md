@@ -129,9 +129,12 @@ Verified API details (0.289):
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result: champion (10M-step fresh run, rewards scaled by 0.01, gamma
-  0.995) scores 6,565 / 226 dots over 100 games with sticky 0.25 and delay 30;
-  the pre-GAE-fix champion scores 2,332 / 172. Level 1 not yet cleared.
+- Known result: champion (`ppo_clear` at 0.5M steps) clears level 1 in 9 of 100
+  games (seeds 30000-30099, sticky 0.25, delay 30): 6,798 / 241 dots. Reward and
+  learning-rate stages are in the README. Resume at lr 5e-5; 2.5e-4 sets the
+  policy back.
+- Donkey Kong is on hold until Pac-Man reaches the kill screen. Train one run at
+  a time. CPU training works at ~600 steps/s (`OMP_NUM_THREADS=14`, GPU hidden).
 
 ## LLM distillation / Flywheel (milestone 6)
 
