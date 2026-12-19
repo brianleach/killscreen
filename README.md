@@ -165,8 +165,12 @@ better than the champion's 9.
   trained only to copy 11 of them picks the player's move 64% of the time in the
   other two, and 39% on level 1. Over the 100 test games it averages 132.4 dots and
   1,663 ± 59 points, with no clears. A run
-  that continues from it with the new view and practice starts is in progress; its bar
-  is 205 dots a game in full training games from 2M to 3M steps.
+  that continues from it with the new view and practice starts averaged 208.2 dots in
+  full training games from 2M to 3M steps. The bar set beforehand was 205; the
+  from-scratch run with the new view had 193.1. The two also differ in rewards and
+  learning rate, so this does not show how much the experts helped. At 3.0M steps it
+  averages 229.81 dots and 2,704 ± 11 points over the 100 test games, with no clears.
+  It is still training, and is tested on 100 games again at 6M steps.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
