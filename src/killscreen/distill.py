@@ -50,16 +50,28 @@ def export_rows(
                 vram = env.last_vram
                 assert vram is not None
                 prompt = action_prompt(game, env.last_state, vram)
-                meta = {"game": game.name, "seed": seed, "step": step}
                 if eval_rows:
-                    meta["teacher_action"] = action_name
-                    messages = [{"role": "user", "content": prompt}]
+                    # Flywheel moves extra top-level row keys into row["meta"]
+                    # when it normalizes a row, so keep metadata at top level.
+                    rows.append(
+                        {
+                            "messages": [{"role": "user", "content": prompt}],
+                            "game": game.name,
+                            "seed": seed,
+                            "step": step,
+                            "teacher_action": action_name,
+                        }
+                    )
                 else:
-                    messages = [
-                        {"role": "user", "content": prompt},
-                        {"role": "assistant", "content": action_name},
-                    ]
-                rows.append({"messages": messages, "meta": meta})
+                    rows.append(
+                        {
+                            "messages": [
+                                {"role": "user", "content": prompt},
+                                {"role": "assistant", "content": action_name},
+                            ],
+                            "meta": {"game": game.name, "seed": seed, "step": step},
+                        }
+                    )
                 obs, _, terminated, truncated, info = env.step(action_idx)
                 if terminated or truncated:
                     break

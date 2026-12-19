@@ -40,7 +40,8 @@ eval:
   # teacher action from row.meta.teacher_action.
   path: data/pacman_distill/eval.jsonl
   metric: command
-  command: [".venv/bin/python", "scripts/flywheel_scorer.py"]
+  # eval.command runs from config root (data/flywheel), so the repo is two levels up.
+  command: ["../../.venv/bin/python", "../../scripts/flywheel_scorer.py"]
   command_timeout_s: 60
   max_tokens: 8
 gate:

@@ -21,8 +21,9 @@ ACTIONS = ["noop", "up", "down", "left", "right"]
 
 
 def score_row(row: dict, answer: str) -> float:
+    # Flywheel normalizes rows to {"messages": ..., "meta": {extra keys}}.
     meta = row.get("meta") or {}
-    teacher = meta.get("teacher_action")
+    teacher = meta.get("teacher_action") or row.get("teacher_action")
     predicted = parse_action(answer or "", ACTIONS)
     return 1.0 if predicted is not None and predicted == teacher else 0.0
 

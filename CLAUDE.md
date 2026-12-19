@@ -144,6 +144,24 @@ Verified API details (0.289):
   `scripts/gameplay_eval.py` runs the adapter through `KillscreenEnv` text mode.
 - Do not modify the Flywheel repo; proposals go in `docs/flywheel-proposal.md`.
 
+## Second game: Donkey Kong (milestone 7)
+
+- `games/dkong.toml`: RAM map from the arcade-autopsy Donkey Kong notes
+  (`~/code/arcade-autopsy/docs/games/donkey-kong/`), verified through the
+  bridge. Screen rotation 270, ready delay 1020 frames after start press,
+  step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
+  0x60B2 (3-byte BCD little-endian). Format additions: `[[ram_records]]`,
+  `[reward].potential_field/potential_scale`, `[game].level_offset` (1 for
+  Pac-Man, 0 for DK). `info["level_display"]` = level + level_offset; use it
+  for highest-level metrics.
+- Unshaped baseline definition lives at `data/dkong_unshaped.toml` (score
+  only: potential_scale 0, no death/level bonuses), gitignored, regenerated
+  from `games/dkong.toml` by zeroing the reward extras.
+- Scripts accept `--game` as a name (`dkong`) or a TOML path.
+- Do not edit `games/pacman.toml` or the training-imported modules while a
+  training run is alive: the gate reloads the TOML with the already-imported
+  loader and will crash on new keys (happened once).
+
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
