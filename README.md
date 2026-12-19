@@ -213,7 +213,24 @@ format fixes, all in the format rather than in the game:
   1-based; `level_offset` keeps the headline "highest level reached" metric
   correct for both.
 
-Results are filled in below after the unshaped vs shaped comparison.
+Results (20 held-out seeds 10000-10019, max 3,000 steps; random baseline uses
+random actions, PPO rows use the seeded stochastic policy because greedy DK
+policies are degenerate):
+
+| policy | score | max height reached (px) | steps | highest level |
+|---|---:|---:|---:|---:|
+| random | 65.0 | - | 540 | 1.0 |
+| PPO, score-only reward (800k steps) | 220 | 14.3 | 707 | 1.0 |
+| PPO, score + height shaping (800k steps) | 255 | 16.1 | 816 | 1.0 |
+
+Shaping (potential on `mario_y`, scale -1) improved training return from
+-121 to +54 and slightly improved held-out score, height and survival, but
+neither run learned to climb ladders or clear a screen, and both greedy
+policies are degenerate (always `right`). Donkey Kong's ladders need a
+specific `up` at the right column; 800k steps of exploration did not find
+them. The gate kept the unshaped champion because both candidates scored 0
+under greedy play. This is an honest miss of the milestone's "show before and
+after" goal: shaping moves the needle a little, not qualitatively.
 
 ## Known limitations
 
