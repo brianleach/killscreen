@@ -130,7 +130,10 @@ Verified API details (0.289):
   the player's inputs with `HELD`. Recordings from WolfMAME 0.177 and later replay
   exactly on 0.289; three from 0.157 and earlier do not. Pac-Man's score counter
   wraps at 1,000,000. Recordings and the examples made from them stay in `data/`
-  (gitignored); never commit them.
+  (gitignored); never commit them. A row's action is read over the 4 frames after
+  its frame (an input shows in `HELD` one frame after it is set). Each example
+  folder holds the `downscale` it was made with, and `pretrain.py` writes that
+  into the checkpoint.
 
 ## Training and gate conventions (milestone 4)
 

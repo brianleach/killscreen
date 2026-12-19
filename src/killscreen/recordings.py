@@ -52,7 +52,7 @@ def read_recording(
     Row i holds the frame and RAM features at step i, the action the player
     held over the next `frame_skip` frames, and the state keys as integers.
     Rows run from the first live frame to the end of the game. `states` has one
-    extra row, the state after the last step.
+    extra row, the state after the last step. `downscale` is the setting used.
     """
     inp = Path(inp).resolve()
     env = KillscreenEnv(game, obs_mode="pixels+ram", downscale=downscale, frame_skip=frame_skip)
@@ -65,39 +65,43 @@ def read_recording(
         mame_args=["-input_directory", str(inp.parent), "-playback", inp.name]
         + ["-exit_after_playback"],
     )
-    started, before, last = False, [], 0
+    before, last = [], 0
     try:
         with bridge:
-            while True:
+            started = False
+            while not started:
                 values, pixels, _ = bridge.step("noop", 1, reads=env._reads, pixels=True)
                 state = env.game.decode_state(values)
-                if not started:
-                    started = state["game_state"] == 3 and state["level_substate"] == 3
-                    if not started:
-                        continue
-                if env.game.is_done(state):
-                    states.append([state[k] for k in keys])
-                    break
+                started = state["game_state"] == 3 and state["level_substate"] == 3
+            while not env.game.is_done(state):
+                seen, state_seen = pixels, state
                 window = []
                 for i in range(frame_skip):
+                    # An input shows in HELD after the first frame it is held for, so
+                    # the last read comes with the next row's frame.
+                    if i < frame_skip - 1:
+                        bridge.step("noop", 1, pixels=False)
+                    else:
+                        values, pixels, _ = bridge.step("noop", 1, reads=env._reads, pixels=True)
                     held = bridge.held_inputs()
                     last = held_action(env.game, held, before, last)
                     window.append(last)
                     before = held
-                    if i < frame_skip - 1:
-                        bridge.step("noop", 1, pixels=False)
-                frames.append(env._preprocess(pixels))
-                ram.append(env._ram_features(state))
-                states.append([state[k] for k in keys])
+                state = env.game.decode_state(values)
+                frames.append(env._preprocess(seen))
+                ram.append(env._ram_features(state_seen))
+                states.append([state_seen[k] for k in keys])
                 count = Counter(window)
                 actions.append(max(window[::-1], key=lambda a: count[a]))
+            states.append([state[k] for k in keys])
     except MameExited:
         # The recording stopped before the game ended.
-        states = states[: len(actions)] + states[len(actions) - 1 : len(actions)]
+        states = states + states[-1:]
     return {
         "frames": np.array(frames, dtype=np.uint8),
         "ram": np.array(ram, dtype=np.float32),
         "actions": np.array(actions, dtype=np.int64),
         "states": np.array(states, dtype=np.int64),
         "keys": np.array(keys),
+        "downscale": np.array(downscale),
     }
