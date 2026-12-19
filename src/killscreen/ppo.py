@@ -118,6 +118,27 @@ def _batch_obs(obs: Any, device: torch.device) -> Any:
     return _obs_to_tensor(obs, device)
 
 
+def compute_gae(
+    rewards: torch.Tensor,
+    values: torch.Tensor,
+    dones: torch.Tensor,
+    next_value: torch.Tensor,
+    gamma: float,
+    gae_lambda: float,
+) -> torch.Tensor:
+    """GAE over (num_steps, num_envs) rollouts; dones[t] is the done returned by step t."""
+    advantages = torch.zeros_like(rewards)
+    lastgaelam = torch.zeros_like(next_value)
+    nextvalues = next_value
+    for t in reversed(range(len(rewards))):
+        nonterminal = 1.0 - dones[t]
+        delta = rewards[t] + gamma * nextvalues * nonterminal - values[t]
+        lastgaelam = delta + gamma * gae_lambda * nonterminal * lastgaelam
+        advantages[t] = lastgaelam
+        nextvalues = values[t]
+    return advantages
+
+
 def train(
     env_fn: Callable[[], gym.vector.VectorEnv],
     config: PPOConfig,
@@ -129,6 +150,8 @@ def train(
     init_state_dict: dict[str, Any] | None = None,
 ) -> ActorCritic:
     """Train PPO on a vector env built by env_fn.
+
+    The env must use NEXT_STEP autoreset, the Gymnasium default.
 
     Episode metrics are read from the env's info dicts: score, level,
     dots_eaten, ghosts_eaten, dots_remaining. Episode return is the sum of
@@ -146,7 +169,6 @@ def train(
     env = env_fn()
     num_envs = env.num_envs
     batch_size = config.num_steps * num_envs
-    minibatch_size = max(1, batch_size // config.num_minibatches)
     n_updates = config.total_timesteps // batch_size
 
     model = ActorCritic(env.single_observation_space, env.single_action_space.n).to(device)
@@ -195,6 +217,10 @@ def train(
     buf_rewards = torch.zeros((config.num_steps, num_envs))
     buf_dones = torch.zeros((config.num_steps, num_envs))
     buf_values = torch.zeros((config.num_steps, num_envs))
+    # NEXT_STEP autoreset ignores the action on the step after a done, so those
+    # rows are not real transitions and must not be trained on.
+    buf_is_reset = np.zeros((config.num_steps, num_envs), dtype=bool)
+    done = np.zeros(num_envs, dtype=bool)
 
     for update in range(1, n_updates + 1):
         if config.anneal_lr:
@@ -214,6 +240,7 @@ def train(
             buf_actions[step] = action.cpu()
             buf_logprobs[step] = logprob.cpu()
             buf_values[step] = value.cpu()
+            buf_is_reset[step] = done
 
             next_obs, reward, terminations, truncations, infos = env.step(action.cpu().numpy())
             done = np.logical_or(terminations, truncations)
@@ -282,18 +309,9 @@ def train(
 
         with torch.no_grad():
             next_value = model.get_value(_obs_to_tensor(next_obs, device)).cpu()
-        advantages = torch.zeros_like(buf_rewards)
-        lastgaelam = torch.zeros(num_envs)
-        for t in reversed(range(config.num_steps)):
-            if t == config.num_steps - 1:
-                nextnonterminal = 1.0 - torch.as_tensor(done, dtype=torch.float32)
-                nextvalues = next_value
-            else:
-                nextnonterminal = 1.0 - buf_dones[t + 1]
-                nextvalues = buf_values[t + 1]
-            delta = buf_rewards[t] + config.gamma * nextvalues * nextnonterminal - buf_values[t]
-            lastgaelam = delta + config.gamma * config.gae_lambda * nextnonterminal * lastgaelam
-            advantages[t] = lastgaelam
+        advantages = compute_gae(
+            buf_rewards, buf_values, buf_dones, next_value, config.gamma, config.gae_lambda
+        )
         returns = advantages + buf_values
 
         flat_obs = (
@@ -307,11 +325,10 @@ def train(
         flat_returns = returns.reshape(-1)
 
         pg_losses, v_losses, entropy_losses = [], [], []
-        indices = np.arange(batch_size)
+        indices = np.flatnonzero(~buf_is_reset.reshape(-1))
         for _ in range(config.update_epochs):
             np.random.shuffle(indices)
-            for start in range(0, batch_size, minibatch_size):
-                mb = indices[start : start + minibatch_size]
+            for mb in np.array_split(indices, config.num_minibatches):
                 mb_obs = (
                     {k: v[mb] for k, v in flat_obs.items()}
                     if isinstance(flat_obs, dict)
