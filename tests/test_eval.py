@@ -66,6 +66,40 @@ def test_summarize_aggregates():
     assert s["episodes"] == eps
 
 
+@pytest.mark.parametrize(("video_seed", "recorded"), [(None, 3), (4, 4)])
+def test_evaluate_policy_records_one_episode(monkeypatch, video_seed, recorded):
+    videos = {}
+
+    class FakeEnv:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    def fake_run_episode(env, policy, seed, *, max_steps, video_path):
+        videos[seed] = video_path
+        return dict.fromkeys(
+            (
+                "return",
+                "score",
+                "highest_level",
+                "levels_cleared",
+                "dots_eaten",
+                "ghosts_eaten",
+                "steps",
+            ),
+            0,
+        )
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", FakeEnv)
+    monkeypatch.setattr("killscreen.eval.run_episode", fake_run_episode)
+    evaluate_policy(
+        "pacman", lambda seed: None, [3, 4, 5], video_path="out.mp4", video_seed=video_seed
+    )
+    assert [seed for seed, path in videos.items() if path] == [recorded]
+
+
 def test_gate_rule_metric_priority():
     base = _summary()
     # No champion promotes.

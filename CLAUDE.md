@@ -127,9 +127,9 @@ Verified API details (0.289):
   Evaluation is greedy, sticky 0, start delay 0, seeds 10000-10019.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result: 4M steps reaches ~2,370 score / 185 dots on held-out seeds;
-  level 1 not yet cleared. Greedy policy was degenerate (all noop) before
-  ~1M steps.
+- Known result (before the GAE fix, not retrained): champion scores 3,980 /
+  182 dots in the no-randomness gate, 2,258 / 172 over 20 games with sticky
+  0.25 and delay 30. Level 1 not yet cleared.
 
 ## LLM distillation / Flywheel (milestone 6)
 
@@ -169,7 +169,8 @@ Verified API details (0.289):
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
-- `docs/` - Flywheel integration design and proposals
+- `docs/` - Flywheel integration design and proposals, plus `index.html`, the
+  GitHub Pages landing page (keep its numbers in step with the README)
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup

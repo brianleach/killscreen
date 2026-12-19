@@ -325,7 +325,7 @@ train = [
 
 [package.metadata]
 requires-dist = [
-    { name = "gymnasium", specifier = ">=0.29" },
+    { name = "gymnasium", specifier = ">=1.0" },
     { name = "numpy", specifier = ">=1.26" },
 ]
 

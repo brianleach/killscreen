@@ -20,7 +20,7 @@ from killscreen.eval import (
     parse_seeds,
     random_policy,
 )
-from killscreen.ppo import load_checkpoint
+from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +30,8 @@ def main() -> None:
     parser.add_argument("--policy", required=True, help="'random' or a checkpoint path")
     parser.add_argument("--game", default="pacman")
     parser.add_argument("--seeds", default="10000-10019")
+    parser.add_argument("--sticky-action-prob", type=float, default=0.0)
+    parser.add_argument("--start-delay-max-frames", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10_000)
     parser.add_argument(
         "--video", default=None, help="mp4 output path (first seed or --video-seed)"
@@ -57,8 +59,9 @@ def main() -> None:
         }
         label = "random"
     else:
-        model, meta = load_checkpoint(args.policy, device="cuda")
-        policy_factory = lambda seed: checkpoint_policy(model, device="cuda")  # noqa: E731
+        device = auto_device()
+        model, meta = load_checkpoint(args.policy, device=device)
+        policy_factory = lambda seed: checkpoint_policy(model, device=device)  # noqa: E731
         env_kwargs = {
             "obs_mode": meta["obs_mode"],
             "frame_skip": meta["frame_skip"],
@@ -71,8 +74,8 @@ def main() -> None:
         args.game,
         policy_factory,
         seeds,
-        sticky_action_prob=0.0,
-        start_delay_max_frames=0,
+        sticky_action_prob=args.sticky_action_prob,
+        start_delay_max_frames=args.start_delay_max_frames,
         max_steps=args.max_steps,
         video_path=args.video,
         video_seed=args.video_seed,

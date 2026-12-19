@@ -1,13 +1,19 @@
+import pickle
+
 import gymnasium as gym
 import numpy as np
-import torch
+import pytest
 
-from killscreen.ppo import (
+torch = pytest.importorskip("torch")
+
+from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
+    compute_gae,
     greedy_action,
     load_checkpoint,
     save_checkpoint,
+    train,
 )
 
 
@@ -71,3 +77,61 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         assert loaded_meta == meta
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
+
+
+def test_load_checkpoint_rejects_arbitrary_pickles(tmp_path):
+    path = tmp_path / "evil.pt"
+    torch.save({"meta": {}, "payload": pytest.fail}, path)
+    with pytest.raises(pickle.UnpicklingError):
+        load_checkpoint(str(path))
+
+
+def test_gae_credits_terminal_reward_and_stops_at_done():
+    # One env, done on step 1. gamma = lambda = 0.5.
+    rewards = torch.tensor([[0.0], [-8.0], [0.0], [4.0]])
+    values = torch.tensor([[2.0], [4.0], [100.0], [2.0]])
+    dones = torch.tensor([[0.0], [1.0], [0.0], [0.0]])
+    adv = compute_gae(rewards, values, dones, torch.tensor([8.0]), 0.5, 0.5)
+    # t=3: 4 + .5*8 - 2 = 6; t=2: .5*2 - 100 + .25*6 = -97.5
+    # t=1: -8 - 4 = -12 (no bootstrap); t=0: .5*4 - 2 + .25*-12 = -3
+    assert adv.squeeze(-1).tolist() == [-3.0, -12.0, -97.5, 6.0]
+
+
+class _ThreeStepEnv(gym.Env):
+    """Episodes last three steps; every pixel of the final observation is 255."""
+
+    observation_space = gym.spaces.Box(0, 255, shape=(1, 36, 36), dtype=np.uint8)
+    action_space = gym.spaces.Discrete(2)
+
+    def _result(self):
+        value = 255 if self.t == 3 else self.t
+        info = {"score": 0, "level_display": 1, "dots_eaten": 0, "ghosts_eaten": 0}
+        return np.full((1, 36, 36), value, dtype=np.uint8), info
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.t = 0
+        return self._result()
+
+    def step(self, action):
+        self.t += 1
+        obs, info = self._result()
+        return obs, 1.0, self.t == 3, False, info
+
+
+def test_train_skips_autoreset_rows(monkeypatch):
+    trained = []
+    original = ActorCritic.get_action_and_value
+
+    def spy(self, obs, action=None):
+        if action is not None:
+            trained.extend(obs[:, 0, 0, 0].tolist())
+        return original(self, obs, action)
+
+    monkeypatch.setattr(ActorCritic, "get_action_and_value", spy)
+    # Three-step rollouts put a done on the last row, so the reset row opens the next one.
+    config = PPOConfig(
+        total_timesteps=18, num_steps=3, update_epochs=1, num_minibatches=1, device="cpu"
+    )
+    train(lambda: gym.vector.SyncVectorEnv([_ThreeStepEnv] * 2), config)
+    assert sorted(trained) == [0] * 6 + [1] * 4 + [2] * 4

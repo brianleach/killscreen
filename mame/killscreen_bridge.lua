@@ -94,7 +94,11 @@ reply(string.format("READY %d %d", screen.width, screen.height))
 
 while true do
   local line = req:read("*l")
-  if not line then break end
+  if not line then
+    -- The Python side is gone. Without this, MAME would free-run unthrottled.
+    machine:exit()
+    break
+  end
   local cmd, rest = line:match("^(%S+)%s*(.*)$")
   if cmd == "PING" then
     reply("PONG")

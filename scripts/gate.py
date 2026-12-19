@@ -11,6 +11,7 @@ import argparse
 import shutil
 from pathlib import Path
 
+from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
@@ -18,16 +19,17 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.ppo import load_checkpoint
+from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def eval_ckpt(path: Path, seeds: list[int], max_steps: int) -> dict:
-    model, meta = load_checkpoint(str(path), device="cuda")
+    device = auto_device()
+    model, meta = load_checkpoint(str(path), device=device)
     summary = evaluate_policy(
         meta["game"],
-        lambda seed: checkpoint_policy(model, device="cuda"),
+        lambda seed: checkpoint_policy(model, device=device),
         seeds,
         obs_mode=meta["obs_mode"],
         frame_skip=meta["frame_skip"],
@@ -57,7 +59,8 @@ def main() -> None:
     cand_path = Path(args.candidate)
     cand_model, cand_meta = load_checkpoint(str(cand_path), device="cpu")
     del cand_model
-    default_champ = ROOT / "checkpoints" / f"{cand_meta['game']}_champion.pt"
+    game_name = resolve_game(cand_meta["game"]).name
+    default_champ = ROOT / "checkpoints" / f"{game_name}_champion.pt"
     champ_path = Path(args.champion) if args.champion else default_champ
     candidate = eval_ckpt(cand_path, seeds, args.max_steps)
     champion = eval_ckpt(champ_path, seeds, args.max_steps) if champ_path.exists() else None

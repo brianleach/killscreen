@@ -90,6 +90,14 @@ class MameBridge:
     def start(self) -> None:
         if self._proc is not None:
             raise MameBridgeError("bridge already started")
+        try:
+            self._launch()
+        except BaseException:
+            self._kill()
+            self.close()
+            raise
+
+    def _launch(self) -> None:
         self._tmp = Path(tempfile.mkdtemp(prefix="killscreen-"))
         req_fifo = self._tmp / "req.fifo"
         resp_fifo = self._tmp / "resp.fifo"
@@ -149,16 +157,11 @@ class MameBridge:
             stderr.close()
 
         # O_RDWR on a FIFO never blocks and keeps both ends alive, so reads
-        # time out cleanly instead of seeing EOF when MAME dies.
+        # never see EOF when MAME dies; _fill polls the process instead.
         self._req_fd = os.open(req_fifo, os.O_RDWR)
         self._resp_fd = os.open(resp_fifo, os.O_RDWR)
-        try:
-            header = self._read_line()
-        except Exception:
-            self._kill()
-            raise
+        header = self._read_line()
         if not header.startswith("READY"):
-            self._kill()
             raise MameBridgeError(f"unexpected bridge greeting: {header!r}")
 
     def close(self) -> None:
@@ -172,6 +175,7 @@ class MameBridge:
                 self._proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self._kill()
+        self._proc = None
         self._buf.clear()
         for attr in ("_req_fd", "_resp_fd"):
             fd = getattr(self, attr)
@@ -210,12 +214,17 @@ class MameBridge:
         os.write(self._req_fd, (line + "\n").encode())
 
     def _fill(self, deadline: float) -> None:
-        assert self._resp_fd is not None
+        assert self._resp_fd is not None and self._proc is not None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise MameBridgeError(f"timed out waiting for bridge reply{self._log_tail()}")
-        ready, _, _ = select.select([self._resp_fd], [], [], remaining)
+        # Poll before select: a process that has already exited can write nothing
+        # more, so an empty pipe then means no reply is coming.
+        exit_code = self._proc.poll()
+        ready, _, _ = select.select([self._resp_fd], [], [], min(remaining, 0.25))
         if not ready:
+            if exit_code is not None:
+                raise MameBridgeError(f"MAME exited with code {exit_code}{self._log_tail()}")
             return
         chunk = os.read(self._resp_fd, 65536)
         if not chunk:
