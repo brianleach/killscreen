@@ -152,7 +152,8 @@ better than the champion's 9.
   dots about as well from either view (98.5% and 98.8%), so a from-scratch run was
   compared with the earlier one at the same settings. Training episodes from 2M to 3M
   steps averaged 193.1 dots and 2,752 points with the new view, 181.0 and 2,952 with
-  the old. That is one run each. It passed the bar set beforehand, 186 dots, so new
+  the old. At the 3.0M gate it ate 205.2 dots against 193.4 but scored 2,967 against
+  3,719. That is one run each. It passed the bar set beforehand, 186 dots, so new
   runs use the new view.
 - **Practice starts.** The first full run has started, from the 14-clear checkpoint
   above with the old view. It is tested on 100 games at 3M steps, and has to clear
