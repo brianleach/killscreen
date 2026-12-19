@@ -100,19 +100,21 @@ actions and start delay disabled for evaluation.
 | policy | score | dots eaten | ghosts eaten | highest level | levels cleared |
 |---|---:|---:|---:|---:|---:|
 | random | 555.5 | 53.4 | 0.05 | 1.0 | 0.0 |
-| PPO champion (4M steps, pixels+ram) | 2,370 | 185 | 2.0 | 1.0 | 0.0 |
+| PPO champion (~5M steps, pixels+ram) | 3,980 | 182 | 5.0 | 1.0 | 0.0 |
 
 Headline metric: highest level reached. Both random and PPO reach level 1 only;
-the PPO champion eats ~3.5x the dots of random and 2 ghosts per episode but
-does not yet clear level 1 reliably (it needs all 244 dots). Training logs
+the PPO champion scores ~7x random, eats ~3.4x the dots, and eats 5 ghosts per
+episode, but does not yet clear level 1 reliably (it needs all 244 dots). Best
+training episode (stochastic policy): 5,200 score, 196 dots. Training logs
 (`runs/<run>/train.jsonl`) and every gate comparison (`reports/`) are kept
 locally; checkpoints and runs are gitignored.
 
-The PPO training curve was still climbing at 2M steps (held-out score 70 -> 100
--> 830 -> 1,030 across the first run's gates, then 1,100 -> 1,640 -> 2,370 in
-the continuation) and plateaued around 3.5M-4M steps at ~185 dots per episode.
-The gate refused promotion of the last candidate (1,920 vs 2,370), so the
-champion is the 1.51M-step continuation checkpoint.
+The PPO training curve: held-out score 70 -> 100 -> 830 -> 1,030 across the
+first 2M-step run's gates, 1,100 -> 1,640 -> 2,370 in the first 2M
+continuation, and 2,390 -> 2,360 -> 3,980 -> 2,420 in the second (lower
+entropy, lr 3e-4). The gate kept the 3,980 champion (1.51M into the second
+continuation, ~5M steps total). Greedy evaluation is used by the gate, so
+early soft policies look worse than they sample.
 
 ## Determinism, sticky actions, and start delays
 
@@ -172,10 +174,10 @@ sequential gameplay evals. LLM results are filled in below once the run lands.
 
 ## Known limitations
 
-- **Level 1 is not cleared reliably yet.** The PPO champion averages 185 of 244
-  dots per episode and has not cleared a level on held-out seeds. More training,
-  better reward shaping (time penalty, survival bonus), or a stronger algorithm
-  is the next step.
+- **Level 1 is not cleared reliably yet.** The PPO champion averages 182 of 244
+  dots per episode and has not cleared a level on held-out seeds; the target is
+  unmet. More training, better reward shaping (time penalty, survival bonus),
+  or a stronger algorithm is the next step.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is

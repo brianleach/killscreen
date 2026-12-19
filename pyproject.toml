@@ -24,7 +24,11 @@ dev = [
 # only. On CUDA/macOS, change the pin to "torch>=2.9" and delete the torch
 # entry in [tool.uv.sources] to use PyPI.
 train = [
+    "accelerate>=1.16.0",
+    "peft>=0.22.0",
+    "safetensors>=0.8.0",
     "torch==2.9.1+rocm7.13.0a20260513",
+    "transformers>=5.27.1",
 ]
 
 [tool.uv.sources]
