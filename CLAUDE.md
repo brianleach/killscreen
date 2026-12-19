@@ -117,6 +117,9 @@ Verified API details (0.289):
 
 - Save states: `machine:save` / `machine:load` (0.289) only schedule the work.
   `SAVE <path>` is taken at the start of the next `STEP`, so it adds no frames.
+  Another save or a load cancels a save still waiting, and one caught by a reset
+  loads back as a machine that resets again, so `MameBridge` steps one frame
+  before any of the three.
   `LOAD <path>` advances until `emu.add_machine_post_load_notifier` fires. State
   files stay in the session temp dir and are deleted on close; never commit them.
 

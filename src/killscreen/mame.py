@@ -77,6 +77,7 @@ class MameBridge:
         self._resp_fd: int | None = None
         self._buf = bytearray()
         self._stderr_path: Path | None = None
+        self._save_pending = False
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -310,6 +311,7 @@ class MameBridge:
         range_spec = f"{range_read[0]:x}:{range_read[1]:x}" if range_read else "-"
         self._send(f"STEP {action} {frames} {spec} {range_spec} {1 if pixels else 0}")
         parts = self._read_line().split()
+        self._save_pending = False
         if parts[0] != "OK":
             raise MameBridgeError(f"STEP failed: {parts}")
         values = [int(v) for v in parts[1].split(",")] if parts[1] != "-" else []
@@ -325,14 +327,23 @@ class MameBridge:
         assert self._tmp is not None
         return self._tmp / "state" / f"{name}.sta"
 
+    def _take_pending_save(self) -> None:
+        # MAME drops a waiting save when another save or a load is scheduled, and
+        # a save taken during a reset loads back as a machine that resets again.
+        if self._save_pending:
+            self.step("noop", 1, pixels=False)
+
     def save_state(self, name: str) -> None:
         """Save the machine at the start of the next step, under the session temp dir."""
+        self._take_pending_save()
         self._send(f"SAVE {self._state_path(name)}")
         reply = self._read_line()
         if reply != "OK":
             raise MameBridgeError(f"SAVE failed: {reply!r}")
+        self._save_pending = True
 
     def load_state(self, name: str) -> None:
+        self._take_pending_save()
         self._send(f"LOAD {self._state_path(name)}")
         reply = self._read_line()
         if reply != "OK":
@@ -340,6 +351,7 @@ class MameBridge:
 
     def reset(self) -> None:
         # soft_reset restarts the autoboot script, which replies READY.
+        self._take_pending_save()
         self._send("RESET")
         while True:
             line = self._read_line()

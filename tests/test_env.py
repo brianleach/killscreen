@@ -149,8 +149,8 @@ def test_practice_start_resumes_a_saved_board(practice_env):
     _eat_down_to(practice_env, info["dots_remaining"] - 1)
 
 
-def test_reset_drops_a_save_that_never_ran(practice_env):
+def test_reset_keeps_a_save_made_on_the_last_step(practice_env):
     practice_env.reset(seed=0)
     _eat_down_to(practice_env, 240)
     _, info = practice_env.reset()
-    assert (info["practice_start"], info["dots_remaining"]) == (0, 244)
+    assert (info["practice_start"], info["dots_remaining"]) == (1, 240)
