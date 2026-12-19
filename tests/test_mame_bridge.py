@@ -3,7 +3,7 @@ import os
 import numpy as np
 import pytest
 
-from killscreen.mame import MameBridge
+from killscreen.mame import MameBridge, MameBridgeError
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
@@ -46,6 +46,36 @@ def test_reset_is_deterministic(bridge):
     bridge.reset()
     _, b, _ = bridge.step("noop", 60)
     assert np.array_equal(a, b)
+
+
+def test_load_state_returns_to_the_saved_moment(bridge):
+    ram = [(0x4C00 + i, 1) for i in range(0, 1024, 7)]
+    bridge.reset()
+    bridge.step("noop", 400)
+    bridge.save_state("a")
+    before, _, _ = bridge.step("noop", 1, reads=ram)
+
+    def replay():
+        bridge.load_state("a")
+        first, _, _ = bridge.step("noop", 1, reads=ram)
+        later, pixels, _ = bridge.step("noop", 60, reads=ram)
+        return first, later, pixels
+
+    bridge.step("noop", 500)
+    moved_on, _, _ = bridge.step("noop", 1, reads=ram)
+    one = replay()
+    bridge.step("noop", 123)
+    two = replay()
+    assert one[:2] == two[:2]
+    assert np.array_equal(one[2], two[2])
+    differs = [sum(a != b for a, b in zip(before, x, strict=True)) for x in (one[0], moved_on)]
+    assert differs[0] < differs[1]
+
+
+def test_loading_a_missing_state_is_an_error(bridge):
+    with pytest.raises(MameBridgeError, match="LOAD nope failed"):
+        bridge.load_state("nope")
+    bridge.ping()
 
 
 def test_coin_and_start_begin_game(bridge):
