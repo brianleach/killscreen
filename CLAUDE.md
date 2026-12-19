@@ -88,7 +88,7 @@ Verified API details (0.289):
   state is available as `env.last_state`.
 - Determinism controls default on: `sticky_action_prob=0.25` and
   `start_delay_max_frames=30` (drawn from `self.np_random` in `reset`). Set
-  both to 0 for reproducible evaluation.
+  both to 0 only to replay one exact game.
 - MAME nvram/cfg/state/snapshot dirs are isolated per session in the temp dir
   so parallel instances cannot race or persist state.
 - Vector env: `make_vector_env(game, n, **kwargs)` wraps
@@ -124,12 +124,14 @@ Verified API details (0.289):
 - Champion gate: `reports/<run>_gate_step<N>.md`; champion is
   `checkpoints/<game>_champion.pt`; rule in `killscreen.eval.compare_summaries`:
   highest level, then score, then dots, then ghosts; ties keep the champion.
-  Evaluation is greedy, sticky 0, start delay 0, seeds 10000-10019.
+  Evaluation is greedy, sticky 0.25, start delay 0-30, seeds 10000-10019.
+  Reports up to `dkong_shaped` used sticky 0 and delay 0, so each Pac-Man one
+  compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result (before the GAE fix, not retrained): champion scores 3,980 /
-  182 dots in the no-randomness gate, 2,258 / 172 over 20 games with sticky
-  0.25 and delay 30. Level 1 not yet cleared.
+- Known result: champion (10M-step fresh run, rewards scaled by 0.01, gamma
+  0.995) scores 6,565 / 226 dots over 100 games with sticky 0.25 and delay 30;
+  the pre-GAE-fix champion scores 2,332 / 172. Level 1 not yet cleared.
 
 ## LLM distillation / Flywheel (milestone 6)
 

@@ -24,7 +24,7 @@ from killscreen.ppo import auto_device, load_checkpoint
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def eval_ckpt(path: Path, seeds: list[int], max_steps: int) -> dict:
+def eval_ckpt(path: Path, seeds: list[int], args: argparse.Namespace) -> dict:
     device = auto_device()
     model, meta = load_checkpoint(str(path), device=device)
     summary = evaluate_policy(
@@ -35,9 +35,9 @@ def eval_ckpt(path: Path, seeds: list[int], max_steps: int) -> dict:
         frame_skip=meta["frame_skip"],
         stack_frames=meta["stack_frames"],
         obs_size=tuple(meta["obs_size"]),
-        sticky_action_prob=0.0,
-        start_delay_max_frames=0,
-        max_steps=max_steps,
+        sticky_action_prob=args.sticky_action_prob,
+        start_delay_max_frames=args.start_delay_max_frames,
+        max_steps=args.max_steps,
     )
     summary["label"] = str(path)
     return summary
@@ -48,6 +48,8 @@ def main() -> None:
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--champion", default=None)
     parser.add_argument("--seeds", default="10000-10019")
+    parser.add_argument("--sticky-action-prob", type=float, default=0.25)
+    parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument("--max-steps", type=int, default=10_000)
     parser.add_argument(
         "--promote", action="store_true", help="copy candidate over champion if it wins"
@@ -62,8 +64,8 @@ def main() -> None:
     game_name = resolve_game(cand_meta["game"]).name
     default_champ = ROOT / "checkpoints" / f"{game_name}_champion.pt"
     champ_path = Path(args.champion) if args.champion else default_champ
-    candidate = eval_ckpt(cand_path, seeds, args.max_steps)
-    champion = eval_ckpt(champ_path, seeds, args.max_steps) if champ_path.exists() else None
+    candidate = eval_ckpt(cand_path, seeds, args)
+    champion = eval_ckpt(champ_path, seeds, args) if champ_path.exists() else None
     promote, reason = compare_summaries(candidate, champion)
     report = gate_report(
         candidate["label"],
