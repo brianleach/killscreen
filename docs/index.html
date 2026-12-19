@@ -88,7 +88,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <div>
     <p class="name">Killscreen</p>
     <h1>Our <span style="white-space:nowrap">Pac-Man</span> agent has started clearing level 1</h1>
-    <p>Its recent checkpoints cleared the level in 9 to 14 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
+    <p>Its recent checkpoints cleared the level in 9 to 18 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is one data file.</p>
     <nav class="links" aria-label="Project links">
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
@@ -127,9 +127,10 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <li><span class="l">Same rewards, 19M more steps</span><span class="t"><i style="width:94.3%"></i></span><span class="v">230</span><span class="n">0 of 100 cleared</span></li>
     <li><span class="l">Paid more for dots</span><span class="t"><i style="width:94.7%"></i></span><span class="v">231</span><span class="n">1 of 100 cleared</span></li>
     <li><span class="l">Paid for dots and survival</span><span class="t"><i style="width:95.1%"></i></span><span class="v">232</span><span class="n">9 of 100 cleared</span></li>
-    <li class="top"><span class="l">Same, learning more slowly</span><span class="t"><i style="width:95.7%"></i></span><span class="v">234</span><span class="n">14 of 100 cleared</span></li>
+    <li><span class="l">Same, learning more slowly</span><span class="t"><i style="width:95.7%"></i></span><span class="v">234</span><span class="n">14 of 100 cleared</span></li>
+    <li class="top"><span class="l">With practice starts</span><span class="t"><i style="width:95.4%"></i></span><span class="v">233</span><span class="n">18 of 100 cleared</span></li>
   </ol>
-  <p class="note">The last two changes barely moved the average. What changed is how often the agent finishes the board. The step from 9 to 14 could still be luck: the same run cleared 11 of 100 half a million steps later. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last five share the same 100 seeds. Random play was measured without that randomness.</p>
+  <p class="note">The last three changes barely moved the average. What changed is how often the agent finishes the board. The steps from 9 to 14 to 18 could still be partly luck: the run that cleared 14 cleared 11 half a million steps later. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last six share the same 100 seeds. Random play was measured without that randomness.</p>
 </div></section>
 
 <section class="band"><div class="in two">
@@ -176,7 +177,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <p class="note">The other five are short games that end between levels 4 and 13. Together the 13 games hold about 1.4 million moves.</p>
     </div>
   </div>
-  <p>We trained an agent only to copy these moves. In games it had not seen, it picked the expert's move 64% of the time, but only 39% on level 1, which each recording plays just once. In our 100 test games it averaged 132 dots and cleared nothing, well short of our own agents. A likely reason is that experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them. Letting it keep training by itself from there is still to be tried.</p>
+  <p>We trained an agent only to copy these moves. In games it had not seen, it picked the expert's move 64% of the time, but only 39% on level 1, which each recording plays just once. In our 100 test games it averaged 132 dots and cleared nothing, well short of our own agents. A likely reason is that experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them. It is now training on by itself from there, with the new view and practice starts.</p>
 </div></section>
 
 <section class="band soft"><div class="in">
@@ -187,7 +188,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <p><b>Restarted too fast</b> Continuing at the original learning rate set the agent back for most of 15M steps. At a fifth of that rate there was no drop.</p>
     <p><b>Changed the rewards</b> Paying for dots and survival brought the first regular clears, 9 in 100 games. Training on for 3M more steps did not beat that.</p>
     <p><b>Slowed the learning again</b> This gave 14 and then 11 clears in 100 games. We stopped it at 1M steps to test the new view.</p>
-    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that does not show better play yet. The first full run has started.</p>
+    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that says nothing about better play. After 3M steps of a full run, the agent cleared 18 of 100 test games. That is our best so far, but short of the 22 we had set as the bar.</p>
   </div>
 </div></section>
 
