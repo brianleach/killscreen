@@ -22,6 +22,7 @@ def export_rows(
     max_rows: int | None = None,
     sticky_action_prob: float = 0.25,
     start_delay_max_frames: int = 30,
+    downscale: str = "area",
     eval_rows: bool = False,
 ) -> list[dict[str, Any]]:
     """Play episodes with a teacher policy and record text state -> action rows.
@@ -36,6 +37,7 @@ def export_rows(
         game,
         obs_mode="pixels+ram",
         include_vram=True,
+        downscale=downscale,
         sticky_action_prob=sticky_action_prob,
         start_delay_max_frames=start_delay_max_frames,
     )

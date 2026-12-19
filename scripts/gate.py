@@ -35,6 +35,7 @@ def eval_ckpt(path: Path, seeds: list[int], args: argparse.Namespace) -> dict:
         frame_skip=meta["frame_skip"],
         stack_frames=meta["stack_frames"],
         obs_size=tuple(meta["obs_size"]),
+        downscale=meta["downscale"],
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
         max_steps=args.max_steps,
