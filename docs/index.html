@@ -176,7 +176,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <p class="note">The other five are short games that end between levels 4 and 13. Together the 13 games hold about 1.4 million moves.</p>
     </div>
   </div>
-  <p>Next, the agent learns to copy these moves and then keeps training by itself. Copying alone will probably not be enough. Experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them.</p>
+  <p>We trained an agent only to copy these moves. In games it had not seen, it picked the expert's move 64% of the time, but only 39% on level 1, which each recording plays just once. In our 100 test games it averaged 132 dots and cleared nothing, well short of our own agents. Experts mostly follow memorized routes, and our tests add random delays and repeated moves that break them. Letting it keep training by itself from there is still to be tried.</p>
 </div></section>
 
 <section class="band soft"><div class="in">
@@ -187,7 +187,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <p><b>Restarted too fast</b> Continuing at the original learning rate set the agent back for most of 15M steps. At a fifth of that rate there was no drop.</p>
     <p><b>Changed the rewards</b> Paying for dots and survival brought the first regular clears, 9 in 100 games. Training on for 3M more steps did not beat that.</p>
     <p><b>Slowed the learning again</b> This gave 14 and then 11 clears in 100 games. We stopped it at 1M steps to test the new view.</p>
-    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that does not show better play yet. No full run has used it.</p>
+    <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that does not show better play yet. The first full run has started.</p>
   </div>
 </div></section>
 
