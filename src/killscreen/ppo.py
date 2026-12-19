@@ -403,7 +403,7 @@ def save_checkpoint(
 
 
 def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[str, Any]]:
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+    ckpt = torch.load(path, map_location=device, weights_only=True)
     meta = ckpt.get("meta", {})
     obs_space = _space_from_meta(meta)
     n_actions = meta["n_actions"]

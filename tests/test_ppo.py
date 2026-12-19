@@ -1,5 +1,8 @@
+import pickle
+
 import gymnasium as gym
 import numpy as np
+import pytest
 import torch
 
 from killscreen.ppo import (
@@ -73,6 +76,13 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         assert loaded_meta == meta
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
+
+
+def test_load_checkpoint_rejects_arbitrary_pickles(tmp_path):
+    path = tmp_path / "evil.pt"
+    torch.save({"meta": {}, "payload": pytest.fail}, path)
+    with pytest.raises(pickle.UnpicklingError):
+        load_checkpoint(str(path))
 
 
 def test_gae_credits_terminal_reward_and_stops_at_done():
