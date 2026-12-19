@@ -39,7 +39,7 @@ def main() -> None:
         prev = None
         for _ in range(args.steps):
             action = rng.choice(ACTIONS)
-            _, pixels = bridge.step(action, args.frames)
+            _, pixels, _ = bridge.step(action, args.frames)
             if prev is not None and not (pixels == prev).all():
                 changed += 1
             prev = pixels

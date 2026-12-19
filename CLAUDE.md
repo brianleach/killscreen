@@ -98,9 +98,61 @@ Verified API details (0.289):
   processes reach ~20k steps/s at N=16; AsyncVectorEnv IPC (~1 ms/step) is the
   limit. Threads are worse (GIL).
 
+## Bridge protocol v2 (milestone 6)
+
+- `STEP <action> <frames> <reads|-> <range addr:len|- > <pixels 0|1>`; reply
+  header `OK <vals|-> <w> <h> <rangehex|->` then w*h*4 bytes of pixels when
+  pixels=1. `MameBridge.step(action, frames, reads=None, *, range_read=None,
+  pixels=True)` returns `(values, pixels|None, range_bytes|None)`.
+- Text observation: `obs_mode="text"` returns a prompt rendered by
+  `killscreen.text.action_prompt(game, state, vram)`. The `[text]` section of
+  the game TOML holds the VRAM tilemap layout, glyphs, tile offsets, and
+  `extra_empty_tiles` (Pac-Man ghost-house interior tiles 0xFC/0xFD).
+  `include_vram=True` on pixel envs fetches `env.last_vram` too (used by the
+  exporter).
+- Pac-Man VRAM at 0x4040: 28 columns x 32 rows column-major (col*32 + row);
+  rows 1..31 are the 31-row maze; 0x10 dot, 0x14 energizer, 0x40 floor, 0xFC/
+  0xFD house interior, other values wall tiles. Tile col = (pixel_x >> 3) - 2,
+  row = (pixel_y >> 3) - 1 into the 31-row grid.
+
+## Training and gate conventions (milestone 4)
+
+- `killscreen/ppo.py` imports only gymnasium/torch/numpy (no env package); it
+  takes any vector env factory. `scripts/train_ppo.py` wires it to Killscreen.
+- `--resume <checkpoint>` initializes weights from a checkpoint (model only,
+  no optimizer state; lr annealing restarts).
+- Champion gate: `reports/<run>_gate_step<N>.md`; champion is
+  `checkpoints/champion.pt`; rule in `killscreen.eval.compare_summaries`:
+  highest level, then score, then dots, then ghosts; ties keep the champion.
+  Evaluation is greedy, sticky 0, start delay 0, seeds 10000-10019.
+- Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
+  cp312 build). Do not switch it to PyPI ROCm wheels on this box.
+- Known result: 4M steps reaches ~2,370 score / 185 dots on held-out seeds;
+  level 1 not yet cleared. Greedy policy was degenerate (all noop) before
+  ~1M steps.
+
+## LLM distillation / Flywheel (milestone 6)
+
+- `scripts/export_teacher.py` -> `data/pacman_distill/{train,eval}.jsonl`
+  (Flywheel `messages` rows; eval rows carry `meta.teacher_action`).
+- `flywheel/pacman.yaml` with `root: data/flywheel` so all Flywheel state
+  stays under gitignored `data/`. Run the Flywheel CLI from a checkout (we
+  used a read-only clone in scratchpad); set `FLYWHEEL_PYTHON=~/venvs/lora-rocm72/bin/python`.
+  Before a Flywheel ROCm training run: `ollama stop` loaded models and
+  `powerprofilesctl set balanced`.
+- Scorer: `scripts/flywheel_scorer.py` (1.0 = parsed action matches teacher).
+  `scripts/gameplay_eval.py` runs the adapter through `KillscreenEnv` text mode.
+- Do not modify the Flywheel repo; proposals go in `docs/flywheel-proposal.md`.
+
 ## Layout
 
-- `src/killscreen/` - Python package (MAME bridge, game loader, env, training)
+- `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
+  distill, eval, PPO)
 - `games/` - per-game TOML definitions
+- `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
+  gameplay eval, Flywheel scorer)
+- `flywheel/` - Flywheel config for the Pac-Man distillation
+- `docs/` - Flywheel integration design and proposals
+- `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup

@@ -8,8 +8,9 @@ The name comes from the kill screen: the point where the original games break
 (level 256 in Pac-Man, level 22 in Donkey Kong). The benchmark question is "how
 close does the agent get to the kill screen?"
 
-Each game is described by a small declarative file (RAM addresses, reward spec,
-done conditions, action set), so adding a game is mostly data, not code.
+Each game is described by a small declarative file (MAME set, RAM addresses,
+reward spec, done conditions, action set, text layout), so adding a game is
+mostly data, not code.
 
 ## ROMs: bring your own
 
@@ -24,42 +25,94 @@ export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 The repository `.gitignore` excludes `roms/`, `*.zip`, `states/`,
 `checkpoints/`, `data/`, and `runs/` so none of these end up in git.
 
-## Status
+## Quickstart
 
-- Milestone 0: scaffold.
-- Milestone 1: MAME bridge. `mame/killscreen_bridge.lua` + `killscreen.mame.MameBridge`
-  run stock MAME 0.289 headless and unthrottled in lockstep over two FIFOs:
-  step N frames with injected inputs, read arbitrary RAM, return the screen
-  pixels, and soft-reset deterministically. Random-agent smoke test
-  (`scripts/smoke_random.py`) runs 1,000 steps at ~2,200 steps/s.
-- Milestone 2: game definition format. `games/pacman.toml` holds the MAME set,
-  start sequence, inputs, action set, RAM map (score, lives, level, dots,
-  Pac-Man and ghost positions/states, energizer timer, death flag, game
-  state), reward weights, and done conditions. `killscreen.game.load_game`
-  validates the file; `killscreen.reward.compute_reward` computes rewards from
-  RAM deltas. Every Pac-Man address was verified empirically against MAME
-  0.289 during live play (two full bot games) and cross-checked against the
-  published engine disassembly notes.
-- Milestone 3: Gymnasium environment. `killscreen.env.KillscreenEnv` built from
-  a game definition, passing Gymnasium's env checker. Default observation is
-  grayscale, downscaled to 84x84, frame-stacked 4 deep (`uint8`), with
-  `obs_mode="pixels+ram"` adding a normalized RAM feature vector. Frame skip,
-  sticky actions, and randomized start delay are configurable. The vectorized
-  version (`killscreen.vec.make_vector_env`) runs N headless MAME processes in
-  parallel through `gymnasium.vector.AsyncVectorEnv`.
+Requirements: Linux (primary; macOS should work), [MAME](https://www.mamedev.org/)
+0.289 (the Lua API in `mame/killscreen_bridge.lua` is written for 0.289),
+[uv](https://docs.astral.sh/uv/), and your own Pac-Man ROM set (`pacman` plus
+its parent `puckman`).
 
-### Vectorized throughput (Pac-Man, frame_skip=4, 500 steps, 32-thread host)
+```sh
+export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
+uv sync                                # env + tests (no torch needed)
+uv run pytest                          # 47 unit + integration tests
+KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
+```
 
-| N envs | steps/s | emulated frames/s |
-|---:|---:|---:|
-| 1 | 1,403 | 5,611 |
-| 4 | 3,860 | 15,441 |
-| 8 | 5,213 | 20,852 |
-| 16 | 6,412 | 25,646 |
+Train a PPO agent (needs the `train` group: torch, from AMD's gfx1151 index on
+a Strix Halo box; see `pyproject.toml` for CUDA/macOS overrides):
 
-Scaling is sublinear because `AsyncVectorEnv` adds about 1 ms per step of
-inter-process overhead on top of ~1.3 ms of work per env. N raw MAME bridge
-processes without the vector wrapper scale to ~20,000 steps/s at N=16.
+```sh
+uv sync --group train
+uv run python scripts/train_ppo.py --obs-mode pixels+ram --total-timesteps 2000000
+uv run python scripts/eval_policy.py --policy checkpoints/champion.pt --seeds 10000-10019 \
+    --video runs/champion.mp4
+```
+
+`scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
+champion/candidate gate after each one: the candidate replaces
+`checkpoints/champion.pt` only if it beats the champion on 20 fixed held-out
+seeds (primary metric: highest level reached, then mean score, then dots
+eaten). Every comparison writes a side-by-side report to `reports/`.
+`scripts/gate.py` runs the same comparison by hand.
+
+## Architecture
+
+```
+games/pacman.toml            declarative game definition (set, RAM map, inputs,
+        |                    actions, start sequence, reward, done, text layout)
+        v
+killscreen.game.load_game -> GameDef
+        |
+        v
+killscreen.env.KillscreenEnv  (Gymnasium API)
+   |  obs_mode: "pixels" | "pixels+ram" | "text"
+   |  sticky actions, randomized start delay, frame skip
+   v
+killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
+                                                             |
+                                                             v
+                                                  stock MAME 0.289
+                                                  (headless, -nothrottle)
+
+killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
+killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
+scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/eval_policy.py           eval a checkpoint or random policy, record mp4
+scripts/export_teacher.py        PPO champion -> (text state, action) rows
+scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
+scripts/flywheel_scorer.py       Flywheel eval.metric: command scorer
+flywheel/pacman.yaml             Flywheel config for LLM distillation
+```
+
+The bridge talks to MAME over two named pipes (stock MAME Lua has no sockets):
+the Lua script blocks reading the request FIFO, so emulation does not advance
+until Python sends a step. That gives exact lockstep, deterministic soft reset
+without restarting MAME, arbitrary RAM reads, injected inputs, and raw screen
+pixels (rotated upright in Python). `CLAUDE.md` has the full rationale and
+verified MAME 0.289 API notes.
+
+## Results (Pac-Man)
+
+All numbers are on 20 held-out seeds (10000-10019), greedy policy, sticky
+actions and start delay disabled for evaluation.
+
+| policy | score | dots eaten | ghosts eaten | highest level | levels cleared |
+|---|---:|---:|---:|---:|---:|
+| random | 555.5 | 53.4 | 0.05 | 1.0 | 0.0 |
+| PPO champion (4M steps, pixels+ram) | 2,370 | 185 | 2.0 | 1.0 | 0.0 |
+
+Headline metric: highest level reached. Both random and PPO reach level 1 only;
+the PPO champion eats ~3.5x the dots of random and 2 ghosts per episode but
+does not yet clear level 1 reliably (it needs all 244 dots). Training logs
+(`runs/<run>/train.jsonl`) and every gate comparison (`reports/`) are kept
+locally; checkpoints and runs are gitignored.
+
+The PPO training curve was still climbing at 2M steps (held-out score 70 -> 100
+-> 830 -> 1,030 across the first run's gates, then 1,100 -> 1,640 -> 2,370 in
+the continuation) and plateaued around 3.5M-4M steps at ~185 dots per episode.
+The gate refused promotion of the last candidate (1,920 vs 2,370), so the
+champion is the 1.51M-step continuation checkpoint.
 
 ## Determinism, sticky actions, and start delays
 
@@ -82,7 +135,83 @@ champion/candidate comparisons, set both to 0 (or to fixed values) so runs are
 exactly reproducible; for training, leave them on so the policy cannot rely on
 a single memorized pattern.
 
-See `CLAUDE.md` for conventions, transport rationale, and MAME API notes.
+## Vectorized throughput (Pac-Man, frame_skip=4, 500 steps, 32-thread host)
+
+| N envs | steps/s | emulated frames/s |
+|---:|---:|---:|
+| 1 | 1,403 | 5,611 |
+| 4 | 3,860 | 15,441 |
+| 8 | 5,213 | 20,852 |
+| 16 | 6,412 | 25,646 |
+
+Scaling is sublinear because `AsyncVectorEnv` adds about 1 ms per step of
+inter-process overhead on top of ~1.3 ms of work per env. N raw MAME bridge
+processes without the vector wrapper scale to ~20,000 steps/s at N=16.
+
+## Text observation and LLM distillation (Flywheel)
+
+`KillscreenEnv(obs_mode="text")` returns a ~1.2 KB prompt rendered from RAM and
+video RAM: a 28x31 maze grid (walls, dots, energizers, Pac-Man, ghosts with
+frightened/eyes glyphs) plus a status line with tile positions, ghost states,
+dots remaining, level, lives and score. The layout and glyphs live in the
+`[text]` section of `games/pacman.toml`; `killscreen/text.py` renders it.
+
+- `scripts/export_teacher.py` plays the PPO champion and writes
+  `(text state -> action)` JSONL rows in Flywheel's `messages` format, plus a
+  held-out eval file.
+- `flywheel/pacman.yaml` is a Flywheel config (started from `flywheel init`)
+  for Qwen/Qwen3-0.6B LoRA with `eval.metric: command` and
+  `scripts/flywheel_scorer.py`, which scores action agreement with the teacher.
+- `scripts/gameplay_eval.py` loads the base model plus adapter and plays real
+  Pac-Man through `KillscreenEnv` in lockstep, reporting score and highest
+  level against random and the PPO teacher.
+
+See `docs/flywheel-integration.md` for the design and
+`docs/flywheel-proposal.md` for changes that would help Flywheel support
+sequential gameplay evals. LLM results are filled in below once the run lands.
+
+## Known limitations
+
+- **Level 1 is not cleared reliably yet.** The PPO champion averages 185 of 244
+  dots per episode and has not cleared a level on held-out seeds. More training,
+  better reward shaping (time penalty, survival bonus), or a stronger algorithm
+  is the next step.
+- **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
+  (always `noop`); the gate evaluates greedy play, so soft policies look worse
+  than they sample. The current champion is not degenerate, but the effect is
+  worth watching.
+- **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
+- **MAME version pinning.** The Lua API is not stable across MAME releases; the
+  bridge is verified on 0.289.
+- **Flywheel's gate metric is action agreement, not gameplay.** The per-row
+  command scorer cannot run an episode; `scripts/gameplay_eval.py` is the
+  gameplay number.
+- **One-player, default DIP switches only.** Pac-Man lives (3), bonus life
+  (10,000), and level timings assume MAME defaults.
+- **Pac-Man RAM map** is verified on the `pacman` set on MAME 0.289; the
+  `puckman` parent set should behave identically but was not tested separately.
+
+## Adding a new game
+
+1. Put the ROM set in `$KILLSCREEN_ROM_PATH` (parent set too if the game is a
+   clone). Check `mame -version` and read the Lua docs for that version.
+2. Discover the machine through the bridge: list `manager.machine.ioport.ports`
+   fields and `manager.machine.screens` dimensions/rotation (see
+   `CLAUDE.md` for the 0.289 API notes).
+3. Find the RAM map. Cross-check public disassembly notes if they exist, then
+   verify every address empirically through `MameBridge` (watch values change
+   during play, e.g. with a small bot script). Record encoding (binary/BCD, byte
+   order, complement) and evidence.
+4. Write `games/<name>.toml`: `[game]`, `[start]` sequence, `[inputs]`,
+   `[[actions]]`, `[ram]` fields, `[[ghosts]]` (if any), `[reward]`, `[[done]]`,
+   and `[text]` for LLM distillation. `killscreen.game.load_game` validates it.
+5. Add tests: loader validation, a live integration test that decodes the start
+   state (see `tests/test_pacman_def.py`), and a text render test.
+6. Run `scripts/smoke_random.py`-style checks, then `scripts/train_ppo.py
+   --game <name>`.
+
+Everything game-specific should be data in the TOML. If the format or core
+falls short, fix the format instead of special-casing the game.
 
 ## License
 
