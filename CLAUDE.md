@@ -126,6 +126,12 @@ Verified API details (0.289):
   `LOAD <path>` advances until `emu.add_machine_post_load_notifier` fires. State
   files stay in the session temp dir and are deleted on close; never commit them.
 
+- Recordings: `killscreen.recordings` runs `-playback` through the bridge and reads
+  the player's inputs with `HELD`. Recordings from WolfMAME 0.177 and later replay
+  exactly on 0.289; three from 0.157 and earlier do not. Pac-Man's score counter
+  wraps at 1,000,000. Recordings and the examples made from them stay in `data/`
+  (gitignored); never commit them.
+
 ## Training and gate conventions (milestone 4)
 
 - Practice starts: `train_ppo.py --practice-prob P` starts that share of training

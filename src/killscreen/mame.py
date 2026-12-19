@@ -45,6 +45,10 @@ class MameBridgeError(RuntimeError):
     pass
 
 
+class MameExited(MameBridgeError):
+    pass
+
+
 class MameBridge:
     """One MAME process in lockstep with Python."""
 
@@ -58,6 +62,7 @@ class MameBridge:
         reset_frames: int = 60,
         mame_bin: str = "mame",
         timeout: float = 60.0,
+        mame_args: Sequence[str] = (),
     ) -> None:
         self.romset = romset
         self.rom_path = rom_path or os.environ.get("KILLSCREEN_ROM_PATH")
@@ -70,6 +75,7 @@ class MameBridge:
         self.reset_frames = reset_frames
         self.mame_bin = mame_bin
         self.timeout = timeout
+        self.mame_args = list(mame_args)
 
         self._tmp: Path | None = None
         self._proc: subprocess.Popen[bytes] | None = None
@@ -148,6 +154,7 @@ class MameBridge:
                     str(BRIDGE_LUA),
                     "-autoboot_delay",
                     str(self.boot_delay),
+                    *self.mame_args,
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -225,7 +232,7 @@ class MameBridge:
         ready, _, _ = select.select([self._resp_fd], [], [], min(remaining, 0.25))
         if not ready:
             if exit_code is not None:
-                raise MameBridgeError(f"MAME exited with code {exit_code}{self._log_tail()}")
+                raise MameExited(f"MAME exited with code {exit_code}{self._log_tail()}")
             return
         chunk = os.read(self._resp_fd, 65536)
         if not chunk:
@@ -290,6 +297,14 @@ class MameBridge:
         if len(parts) == 1:
             return []
         return [int(v) for v in parts[1].split(",")]
+
+    def held_inputs(self) -> list[str]:
+        """Input tokens pressed right now, whoever is pressing them."""
+        self._send("HELD")
+        parts = self._read_line().split()
+        if parts[0] != "OK":
+            raise MameBridgeError(f"HELD failed: {parts}")
+        return sorted(parts[1:])
 
     def step(
         self,
