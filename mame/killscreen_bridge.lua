@@ -33,7 +33,7 @@ end
 
 local function read_ram(spec)
   local values = {}
-  if spec and spec ~= "" then
+  if spec and spec ~= "" and spec ~= "-" then
     for addr_s, size_s in spec:gmatch("([0-9a-fA-F]+):([124])") do
       local addr = tonumber(addr_s, 16)
       local size = tonumber(size_s)
@@ -49,6 +49,24 @@ local function read_ram(spec)
     end
   end
   return table.concat(values, ",")
+end
+
+local function read_range(spec)
+  -- spec: "addr_hex:len_hex" or "-". Returns a hex string (2 chars per byte).
+  if not spec or spec == "-" or spec == "" then
+    return "-"
+  end
+  local addr_s, len_s = spec:match("^([0-9a-fA-F]+):([0-9a-fA-F]+)$")
+  if not addr_s then
+    return "-"
+  end
+  local addr = tonumber(addr_s, 16)
+  local len = tonumber(len_s, 16)
+  local out = {}
+  for i = 0, len - 1 do
+    out[#out + 1] = string.format("%02x", space:read_u8(addr + i))
+  end
+  return table.concat(out)
 end
 
 local function apply_action(action)
@@ -89,14 +107,26 @@ while true do
   elseif cmd == "READ" then
     reply("OK " .. read_ram(rest))
   elseif cmd == "STEP" then
-    local action, frames_s, spec = rest:match("^(%S+)%s+(%d+)%s*(.-)$")
+    -- STEP <action> <frames> <reads or -> <range addr:len or -> <pixels 0|1>
+    local action, frames_s, spec, range_spec, want_pixels = rest:match(
+      "^(%S+)%s+(%d+)%s+(%S+)%s+(%S+)%s+(%d)$"
+    )
+    if not action then
+      -- Legacy 3-field form: STEP <action> <frames> <reads>
+      action, frames_s, spec = rest:match("^(%S+)%s+(%d+)%s*(.-)$")
+      range_spec, want_pixels = "-", "1"
+    end
     assert(action, "bad STEP: " .. rest)
     apply_action(action)
     advance(tonumber(frames_s))
     local vals = read_ram(spec)
-    local pixels = screen:pixels()
+    local rng = read_range(range_spec)
     if vals == "" then vals = "-" end
-    reply(string.format("OK %s %d %d", vals, screen.width, screen.height), pixels)
+    local pixels = nil
+    if want_pixels == "1" then
+      pixels = screen:pixels()
+    end
+    reply(string.format("OK %s %d %d %s", vals, screen.width, screen.height, rng), pixels)
   elseif cmd == "RESET" then
     -- The restarted script instance sends READY once the reset settles.
     machine:soft_reset()

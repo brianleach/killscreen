@@ -95,6 +95,35 @@ class RewardSpec:
 
 
 @dataclass(frozen=True)
+class TextSpec:
+    """Text observation: maze grid from video RAM plus actor positions."""
+
+    grid_address: int
+    grid_stride: int
+    grid_width: int
+    grid_height: int
+    grid_row_offset: int
+    dot_tile: int
+    dot_glyph: str
+    energizer_tile: int
+    energizer_glyph: str
+    empty_tile: int
+    empty_glyph: str
+    extra_empty_tiles: tuple[int, ...]
+    wall_glyph: str
+    pacman_glyph: str
+    ghost_glyphs: dict[str, str]
+    eyes_glyph: str
+    frightened_lowercase: bool
+    tile_x_offset: int
+    tile_y_offset: int
+
+    @property
+    def vram_bytes(self) -> int:
+        return self.grid_stride * self.grid_width
+
+
+@dataclass(frozen=True)
 class DoneCondition:
     field: str
     op: str
@@ -129,6 +158,7 @@ class GameDef:
     start: StartSpec
     reward: RewardSpec
     done: tuple[DoneCondition, ...]
+    text: TextSpec | None = None
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -374,6 +404,8 @@ def load_game(path: str | Path) -> GameDef:
             raise _fail(path, f"done[{i}].value must be an integer")
         done.append(DoneCondition(field=field_name, op=op, value=value))
 
+    text = _parse_text(path, raw.get("text"), [g.name for g in ghosts])
+
     return GameDef(
         schema_version=version,
         name=name,
@@ -387,4 +419,98 @@ def load_game(path: str | Path) -> GameDef:
         start=start,
         reward=reward,
         done=tuple(done),
+        text=text,
+    )
+
+
+_TEXT_INT_KEYS = (
+    "grid_address",
+    "grid_stride",
+    "grid_width",
+    "grid_height",
+    "grid_row_offset",
+    "dot_tile",
+    "energizer_tile",
+    "empty_tile",
+    "tile_x_offset",
+    "tile_y_offset",
+)
+_TEXT_GLYPH_KEYS = (
+    "dot_glyph",
+    "energizer_glyph",
+    "empty_glyph",
+    "wall_glyph",
+    "pacman_glyph",
+    "eyes_glyph",
+)
+
+
+def _parse_text(path: Path, table: Any, ghost_names: list[str]) -> TextSpec | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise _fail(path, "[text] must be a table")
+    allowed = (
+        set(_TEXT_INT_KEYS)
+        | set(_TEXT_GLYPH_KEYS)
+        | {"ghost_glyphs", "frightened_lowercase", "extra_empty_tiles"}
+    )
+    unknown = set(table) - allowed
+    if unknown:
+        raise _fail(path, f"[text] has unknown keys: {sorted(unknown)}")
+    missing = (set(_TEXT_INT_KEYS) | set(_TEXT_GLYPH_KEYS) | {"ghost_glyphs"}) - set(table)
+    if missing:
+        raise _fail(path, f"[text] missing keys: {sorted(missing)}")
+    for key in _TEXT_INT_KEYS:
+        value = table[key]
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise _fail(path, f"[text].{key} must be an integer")
+    for key in ("grid_stride", "grid_width", "grid_height"):
+        if table[key] < 1:
+            raise _fail(path, f"[text].{key} must be >= 1")
+    if table["grid_address"] < 0:
+        raise _fail(path, "[text].grid_address must be >= 0")
+    if (
+        table["grid_row_offset"] < 0
+        or table["grid_row_offset"] + table["grid_height"] > table["grid_stride"]
+    ):
+        raise _fail(path, "[text] grid rows must fit within grid_stride")
+    for key in _TEXT_GLYPH_KEYS:
+        glyph = table[key]
+        if not isinstance(glyph, str) or len(glyph) != 1:
+            raise _fail(path, f"[text].{key} must be a single character")
+    ghost_glyphs = table["ghost_glyphs"]
+    if not isinstance(ghost_glyphs, dict) or set(ghost_glyphs) != set(ghost_names):
+        raise _fail(path, f"[text].ghost_glyphs must map every ghost: {ghost_names}")
+    for gname, glyph in ghost_glyphs.items():
+        if not isinstance(glyph, str) or len(glyph) != 1:
+            raise _fail(path, f"[text].ghost_glyphs.{gname} must be a single character")
+    frightened = table.get("frightened_lowercase", True)
+    if not isinstance(frightened, bool):
+        raise _fail(path, "[text].frightened_lowercase must be a boolean")
+    extra_empty = table.get("extra_empty_tiles", [])
+    if not isinstance(extra_empty, list) or not all(
+        isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 255 for v in extra_empty
+    ):
+        raise _fail(path, "[text].extra_empty_tiles must be a list of byte values")
+    return TextSpec(
+        grid_address=table["grid_address"],
+        grid_stride=table["grid_stride"],
+        grid_width=table["grid_width"],
+        grid_height=table["grid_height"],
+        grid_row_offset=table["grid_row_offset"],
+        dot_tile=table["dot_tile"],
+        dot_glyph=table["dot_glyph"],
+        energizer_tile=table["energizer_tile"],
+        energizer_glyph=table["energizer_glyph"],
+        empty_tile=table["empty_tile"],
+        empty_glyph=table["empty_glyph"],
+        extra_empty_tiles=tuple(extra_empty),
+        wall_glyph=table["wall_glyph"],
+        pacman_glyph=table["pacman_glyph"],
+        ghost_glyphs=dict(ghost_glyphs),
+        eyes_glyph=table["eyes_glyph"],
+        frightened_lowercase=frightened,
+        tile_x_offset=table["tile_x_offset"],
+        tile_y_offset=table["tile_y_offset"],
     )

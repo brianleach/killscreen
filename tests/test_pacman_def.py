@@ -51,7 +51,7 @@ def test_pacman_live_state_matches_definition():
         bridge.step("coin", s.coin_frames)
         bridge.step("noop", s.coin_gap_frames)
         bridge.step("start", s.start_frames)
-        values, _ = bridge.step("noop", s.ready_frames, reads=reads)
+        values, _, _ = bridge.step("noop", s.ready_frames, reads=reads)
         state = game.decode_state(values)
 
     assert state["game_state"] == 3

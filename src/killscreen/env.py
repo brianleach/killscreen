@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import string
 from collections import deque
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from gymnasium import spaces
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
 from killscreen.reward import compute_reward
+from killscreen.text import action_prompt
 
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 
@@ -47,6 +49,8 @@ class KillscreenEnv(gym.Env):
     Observation: grayscale, downscaled, frame-stacked pixels (stack, H, W),
     uint8 in [0, 255]. With obs_mode="pixels+ram" the observation is a Dict
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
+    With obs_mode="text" the observation is a compact text prompt rendered
+    from RAM + video RAM for LLM distillation (see killscreen.text).
 
     Determinism: arcade games are deterministic given the same inputs, so by
     default sticky actions (repeat previous action with probability
@@ -68,14 +72,17 @@ class KillscreenEnv(gym.Env):
         start_delay_max_frames: int = 30,
         max_episode_steps: int | None = None,
         render_mode: str | None = None,
+        include_vram: bool = False,
     ) -> None:
         super().__init__()
         if frame_skip < 1:
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        if obs_mode not in ("pixels", "pixels+ram"):
-            raise ValueError("obs_mode must be 'pixels' or 'pixels+ram'")
+        if obs_mode not in ("pixels", "pixels+ram", "text"):
+            raise ValueError("obs_mode must be 'pixels', 'pixels+ram' or 'text'")
+        if obs_mode == "text" and render_mode is not None:
+            raise ValueError("render_mode is not available with obs_mode='text'")
         if not 0.0 <= sticky_action_prob <= 1.0:
             raise ValueError("sticky_action_prob must be in [0, 1]")
         if start_delay_max_frames < 0:
@@ -87,6 +94,10 @@ class KillscreenEnv(gym.Env):
             raise ValueError("obs_size must be positive")
 
         self.game = resolve_game(game)
+        if (obs_mode == "text" or include_vram) and self.game.text is None:
+            raise ValueError(f"game {self.game.name!r} has no [text] section")
+        self.include_vram = include_vram
+        self._last_vram: bytes | None = None
         self.frame_skip = frame_skip
         self.stack_frames = stack_frames
         self.obs_size = (obs_h, obs_w)
@@ -118,9 +129,13 @@ class KillscreenEnv(gym.Env):
         )
 
         rot = self.game.screen_rotation
-        upright_h, upright_w = (info.width, info.height) if rot in (90, 270) else (
-            info.height,
-            info.width,
+        upright_h, upright_w = (
+            (info.width, info.height)
+            if rot in (90, 270)
+            else (
+                info.height,
+                info.width,
+            )
         )
         self._upright_size = (upright_h, upright_w)
         obs_h, obs_w = self.obs_size
@@ -131,19 +146,27 @@ class KillscreenEnv(gym.Env):
             ((np.arange(obs_w) + 0.5) * upright_w / obs_w).astype(np.int64), upright_w - 1
         )
 
-        pixel_space = spaces.Box(
-            0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8
-        )
+        pixel_space = spaces.Box(0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8)
         self._pixel_space = pixel_space
-        if self.obs_mode == "pixels":
+        self._range_read: tuple[int, int] | None = None
+        if self.obs_mode == "text" or self.include_vram:
+            text = self.game.text
+            assert text is not None
+            self._range_read = (text.grid_address, text.vram_bytes)
+        if self.obs_mode == "text":
+            text = self.game.text
+            assert text is not None
+            max_len = text.grid_height * (text.grid_width + 1) + 512
+            self.observation_space = spaces.Text(
+                max_length=max_len, min_length=0, charset=string.printable
+            )
+        elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
             self.observation_space = spaces.Dict(
                 {
                     "pixels": pixel_space,
-                    "ram": spaces.Box(
-                        0.0, 1.0, shape=(len(self._state_fields),), dtype=np.float32
-                    ),
+                    "ram": spaces.Box(0.0, 1.0, shape=(len(self._state_fields),), dtype=np.float32),
                 }
             )
         self.action_space = spaces.Discrete(len(self.game.actions))
@@ -169,11 +192,29 @@ class KillscreenEnv(gym.Env):
         raw = np.array([state[key] for key, _ in self._state_fields], dtype=np.float32)
         return np.clip(raw / self._state_max, 0.0, 1.0)
 
-    def _obs(self) -> np.ndarray | dict[str, np.ndarray]:
+    def _obs(self) -> np.ndarray | dict[str, np.ndarray] | str:
+        if self.obs_mode == "text":
+            return self._text_obs
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
         return {"pixels": pixels, "ram": self._ram_features(self._prev_state)}
+
+    def _bridge_step(
+        self, action_str: str, frames: int
+    ) -> tuple[list[int], np.ndarray | None, bytes | None]:
+        if self._range_read is not None:
+            values, pixels, vram = self._bridge.step(
+                action_str,
+                frames,
+                reads=self._reads,
+                range_read=self._range_read,
+                pixels=self.obs_mode != "text",
+            )
+            self._last_vram = vram
+            return values, pixels, vram
+        values, pixels, _ = self._bridge.step(action_str, frames, reads=self._reads)
+        return values, pixels, None
 
     def _info(self, state: dict[str, int]) -> dict:
         # Flat scalars only: nested dicts make vector-env info batching slow.
@@ -193,6 +234,11 @@ class KillscreenEnv(gym.Env):
         """Full decoded RAM state from the most recent reset/step."""
         return dict(self._prev_state)
 
+    @property
+    def last_vram(self) -> bytes | None:
+        """Video RAM bytes from the most recent reset/step, when fetched."""
+        return self._last_vram
+
     # -- gym API -----------------------------------------------------------
 
     def reset(
@@ -206,14 +252,19 @@ class KillscreenEnv(gym.Env):
         self._bridge.step("noop", s.coin_gap_frames)
         self._bridge.step("start", s.start_frames)
         delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
-        values, pixels = self._bridge.step("noop", s.ready_frames + delay, reads=self._reads)
+        values, pixels, vram = self._bridge_step("noop", s.ready_frames + delay)
         state = self.game.decode_state(values)
         self._prev_state = state
         self._steps = 0
         self._last_action = 0
-        self._last_frame = pixels
-        frame = self._preprocess(pixels)
-        self._frames = deque([frame] * self.stack_frames, maxlen=self.stack_frames)
+        if self.obs_mode == "text":
+            assert vram is not None
+            self._text_obs = action_prompt(self.game, state, vram)
+        else:
+            assert pixels is not None
+            self._last_frame = pixels
+            frame = self._preprocess(pixels)
+            self._frames = deque([frame] * self.stack_frames, maxlen=self.stack_frames)
         return self._obs(), self._info(state)
 
     def step(
@@ -226,15 +277,20 @@ class KillscreenEnv(gym.Env):
             action = self._last_action
         self._last_action = action
         action_str = self.game.action_input_string(self.game.actions[action].name)
-        values, pixels = self._bridge.step(action_str, self.frame_skip, reads=self._reads)
+        values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
         state = self.game.decode_state(values)
         reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
         terminated = self.game.is_done(state)
         self._steps += 1
         truncated = self.max_episode_steps is not None and self._steps >= self.max_episode_steps
         self._prev_state = state
-        self._last_frame = pixels
-        self._frames.append(self._preprocess(pixels))
+        if self.obs_mode == "text":
+            assert vram is not None
+            self._text_obs = action_prompt(self.game, state, vram)
+        else:
+            assert pixels is not None
+            self._last_frame = pixels
+            self._frames.append(self._preprocess(pixels))
         return self._obs(), float(reward), terminated, truncated, self._info(state)
 
     def render(self) -> np.ndarray:

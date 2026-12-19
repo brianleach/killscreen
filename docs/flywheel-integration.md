@@ -1,0 +1,59 @@
+# Flywheel integration (milestone 6)
+
+Distillation: the PPO champion is the teacher, a small LLM is the student.
+Flywheel (github.com/brianleach/flywheel) trains the LoRA adapter, gates it
+against the base, and leaves promotion to a human. The Killscreen repo does
+not modify Flywheel.
+
+## What was verified in Flywheel's code
+
+- Rows are JSONL of `{"messages": [...], "meta": {...}}` (src/flywheel/tasks/lora_llm.py).
+  A row whose last message is `assistant` is labeled; the labeler leaves it alone.
+- `sources: [{type: file, path: ...}]` imports a JSONL file into the versioned
+  dataset; rows whose prompt key matches an eval row are dropped from training
+  (src/flywheel/stages/collect.py).
+- `eval.metric: command` runs `eval.command` (argv, no shell, cwd = config root)
+  once per eval row with `{"key", "row", "answer"}` JSON on stdin and reads a
+  0..1 score from the last non-empty stdout line (src/flywheel/stages/gate.py).
+  Eval rows need no reference answer for this metric.
+- Training runs in a subprocess with `train.python` / `FLYWHEEL_PYTHON`; the
+  torch backend is transformers + PEFT LoRA in bf16 (docs/backends.md).
+- `root` in the config can be any path, so all Flywheel state lives under
+  `killscreen/data/flywheel/` (gitignored).
+
+## Integration design
+
+1. **Text observation** (`obs_mode="text"` in `KillscreenEnv`). One text prompt
+   per step: instructions and action list, the 28x31 maze grid read from video
+   RAM at 0x4040 (walls `#`, dots `.`, energizers `o`, Pac-Man `@`, ghosts
+   `B/P/I/C`, frightened lowercase, eyes `x`), and a one-line status with
+   Pac-Man and ghost tile positions, ghost states, dots remaining, level, lives,
+   score. About 1.2 KB (~300 tokens) per state. The layout and glyphs are data
+   in `[text]` in `games/pacman.toml`; the renderer is `killscreen/text.py`.
+2. **Exporter** (`scripts/export_teacher.py`). The PPO champion plays episodes
+   (sticky actions 0.25 and start delay 0-30 for state diversity) and writes
+   `(text state -> teacher action)` rows. Training rows end in an `assistant`
+   turn with the action name. Eval rows (different seeds) hold only the prompt
+   plus `meta.teacher_action`.
+3. **Scorer** (`scripts/flywheel_scorer.py`). Follows Flywheel's command
+   contract: parses an action from the model reply and prints 1.0 when it
+   matches `row.meta.teacher_action`, else 0.0. This is the Flywheel gate
+   metric; it is action agreement, not gameplay.
+4. **Flywheel config** (`flywheel/pacman.yaml`), started from `flywheel init`:
+   Qwen/Qwen3-0.6B (thinking disabled), LoRA r16, max_seq_len 512, one epoch,
+   `eval.metric: command` with the Killscreen scorer, gate margin 0.01.
+   Run from a Flywheel checkout with `FLYWHEEL_PYTHON` pointing at the LoRA venv.
+5. **Gameplay eval** (`scripts/gameplay_eval.py`). Loads the base model plus the
+   adapter and plays real Pac-Man through `KillscreenEnv` in lockstep: each
+   step the rendered text state is the prompt, the reply is parsed to an action
+   and stepped. Reports score, highest level, dots eaten, ghosts eaten against
+   the random baseline and the PPO teacher on the same seeds. Action-match
+   accuracy alone is not enough; this is the number that says how it plays.
+
+## Why the gate metric is agreement, not gameplay
+
+Flywheel's command scorer is stateless per row: it sees one prompt, one reply,
+and the row, after the model server has stopped. A gameplay episode needs
+hundreds of sequential lockstep decisions against the emulator, so it cannot
+be expressed as a per-row command. The gate therefore measures teacher
+agreement, and `scripts/gameplay_eval.py` measures actual play.
