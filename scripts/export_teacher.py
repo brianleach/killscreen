@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", default=str(ROOT / "checkpoints" / "champion.pt"))
+    parser.add_argument("--game", default="pacman")
+    parser.add_argument("--checkpoint", default=None)
     parser.add_argument("--train-seeds", default="20000-20019")
     parser.add_argument("--train-max-steps", type=int, default=1500)
     parser.add_argument("--train-max-rows", type=int, default=20000)
@@ -34,7 +35,8 @@ def main() -> None:
     parser.add_argument("--eval-out", default=str(ROOT / "data/pacman_distill/eval.jsonl"))
     args = parser.parse_args()
 
-    model, meta = load_checkpoint(args.checkpoint, device="cuda")
+    checkpoint = args.checkpoint or str(ROOT / "checkpoints" / f"{args.game}_champion.pt")
+    model, meta = load_checkpoint(checkpoint, device="cuda")
     game_path = ROOT / "games" / f"{meta['game']}.toml"
     policy_factory = lambda seed: checkpoint_policy(model, device="cuda")  # noqa: E731
 

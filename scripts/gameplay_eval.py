@@ -81,7 +81,7 @@ def main() -> None:
     parser.add_argument("--adapter", default=None, help="PEFT adapter directory (omit for base)")
     parser.add_argument("--seeds", default="10000-10004")
     parser.add_argument("--max-steps", type=int, default=2000)
-    parser.add_argument("--teacher", default=str(ROOT / "checkpoints" / "champion.pt"))
+    parser.add_argument("--teacher", default=str(ROOT / "checkpoints" / "pacman_champion.pt"))
     parser.add_argument("--out", default=None)
     parser.add_argument("--no-baselines", action="store_true")
     args = parser.parse_args()

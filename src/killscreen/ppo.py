@@ -99,6 +99,13 @@ class ActorCritic(nn.Module):
         return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
 
 
+def _info_array(infos: dict[str, Any], key: str, num_envs: int) -> np.ndarray | None:
+    values = infos.get(key)
+    if values is None:
+        return None
+    return np.array([0 if v is None else v for v in values], dtype=np.int64)
+
+
 def _obs_to_tensor(obs: Any, device: torch.device) -> Any:
     if isinstance(obs, dict):
         return {k: torch.as_tensor(v, device=device) for k, v in obs.items()}
@@ -159,9 +166,9 @@ def train(
     ep_highest_level = np.zeros(num_envs, dtype=np.int64)
     prev_dots = np.zeros(num_envs, dtype=np.int64)
     prev_ghosts = np.zeros(num_envs, dtype=np.int64)
-    prev_level = np.asarray(
-        infos.get("level_display", infos.get("level", np.zeros(num_envs))), dtype=np.int64
-    )
+    prev_level = _info_array(infos, "level_display", num_envs)
+    if prev_level is None:
+        prev_level = np.zeros(num_envs, dtype=np.int64)
 
     recent_returns: deque[float] = deque(maxlen=50)
     recent_scores: deque[float] = deque(maxlen=50)
@@ -218,12 +225,13 @@ def train(
 
             # Track per-level counters (dots_eaten / ghosts_eaten reset on new
             # level / new energizer, so negative deltas mean a reset).
-            cur_dots = np.asarray(infos.get("dots_eaten", np.zeros(num_envs)), dtype=np.int64)
-            cur_ghosts = np.asarray(infos.get("ghosts_eaten", np.zeros(num_envs)), dtype=np.int64)
-            cur_level = np.asarray(
-                infos.get("level_display", infos.get("level", np.zeros(num_envs))),
-                dtype=np.int64,
-            )
+            cur_dots = _info_array(infos, "dots_eaten", num_envs)
+            cur_ghosts = _info_array(infos, "ghosts_eaten", num_envs)
+            cur_level = _info_array(infos, "level_display", num_envs)
+            if cur_level is None:
+                cur_level = _info_array(infos, "level", num_envs)
+            if cur_level is None:
+                cur_level = np.zeros(num_envs, dtype=np.int64)
             dots_delta = np.where(cur_dots >= prev_dots, cur_dots - prev_dots, cur_dots)
             ghost_delta = np.where(cur_ghosts >= prev_ghosts, cur_ghosts - prev_ghosts, cur_ghosts)
             ep_dots += dots_delta

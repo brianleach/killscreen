@@ -57,3 +57,21 @@ and the row, after the model server has stopped. A gameplay episode needs
 hundreds of sequential lockstep decisions against the emulator, so it cannot
 be expressed as a per-row command. The gate therefore measures teacher
 agreement, and `scripts/gameplay_eval.py` measures actual play.
+
+## Results
+
+- Training: run `pacman-8b27ad5656`, 10,907 rows (rows longer than
+  `max_seq_len: 512` skipped: 0), 682 steps, 47 min on ROCm, final train loss
+  0.22, valid loss 0.20, peak 1.5 GiB.
+- Flywheel compare (250 held-out states, command scorer = teacher action
+  agreement): candidate 0.668 vs base 0.260, delta +0.408, 95% interval
+  [+0.328, +0.484], 122 better, 108 tied, 20 worse. Clears the 0.01 margin.
+  Not promoted: Flywheel's rule is human approval.
+- Gameplay (seeds 10000-10002, greedy, max 2000 steps): random 587 score /
+  57 dots; LLM 1,640 / 132 dots / 1 ghost / 1,015 steps / 0 invalid replies of
+  3,045; PPO teacher 3,980 / 182 dots / 5 ghosts / 1,125 steps. Highest level
+  1 for all; no level clears.
+- Lessons: Flywheel runs `eval.command` from the config's `root`, and its row
+  normalizer moves extra top-level keys into `row.meta`; both are documented
+  in the repo's README and were fixed in `flywheel/pacman.yaml` and
+  `scripts/flywheel_scorer.py`.
