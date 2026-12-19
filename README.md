@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 90 tests; some need the ROMs or torch
+uv run pytest                          # 96 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -340,7 +340,8 @@ after" goal.
    for 0- vs 1-based level RAM), `[start]` sequence, `[inputs]`, `[[actions]]`,
    `[ram]` fields, `[[ram_records]]` for strided record arrays (barrels,
    fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
-   terms plus optional potential-based shaping via `potential_field` and
+   terms, `dot_distance_scale` (paid per tile closer to the nearest dot, needs
+   `[text]`), plus optional potential-based shaping via `potential_field` and
    `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
