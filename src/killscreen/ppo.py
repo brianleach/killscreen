@@ -159,7 +159,9 @@ def train(
     ep_highest_level = np.zeros(num_envs, dtype=np.int64)
     prev_dots = np.zeros(num_envs, dtype=np.int64)
     prev_ghosts = np.zeros(num_envs, dtype=np.int64)
-    prev_level = np.zeros(num_envs, dtype=np.int64)
+    prev_level = np.asarray(
+        infos.get("level_display", infos.get("level", np.zeros(num_envs))), dtype=np.int64
+    )
 
     recent_returns: deque[float] = deque(maxlen=50)
     recent_scores: deque[float] = deque(maxlen=50)
