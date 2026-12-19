@@ -169,7 +169,7 @@ better than the champion's 9.
   full training games from 2M to 3M steps. The bar set beforehand was 205; the
   from-scratch run with the new view had 193.1. The two also differ in rewards and
   learning rate, so this does not show how much the experts helped. At 3.0M steps it
-  averages 229.81 dots and 2,704 ± 11 points over the 100 test games, with no clears.
+  averages 229.8 dots and 2,704 ± 11 points over the 100 test games, with no clears.
   It is still training, and is tested on 100 games again at 6M steps.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
