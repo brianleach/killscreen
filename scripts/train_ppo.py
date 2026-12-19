@@ -63,7 +63,6 @@ def main() -> None:
     log_path = RUN_DIR / run_name / "train.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    champion_path = CHECKPOINT_DIR / "champion.pt"
     gate_seeds = parse_seeds(args.gate_seeds)
 
     config = PPOConfig(
@@ -83,6 +82,7 @@ def main() -> None:
         log_file.flush()
 
     game_def = resolve_game(args.game)
+    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
 
     def make_meta(model) -> dict:
         return {
@@ -121,7 +121,7 @@ def main() -> None:
         champion = None
         champion_label = None
         if champion_path.exists():
-            champion = eval_checkpoint(champion_path, "checkpoints/champion.pt")
+            champion = eval_checkpoint(champion_path, f"checkpoints/{champion_path.name}")
             champion_label = champion["label"]
         promote, reason = compare_summaries(candidate, champion)
         report = gate_report(

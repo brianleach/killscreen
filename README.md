@@ -170,7 +170,31 @@ dots remaining, level, lives and score. The layout and glyphs live in the
 
 See `docs/flywheel-integration.md` for the design and
 `docs/flywheel-proposal.md` for changes that would help Flywheel support
-sequential gameplay evals. LLM results are filled in below once the run lands.
+sequential gameplay evals.
+
+### Distillation results (Pac-Man, seeds 10000-10002, greedy, max 2000 steps)
+
+| policy | score | dots eaten | ghosts eaten | highest level |
+|---|---:|---:|---:|---:|
+| random | 586.7 | 57.3 | 0.0 | 1.0 |
+| LLM: Qwen3-0.6B + LoRA adapter | 1,640 | 132 | 1.0 | 1.0 |
+| PPO teacher (champion) | 3,980 | 182 | 5.0 | 1.0 |
+
+- Flywheel run `pacman-8b27ad5656`: 10,907 training rows, LoRA r16, 682 steps,
+  47 min on the Framework (ROCm), final train loss 0.22, valid loss 0.20,
+  peak 1.5 GiB.
+- Flywheel compare on 250 held-out states (`eval.metric: command` with
+  `scripts/flywheel_scorer.py`, action agreement with the teacher):
+  candidate **0.668** vs base **0.260**, delta +0.408, 95% interval
+  [+0.328, +0.484], 122 better / 108 tied / 20 worse, clears the 0.01 margin.
+  Report: `reports/flywheel_pacman_compare.md`. The candidate is not promoted;
+  Flywheel requires human approval (`flywheel promote pacman-8b27ad5656
+  -c flywheel/pacman.yaml --approve`).
+- Gameplay: the adapter played real Pac-Man in lockstep with 0 invalid replies
+  out of 3,045 steps, scored 2.8x random, and reached 41% of the teacher's
+  score. It did not clear level 1. The base model replied `right` to every
+  state; the adapter produced a varied action distribution. Greedy play is
+  deterministic, so the three seeds are the same episode.
 
 ## Donkey Kong (second game)
 
