@@ -257,8 +257,8 @@ after" goal.
 - **The published gates compared single games.** They ran with no randomness, so
   a lucky route could win or keep a promotion. The gate now plays with sticky
   actions and start delays on, so each seed is a different game.
-- **Donkey Kong runs are not fully repeatable.** With the same seed and all
-  randomness off, episode length still varies.
+- **Donkey Kong runs are not fully repeatable.** With all randomness off the seed
+  should not matter, but episode length still varies.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
