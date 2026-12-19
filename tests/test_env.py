@@ -141,6 +141,11 @@ def test_every_dot_is_visible_to_the_agent():
     assert dots == 244
 
 
+def test_unknown_downscale_is_rejected():
+    with pytest.raises(ValueError, match="downscale"):
+        KillscreenEnv("pacman", downscale="bilinear")
+
+
 def test_area_downscale_keeps_the_mean():
     idx, weights = _area_weights(288, 84)
     line = np.random.default_rng(0).random(288)
