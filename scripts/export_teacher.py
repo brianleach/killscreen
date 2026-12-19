@@ -2,7 +2,7 @@
 
 Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/export_teacher.py \
-      --checkpoint checkpoints/champion.pt \
+      --checkpoint checkpoints/pacman_champion.pt \
       --train-out data/pacman_distill/train.jsonl \
       --eval-out data/pacman_distill/eval.jsonl
 """

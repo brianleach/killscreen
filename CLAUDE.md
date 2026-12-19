@@ -122,7 +122,7 @@ Verified API details (0.289):
 - `--resume <checkpoint>` initializes weights from a checkpoint (model only,
   no optimizer state; lr annealing restarts).
 - Champion gate: `reports/<run>_gate_step<N>.md`; champion is
-  `checkpoints/champion.pt`; rule in `killscreen.eval.compare_summaries`:
+  `checkpoints/<game>_champion.pt`; rule in `killscreen.eval.compare_summaries`:
   highest level, then score, then dots, then ghosts; ties keep the champion.
   Evaluation is greedy, sticky 0, start delay 0, seeds 10000-10019.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
@@ -146,9 +146,8 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
-- `games/dkong.toml`: RAM map from the arcade-autopsy Donkey Kong notes
-  (`~/code/arcade-autopsy/docs/games/donkey-kong/`), verified through the
-  bridge. Screen rotation 270, ready delay 1020 frames after start press,
+- `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
+  notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
   0x60B2 (3-byte BCD little-endian). Format additions: `[[ram_records]]`,
   `[reward].potential_field/potential_scale`, `[game].level_offset` (1 for

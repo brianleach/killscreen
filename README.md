@@ -35,7 +35,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 47 unit + integration tests
+uv run pytest                          # 61 unit + integration tests
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -45,13 +45,13 @@ a Strix Halo box; see `pyproject.toml` for CUDA/macOS overrides):
 ```sh
 uv sync --group train
 uv run python scripts/train_ppo.py --obs-mode pixels+ram --total-timesteps 2000000
-uv run python scripts/eval_policy.py --policy checkpoints/champion.pt --seeds 10000-10019 \
+uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --seeds 10000-10019 \
     --video runs/champion.mp4
 ```
 
 `scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
 champion/candidate gate after each one: the candidate replaces
-`checkpoints/champion.pt` only if it beats the champion on 20 fixed held-out
+`checkpoints/<game>_champion.pt` only if it beats the champion on 20 fixed held-out
 seeds (primary metric: highest level reached, then mean score, then dots
 eaten). Every comparison writes a side-by-side report to `reports/`.
 `scripts/gate.py` runs the same comparison by hand.
@@ -199,7 +199,7 @@ sequential gameplay evals.
 ## Donkey Kong (second game)
 
 `games/dkong.toml` was added using only the add-a-game guide, with the
-arcade-autopsy Donkey Kong notes as the first source for the RAM map and every
+Donkey Kong reverse-engineering notes as the first source for the RAM map and every
 address verified empirically on MAME 0.289. The second game forced three
 format fixes, all in the format rather than in the game:
 

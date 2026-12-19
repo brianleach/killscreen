@@ -6,12 +6,10 @@ on 20 held-out seeds and reports score, max height reached alive, and steps.
 Usage: KILLSCREEN_ROM_PATH=... uv run python scripts/eval_dk_sample.py
 """
 
-import os
 
 import numpy as np
 import torch
 
-os.environ["KILLSCREEN_ROM_PATH"] = "/workspace/games/retropie/roms/arcade"
 from killscreen.env import KillscreenEnv
 from killscreen.ppo import _obs_to_tensor, load_checkpoint
 

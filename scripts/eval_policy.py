@@ -4,7 +4,7 @@ Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
       --policy random --seeds 10000-10019
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
-      --policy checkpoints/champion.pt --seeds 10000-10019 --video runs/champion.mp4
+      --policy checkpoints/pacman_champion.pt --seeds 10000-10019 --video runs/champion.mp4
 """
 
 from __future__ import annotations
