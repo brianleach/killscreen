@@ -80,8 +80,8 @@ def test_recording_matches_what_the_env_played(tmp_path, monkeypatch):
     assert np.array_equal(rows["frames"][:n], [obs["pixels"][-1] for obs in seen])
     assert np.array_equal(rows["ram"][:n], [obs["ram"] for obs in seen])
     keys = rows["keys"].tolist()
-    assert rows["states"][:n].tolist() == [[s[k] for k in keys] for s in states[:n]]
-    assert states[n - 1]["score"] > 0
+    assert rows["states"].tolist() == [[s[k] for k in keys] for s in states]
+    assert states[-1]["score"] > 0
 
 
 @needs_roms
