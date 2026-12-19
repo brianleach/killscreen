@@ -96,38 +96,46 @@ verified MAME 0.289 API notes.
 
 ## Results (Pac-Man)
 
-PPO rows: greedy policy, 100 games on seeds 20000-20099, which no gate uses, with
-sticky actions (0.25) and start delays (0-30) on; ± is the standard error
-(`eval_policy.py --sticky-action-prob 0.25 --start-delay-max-frames 30
---seeds 20000-20099`). The random row is 20 games with both off.
+PPO rows: greedy policy, 100 games, with sticky actions (0.25) and start delays
+(0-30) on; ± is the standard error (`eval_policy.py --sticky-action-prob 0.25
+--start-delay-max-frames 30 --seeds 30000-30099`). No gate uses these seeds. The
+first agent was measured on 20000-20099. The random row is 20 games with both off.
+Dots include any eaten on level 2.
 
-| policy | score | dots eaten | ghosts eaten | highest level | levels cleared |
-|---|---:|---:|---:|---:|---:|
-| random | 555.5 | 53.4 | 0.05 | 1.0 | 0.0 |
-| previous PPO champion (~5M steps, before the fix below) | 2,332 ± 42 | 172.3 | 1.9 | 1.0 | 0.0 |
-| PPO champion (9M steps, pixels+ram) | 6,565 ± 101 | 225.6 | 7.5 | 1.0 | 0.0 |
+| policy | score | dots eaten | games clearing level 1 |
+|---|---:|---:|---:|
+| random | 555.5 | 53.4 | 0 of 20 |
+| first agent (~5M steps, before the fix below) | 2,332 ± 42 | 172.3 | 0 of 100 |
+| retrained from scratch (9M steps) | 6,513 ± 104 | 224.9 | 0 of 100 |
+| same rewards, 19M more steps | 7,132 ± 75 | 229.7 | 0 of 100 |
+| paid more for dots, 18M more steps | 6,947 ± 85 | 231.9 | 1 of 100 |
+| **champion**: paid for dots and survival, 0.5M more steps | 6,798 ± 116 | 241.3 | 9 of 100 |
 
-Headline metric: highest level reached. Every agent is still on level 1, which
-needs all 244 dots. The champion's best of those 100 games ate 232; the best
-training game ate 242. A newer run that pays more for dots and level clears has
-cleared level 1 in under 1% of its recent training games, but not yet in a gate.
-Training logs
-(`runs/<run>/train.jsonl`) and checkpoints are kept locally and gitignored;
-every gate comparison is tracked in `reports/`.
+Headline metric: highest level reached. The champion reaches level 2 in 9% of
+games; no agent has cleared level 2. Training logs (`runs/<run>/train.jsonl`) and
+checkpoints are kept locally and gitignored; gate comparisons are tracked in
+`reports/`.
 
-The champion was trained from scratch for 10M steps with rewards scaled down 100x
-(`score_scale` 0.01, `death_penalty` -2, `level_clear_bonus` 5 in a copy of
-`games/pacman.toml`), `--gamma 0.995 --ent-coef 0.01 --num-steps 256
---num-minibatches 8`. Its gate scores, each an average of 20 varied games, were
-2,784, 3,113, 3,719, 5,474, 5,180, 5,116, 6,082, 6,521, 6,619 and 6,513. A second
-10M-step run continued an older checkpoint with the original reward sizes and
-levelled off near 2,800 and 195 dots. The two runs differ in starting point,
-reward scale and gamma, so they do not show which change mattered.
+How the champion was trained, each stage continuing from the one before. Reward
+changes are made in a copy of `games/pacman.toml`. All stages use `--gamma 0.995
+--ent-coef 0.01 --num-steps 256 --num-minibatches 8`.
+
+| stage | steps | learning rate | score_scale | dot_eaten | ghost_eaten | death_penalty | level_clear_bonus |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| from scratch | 10M | 2.5e-4 | 0.01 | 0 | 0 | -2 | 5 |
+| paid more for dots | 18M | 2.5e-4 | 0.01 | 0.2 | 0 | -2 | 50 |
+| paid for dots and survival | 0.5M so far | 5e-5 | 0 | 0.3 | 0.3 | -5 | 50 |
+
+With score-based rewards a ghost is worth 20 to 160 dots. Over 60 recorded games
+each, those agents had used all four energizers by the end of their second life in
+nearly every game, and died on the last one with 10 to 14 dots left on average.
+The last stage changed both the rewards and the learning rate. Resuming at 2.5e-4
+set the policy back for most of the next 15M steps; resuming at 5e-5 did not.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
-never reached earlier steps. This affects the previous champion and every LLM
-and Donkey Kong number below. The previous champion was also published at 3,980:
+never reached earlier steps. This affects the first agent and every LLM and
+Donkey Kong number below. The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
 
 ## Determinism, sticky actions, and start delays
@@ -192,7 +200,7 @@ sequential gameplay evals.
 |---|---:|---:|---:|---:|
 | random | 586.7 | 57.3 | 0.0 | 1.0 |
 | LLM: Qwen3-0.6B + LoRA adapter | 1,640 | 132 | 1.0 | 1.0 |
-| PPO teacher (previous champion, one game) | 3,980 | 182 | 5.0 | 1.0 |
+| PPO teacher (first agent, one game) | 3,980 | 182 | 5.0 | 1.0 |
 
 - Flywheel run `pacman-8b27ad5656`: 10,907 training rows, LoRA r16, 682 steps,
   47 min on the Framework (ROCm), final train loss 0.22, valid loss 0.20,
@@ -248,9 +256,8 @@ after" goal.
 
 ## Known limitations
 
-- **Level 1 has not been cleared.** The PPO champion averages 226 of 244 dots; the
-  target is unmet. More training, better reward shaping, or a stronger algorithm
-  is the next step.
+- **Level 1 is not cleared reliably.** The champion clears it in 9 of 100 test
+  games and has never cleared level 2. Training continues.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
