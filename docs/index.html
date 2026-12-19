@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Killscreen</title>
-<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, what changed in training, an LLM distillation test, Donkey Kong results and setup steps. Blue arcade styling with a grid of 256 levels.">
+<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, what changed in training, an LLM distillation test and setup steps. Blue arcade styling with a grid of 256 levels.">
 <meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a PPO baseline, champion gates and LLM distillation. Results so far, and what they do not show.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -140,7 +140,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <div>
     <h2>Teaching a language model to play</h2>
     <p>The first agent played, and each moment was written out as a text maze with the move it chose. A LoRA adapter for Qwen3-0.6B was trained on 10,907 of those examples with <a href="https://github.com/brianleach/flywheel">Flywheel</a>, in 47 minutes on one machine.</p>
-    <p>In one real game it gave no invalid replies, ate 132 dots and scored 1,640, which is 41% of its teacher's score.</p>
+    <p>In one real game it gave no invalid replies, ate 132 dots and scored 1,640, which is 41% of its teacher's score. Both were trained before a fix to how the trainer handles the end of a game.</p>
   </div>
   <div>
     <p class="big">26% to 67%</p>
@@ -149,20 +149,6 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>Donkey Kong is on hold</h2>
-  <p>The second game showed that adding one is mostly data: it needed three additions to the file format and no Donkey Kong code in the environment or the trainer. Neither agent learned to climb a ladder. Work on it is paused until Pac-Man reaches the kill screen.</p>
-  <table role="table">
-    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Player</th><th role="columnheader" scope="col">Score</th><th role="columnheader" scope="col">Height, px</th><th role="columnheader" scope="col">Steps</th></tr></thead>
-    <tbody role="rowgroup">
-      <tr role="row"><td role="cell">Random play</td><td role="cell" data-l="Score">65</td><td role="cell" data-l="Height, px">not measured</td><td role="cell" data-l="Steps">540</td></tr>
-      <tr role="row"><td role="cell">PPO, score only, 800k steps</td><td role="cell" data-l="Score">195 ± 43</td><td role="cell" data-l="Height, px">14.3</td><td role="cell" data-l="Steps">709</td></tr>
-      <tr role="row"><td role="cell">PPO, score plus height, 800k steps</td><td role="cell" data-l="Score">205 ± 29</td><td role="cell" data-l="Height, px">15.6</td><td role="cell" data-l="Steps">772</td></tr>
-    </tbody>
-  </table>
-  <p class="note">Average of 20 games; ± is the standard error. The PPO rows sample moves at random from the policy. These agents, the language model and the first Pac-Man agent were trained before a fix to how the trainer handles the end of a game.</p>
-</div></section>
-
-<section class="band soft"><div class="in">
   <h2>How it works</h2>
   <ol class="steps">
     <li><b>MAME waits</b> A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
@@ -180,7 +166,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <p class="note">Pac-Man, four frames per step, on a 32-thread desktop. Passing data between processes is the limit, not MAME.</p>
 </div></section>
 
-<section class="band"><div class="in two">
+<section class="band soft"><div class="in two">
   <div>
     <h2>Run it</h2>
     <p>You need Linux, MAME 0.289, uv, and your own legally obtained Pac-Man ROM set. None are included or downloaded.</p>
@@ -193,14 +179,14 @@ uv run python scripts/smoke_random.py</pre>
   </div>
   <div>
     <h2>Add a game</h2>
-    <p>Find the memory addresses, check each one against live play, and write them down. From the Donkey Kong file:</p>
+    <p>Find the memory addresses, check each one against live play, and write them down. From the Pac-Man file:</p>
     <pre>[ram]
-lives = { address = 0x6228 }
-mario_y = { address = 0x6205 }
+lives = { address = 0x4E14 }
+dots_eaten = { address = 0x4E0E }
 
 [reward]
-potential_field = "mario_y"
-potential_scale = -1.0
+death_penalty = -200.0
+level_clear_bonus = 500.0
 
 [[done]]
 field = "lives"
