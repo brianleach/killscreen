@@ -67,6 +67,7 @@ def main() -> None:
             "frame_skip": meta["frame_skip"],
             "stack_frames": meta["stack_frames"],
             "obs_size": tuple(meta["obs_size"]),
+            "downscale": meta["downscale"],
         }
         label = args.policy
 
