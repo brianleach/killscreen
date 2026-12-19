@@ -99,6 +99,10 @@ class ActorCritic(nn.Module):
         return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
 
 
+def auto_device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 def _info_array(infos: dict[str, Any], key: str, num_envs: int) -> np.ndarray | None:
     values = infos.get(key)
     if values is None:
@@ -161,11 +165,7 @@ def train(
     """
     torch.manual_seed(config.seed)
     np.random.seed(config.seed)
-    device = torch.device(
-        config.device
-        if config.device != "auto"
-        else ("cuda" if torch.cuda.is_available() else "cpu")
-    )
+    device = torch.device(auto_device() if config.device == "auto" else config.device)
     env = env_fn()
     num_envs = env.num_envs
     batch_size = config.num_steps * num_envs

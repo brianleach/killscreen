@@ -2,20 +2,25 @@
 
 Greedy policies on DK can be degenerate; this evaluates the stochastic policy
 on 20 held-out seeds and reports score, max height reached alive, and steps.
+Per-episode results go to runs/dkong_sample_eval.json.
 
 Usage: KILLSCREEN_ROM_PATH=... uv run python scripts/eval_dk_sample.py
 """
 
+import json
+from pathlib import Path
 
 import numpy as np
 import torch
 
 from killscreen.env import KillscreenEnv
-from killscreen.ppo import _obs_to_tensor, load_checkpoint
+from killscreen.ppo import _obs_to_tensor, auto_device, load_checkpoint
+
+DEVICE = auto_device()
 
 
 def run(ckpt, seeds, max_steps=3000):
-    model, meta = load_checkpoint(ckpt, device="cuda")
+    model, meta = load_checkpoint(ckpt, device=DEVICE)
     env = KillscreenEnv(
         "dkong",
         obs_mode=meta["obs_mode"],
@@ -37,7 +42,7 @@ def run(ckpt, seeds, max_steps=3000):
         prev_lvl = lvl
         while steps < max_steps:
             with torch.no_grad():
-                t = _obs_to_tensor(obs, torch.device("cuda"))
+                t = _obs_to_tensor(obs, torch.device(DEVICE))
                 t = (
                     t.unsqueeze(0)
                     if not isinstance(t, dict)
@@ -70,11 +75,12 @@ def run(ckpt, seeds, max_steps=3000):
 
 
 seeds = list(range(10000, 10020))
+results = {}
 for label, ckpt in [
     ("unshaped", "checkpoints/dkong_unshaped/step_0798720.pt"),
     ("shaped", "checkpoints/dkong_shaped/step_0798720.pt"),
 ]:
-    eps = run(ckpt, seeds)
+    eps = results[label] = run(ckpt, seeds)
     print(
         label,
         {
@@ -86,3 +92,5 @@ for label, ckpt in [
         "max height",
         max(e["max_height"] for e in eps),
     )
+
+Path("runs/dkong_sample_eval.json").write_text(json.dumps(results, indent=2))

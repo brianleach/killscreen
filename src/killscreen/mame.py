@@ -92,7 +92,7 @@ class MameBridge:
             raise MameBridgeError("bridge already started")
         try:
             self._launch()
-        except Exception:
+        except BaseException:
             self._kill()
             self.close()
             raise
@@ -175,6 +175,7 @@ class MameBridge:
                 self._proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 self._kill()
+        self._proc = None
         self._buf.clear()
         for attr in ("_req_fd", "_resp_fd"):
             fd = getattr(self, attr)

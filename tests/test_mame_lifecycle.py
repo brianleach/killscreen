@@ -16,8 +16,10 @@ def test_failed_start_reports_mame_error_and_cleans_up(tmp_path, monkeypatch):
     roms = tmp_path / "roms"
     roms.mkdir()
     fds = len(os.listdir("/dev/fd"))
-    with pytest.raises(MameBridgeError, match=r"(?s)MAME exited with code.*NOT FOUND"):
-        MameBridge("pacman", rom_path=str(roms)).start()
+    bridge = MameBridge("pacman", rom_path=str(roms))
+    for _ in range(2):  # a failed start can be retried
+        with pytest.raises(MameBridgeError, match=r"(?s)MAME exited with code.*NOT FOUND"):
+            bridge.start()
     assert len(os.listdir("/dev/fd")) == fds
     assert list(tmp_path.iterdir()) == [roms]
 

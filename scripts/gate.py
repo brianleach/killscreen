@@ -19,16 +19,17 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.ppo import load_checkpoint
+from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def eval_ckpt(path: Path, seeds: list[int], max_steps: int) -> dict:
-    model, meta = load_checkpoint(str(path), device="cuda")
+    device = auto_device()
+    model, meta = load_checkpoint(str(path), device=device)
     summary = evaluate_policy(
         meta["game"],
-        lambda seed: checkpoint_policy(model, device="cuda"),
+        lambda seed: checkpoint_policy(model, device=device),
         seeds,
         obs_mode=meta["obs_mode"],
         frame_skip=meta["frame_skip"],

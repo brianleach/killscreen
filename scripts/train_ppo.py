@@ -13,8 +13,6 @@ import shutil
 import time
 from pathlib import Path
 
-import torch
-
 from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
@@ -23,7 +21,7 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.ppo import PPOConfig, load_checkpoint, save_checkpoint, train
+from killscreen.ppo import PPOConfig, auto_device, load_checkpoint, save_checkpoint, train
 from killscreen.vec import make_vector_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +55,10 @@ def main() -> None:
     args = parser.parse_args()
 
     obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
-    run_name = args.run_name or f"{args.game}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
+    game_def = resolve_game(args.game)
+    run_name = (
+        args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
+    )
     ckpt_dir = CHECKPOINT_DIR / run_name
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     log_path = RUN_DIR / run_name / "train.jsonl"
@@ -81,7 +82,6 @@ def main() -> None:
         log_file.write(json.dumps(record) + "\n")
         log_file.flush()
 
-    game_def = resolve_game(args.game)
     champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
 
     def make_meta(model) -> dict:
@@ -96,7 +96,7 @@ def main() -> None:
             "n_actions": len(game_def.actions),
         }
 
-    eval_device = "cuda" if torch.cuda.is_available() else "cpu"
+    eval_device = auto_device()
 
     def eval_checkpoint(path: Path, label: str) -> dict:
         model, meta = load_checkpoint(str(path), device=eval_device)
@@ -191,7 +191,7 @@ def main() -> None:
 
     print(
         f"run {run_name}: game={args.game} obs={args.obs_mode} envs={args.num_envs} "
-        f"steps={args.total_timesteps} device={'cuda' if torch.cuda.is_available() else 'cpu'}"
+        f"steps={args.total_timesteps} device={eval_device}"
         + (f" resume={args.resume}" if args.resume else ""),
         flush=True,
     )

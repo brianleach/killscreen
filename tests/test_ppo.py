@@ -3,9 +3,10 @@ import pickle
 import gymnasium as gym
 import numpy as np
 import pytest
-import torch
 
-from killscreen.ppo import (
+torch = pytest.importorskip("torch")
+
+from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
     compute_gae,
