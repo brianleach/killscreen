@@ -77,10 +77,13 @@ Verified API details (0.289):
 ## Environment conventions (milestone 3)
 
 - `KillscreenEnv` observation: rotated upright (per `screen_rotation`), grayscale
-  luma, nearest-neighbor downscale to `obs_size` (default 84x84), stacked
+  luma, area-averaged downscale to `obs_size` (default 84x84), stacked
   channel-first `(stack_frames, H, W)` uint8. `obs_mode="pixels+ram"` returns a
   Dict with `pixels` plus `ram` float32 features normalized to [0, 1] by each
   field's max representable value.
+- `downscale="nearest"` is only for checkpoints trained before the setting
+  existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
+  from the 84x84 view, so use it only to run or resume those checkpoints.
 - `info` holds flat scalar metrics only (`score`, `level`, `lives`,
   `dots_eaten`, `dots_remaining`, `ghosts_eaten`, `game_state`,
   `level_substate`). Do not put nested dicts in `info`: gymnasium's vector env

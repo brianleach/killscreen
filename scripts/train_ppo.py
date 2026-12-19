@@ -37,6 +37,7 @@ def main() -> None:
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")
+    parser.add_argument("--downscale", default="area", choices=["area", "nearest"])
     parser.add_argument("--num-envs", type=int, default=16)
     parser.add_argument("--total-timesteps", type=int, default=2_000_000)
     parser.add_argument("--seed", type=int, default=1)
@@ -101,6 +102,7 @@ def main() -> None:
             "frame_skip": args.frame_skip,
             "stack_frames": args.stack_frames,
             "obs_size": [obs_h, obs_w],
+            "downscale": args.downscale,
             "obs_shape": [args.stack_frames, obs_h, obs_w],
             "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
             "n_actions": len(game_def.actions),
@@ -118,6 +120,7 @@ def main() -> None:
             frame_skip=meta["frame_skip"],
             stack_frames=meta["stack_frames"],
             obs_size=tuple(meta["obs_size"]),
+            downscale=meta["downscale"],
             sticky_action_prob=args.gate_sticky_action_prob,
             start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
@@ -179,6 +182,7 @@ def main() -> None:
             frame_skip=args.frame_skip,
             stack_frames=args.stack_frames,
             obs_size=(obs_h, obs_w),
+            downscale=args.downscale,
             sticky_action_prob=args.sticky_action_prob,
             start_delay_max_frames=args.start_delay_max_frames,
             practice_prob=args.practice_prob,
@@ -192,6 +196,7 @@ def main() -> None:
             "frame_skip": args.frame_skip,
             "stack_frames": args.stack_frames,
             "obs_size": [obs_h, obs_w],
+            "downscale": args.downscale,
         }
         for key, value in expected.items():
             if meta.get(key) != value:

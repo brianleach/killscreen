@@ -45,6 +45,16 @@ def _field_max(field: FieldSpec) -> float:
     return float(value)
 
 
+def _area_weights(src: int, dst: int) -> tuple[np.ndarray, np.ndarray]:
+    """Source indices and weights (dst, k) that average `src` pixels into `dst`."""
+    edges = np.arange(dst + 1) * src / dst
+    first = np.floor(edges[:-1]).astype(np.int64)
+    idx = first[:, None] + np.arange(int(np.ceil(src / dst)) + 1)
+    covered = np.minimum(idx + 1, edges[1:, None]) - np.maximum(idx, edges[:-1, None])
+    weights = np.clip(covered, 0.0, None) * dst / src
+    return np.minimum(idx, src - 1), weights.astype(np.float32)
+
+
 class KillscreenEnv(gym.Env):
     """Lockstep RL environment over stock MAME.
 
@@ -70,6 +80,7 @@ class KillscreenEnv(gym.Env):
         stack_frames: int = 4,
         obs_size: tuple[int, int] = (84, 84),
         obs_mode: str = "pixels",
+        downscale: str = "area",
         sticky_action_prob: float = 0.25,
         start_delay_max_frames: int = 30,
         max_episode_steps: int | None = None,
@@ -84,6 +95,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError("stack_frames must be >= 1")
         if obs_mode not in ("pixels", "pixels+ram", "text"):
             raise ValueError("obs_mode must be 'pixels', 'pixels+ram' or 'text'")
+        if downscale not in ("area", "nearest"):
+            raise ValueError("downscale must be 'area' or 'nearest'")
         if obs_mode == "text" and render_mode is not None:
             raise ValueError("render_mode is not available with obs_mode='text'")
         if not 0.0 <= sticky_action_prob <= 1.0:
@@ -112,6 +125,7 @@ class KillscreenEnv(gym.Env):
         self.stack_frames = stack_frames
         self.obs_size = (obs_h, obs_w)
         self.obs_mode = obs_mode
+        self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
         self.max_episode_steps = max_episode_steps
@@ -155,6 +169,8 @@ class KillscreenEnv(gym.Env):
         self._col_idx = np.minimum(
             ((np.arange(obs_w) + 0.5) * upright_w / obs_w).astype(np.int64), upright_w - 1
         )
+        self._row_area = _area_weights(upright_h, obs_h)
+        self._col_area = _area_weights(upright_w, obs_w)
 
         pixel_space = spaces.Box(0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8)
         self._pixel_space = pixel_space
@@ -196,7 +212,12 @@ class KillscreenEnv(gym.Env):
         g = (img >> 8) & 0xFF
         b = img & 0xFF
         gray = ((r * 299 + g * 587 + b * 114) // 1000).astype(np.uint8)
-        return gray[self._row_idx][:, self._col_idx]
+        if self.downscale == "nearest":
+            return gray[self._row_idx][:, self._col_idx]
+        idx, weights = self._row_area
+        rows = np.einsum("dkw,dk->dw", gray[idx], weights)
+        idx, weights = self._col_area
+        return np.rint(np.einsum("hdk,dk->hd", rows[:, idx], weights)).astype(np.uint8)
 
     def _ram_features(self, state: dict[str, int]) -> np.ndarray:
         raw = np.array([state[key] for key, _ in self._state_fields], dtype=np.float32)
