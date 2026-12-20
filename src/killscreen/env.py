@@ -10,6 +10,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.features import MazeView, feature_count
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
@@ -62,6 +63,8 @@ class KillscreenEnv(gym.Env):
     Observation: grayscale, downscaled, frame-stacked pixels (stack, H, W),
     uint8 in [0, 255]. With obs_mode="pixels+ram" the observation is a Dict
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
+    With obs_mode="maze" it is a float32 vector of corridor distances to dots and
+    ghosts (killscreen.features), and no screen is read unless it is rendered.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -94,8 +97,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        if obs_mode not in ("pixels", "pixels+ram", "text"):
-            raise ValueError("obs_mode must be 'pixels', 'pixels+ram' or 'text'")
+        if obs_mode not in ("pixels", "pixels+ram", "maze", "text"):
+            raise ValueError("obs_mode must be 'pixels', 'pixels+ram', 'maze' or 'text'")
         if downscale not in ("area", "nearest"):
             raise ValueError("downscale must be 'area' or 'nearest'")
         if obs_mode == "text" and render_mode is not None:
@@ -113,7 +116,7 @@ class KillscreenEnv(gym.Env):
             raise ValueError("obs_size must be positive")
 
         self.game = resolve_game(game)
-        if (obs_mode == "text" or include_vram) and self.game.text is None:
+        if (obs_mode in ("text", "maze") or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
@@ -128,6 +131,8 @@ class KillscreenEnv(gym.Env):
         self.stack_frames = stack_frames
         self.obs_size = (obs_h, obs_w)
         self.obs_mode = obs_mode
+        self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
+        self._maze_view: MazeView | None = None
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -178,7 +183,11 @@ class KillscreenEnv(gym.Env):
         pixel_space = spaces.Box(0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8)
         self._pixel_space = pixel_space
         self._range_read: tuple[int, int] | None = None
-        if self.obs_mode == "text" or self.include_vram or self.game.reward.dot_distance_scale:
+        if (
+            self.obs_mode in ("text", "maze")
+            or self.include_vram
+            or self.game.reward.dot_distance_scale
+        ):
             text = self.game.text
             assert text is not None
             self._range_read = (text.grid_address, text.vram_bytes)
@@ -188,6 +197,10 @@ class KillscreenEnv(gym.Env):
             max_len = text.grid_height * (text.grid_width + 1) + 512
             self.observation_space = spaces.Text(
                 max_length=max_len, min_length=0, charset=string.printable
+            )
+        elif self.obs_mode == "maze":
+            self.observation_space = spaces.Box(
+                -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
             )
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
@@ -229,6 +242,8 @@ class KillscreenEnv(gym.Env):
     def _obs(self) -> np.ndarray | dict[str, np.ndarray] | str:
         if self.obs_mode == "text":
             return self._text_obs
+        if self.obs_mode == "maze":
+            return self._maze_obs
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
@@ -243,7 +258,7 @@ class KillscreenEnv(gym.Env):
                 frames,
                 reads=self._reads,
                 range_read=self._range_read,
-                pixels=self.obs_mode != "text",
+                pixels=self._reads_screen,
             )
             self._last_vram = vram
             return values, pixels, vram
@@ -315,6 +330,13 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
+        elif self.obs_mode == "maze":
+            assert vram is not None
+            self._last_frame = pixels
+            if self._maze_view is None:
+                self._maze_view = MazeView(self.game, vram)
+            self._maze_view.forget()
+            self._maze_obs = self._maze_view.observe(state, vram)
         else:
             assert pixels is not None
             self._last_frame = pixels
@@ -344,6 +366,10 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
+        elif self.obs_mode == "maze":
+            assert vram is not None and self._maze_view is not None
+            self._last_frame = pixels
+            self._maze_obs = self._maze_view.observe(state, vram)
         else:
             assert pixels is not None
             self._last_frame = pixels

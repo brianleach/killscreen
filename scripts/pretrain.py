@@ -1,8 +1,9 @@
-"""Train a policy to copy recorded players, as a starting point for PPO.
+"""Train a policy to copy recorded players or the planner, as a starting point for PPO.
 
-The actor learns the recorded actions, the critic the discounted rewards that
-followed under the game's reward. Reads the output of import_recordings.py and
-writes a checkpoint for `train_ppo.py --resume`.
+The actor learns the recorded actions, or shares its choice among the moves the
+planner scored, and the critic the discounted rewards that followed under the
+game's reward. Reads the output of import_recordings.py or
+plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
 """
 
 import argparse
@@ -19,6 +20,7 @@ from killscreen.ppo import (
     PPOConfig,
     _space_from_meta,
     auto_device,
+    load_checkpoint,
     save_checkpoint,
 )
 from killscreen.reward import compute_reward
@@ -36,7 +38,19 @@ def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
         returns[i] = total
     live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     level = np.array([s["level"] for s in states[:-1]])
+    rows.setdefault("scores", np.full((len(returns), len(game.actions)), np.nan, np.float32))
     return {**rows, "returns": returns, "live": live, "level": level}
+
+
+def action_targets(actions: torch.Tensor, scores: torch.Tensor, temperature: float) -> torch.Tensor:
+    """Probabilities to copy: shared by score where the planner scored the moves, else the action.
+
+    Moves without a score are closed, so they get none.
+    """
+    chosen = nn.functional.one_hot(actions, scores.shape[1]).float()
+    scored = scores.isfinite()
+    shared = (scores.where(scored, -torch.inf) / temperature).softmax(1)
+    return torch.where(scored.any(1, keepdim=True), shared, chosen)
 
 
 def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
@@ -61,11 +75,22 @@ def main() -> None:
     parser.add_argument("--examples", type=Path, required=True)
     parser.add_argument("--holdout", nargs="+", required=True, help="games kept for testing")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--resume", type=Path, help="checkpoint to start from")
     parser.add_argument("--game", default="pacman")
     parser.add_argument("--updates", type=int, default=20_000)
     parser.add_argument("--batch", type=int, default=512)
     parser.add_argument("--learning-rate", type=float, default=2.5e-4)
     parser.add_argument("--gamma", type=float, default=0.995)
+    parser.add_argument("--weight-decay", type=float, default=0.0)
+    parser.add_argument(
+        "--score-temperature",
+        type=float,
+        default=4.0,
+        help="planner score gap, in dots, that makes a move e times less likely to be copied",
+    )
+    parser.add_argument(
+        "--scored-only", action="store_true", help="train only on steps the planner scored"
+    )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     device = auto_device()
@@ -84,49 +109,71 @@ def main() -> None:
     first = np.concatenate(
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
-    frames = torch.cat([torch.from_numpy(np.array(g["frames"])) for g in games]).to(device)
+    from_maze = "maze" in games[0]
+    if any(("maze" in g) != from_maze for g in games):
+        raise SystemExit("examples mix maze-view games and frame games: train on one kind")
+    columns = ("actions", "scores", "returns", "live", "level")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
-        for name in ("ram", "actions", "returns", "live", "level")
+        for name in (*columns, *(("maze",) if from_maze else ("frames", "ram")))
     }
     test, first = torch.from_numpy(test).to(device), torch.from_numpy(first).to(device)
-    train_rows = torch.nonzero(data["live"] & ~test).squeeze(1)
+    data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
+    scored = data["scores"].isfinite().any(1)
+    use = data["live"] & (scored | (not args.scored_only))
+    train_rows = torch.nonzero(use & ~test).squeeze(1)
     test_rows = torch.nonzero(data["live"] & test).squeeze(1)
+    if not len(train_rows):
+        raise SystemExit("no steps to train on: --scored-only needs games from plan_games.py")
     print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
 
-    size = list(frames.shape[1:])
     meta = {
         "game": args.game,
-        "obs_mode": "pixels+ram",
+        "obs_mode": "maze" if from_maze else "pixels+ram",
         "frame_skip": 4,
         "stack_frames": STACK,
-        "obs_size": size,
-        "downscale": examples_downscale(games),
-        "obs_shape": [STACK, *size],
-        "ram_dim": data["ram"].shape[1],
+        "obs_size": [84, 84] if from_maze else list(data["frames"].shape[1:]),
+        "downscale": "area" if from_maze else examples_downscale(games),
+        "ram_dim": 0 if from_maze else data["ram"].shape[1],
         "n_actions": len(game.actions),
     }
+    meta["obs_shape"] = [data["maze"].shape[1]] if from_maze else [STACK, *meta["obs_size"]]
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, eps=1e-5)
+    if args.resume:
+        start, start_meta = load_checkpoint(str(args.resume), device=device)
+        for key in ("obs_mode", "obs_shape", "downscale"):
+            if start_meta[key] != meta[key]:
+                raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
+        model.load_state_dict(start.state_dict())
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=args.learning_rate, eps=1e-5, weight_decay=args.weight_decay
+    )
 
-    def batch(rows: torch.Tensor) -> dict[str, torch.Tensor]:
-        return {"pixels": frames[stack_index(rows, first)], "ram": data["ram"][rows]}
+    def batch(rows: torch.Tensor) -> torch.Tensor | dict[str, torch.Tensor]:
+        if from_maze:
+            return data["maze"][rows]
+        return {"pixels": data["frames"][stack_index(rows, first)], "ram": data["ram"][rows]}
 
     def report(update: int) -> None:
         with torch.no_grad():
-            right = torch.cat(
-                [
-                    model.actor(batch(rows)).argmax(1) == data["actions"][rows]
-                    for rows in test_rows.split(4096)
-                ]
-            )
+            logits = torch.cat([model.actor(batch(rows)) for rows in test_rows.split(4096)])
+        picked = logits.argmax(1)
+        right = picked == data["actions"][test_rows]
         one = data["level"][test_rows] == 0
+        worth = data["scores"][test_rows]
+        lost = worth.nan_to_num(-torch.inf).amax(1) - worth.gather(1, picked[:, None]).squeeze(1)
+        lost = lost[lost.isfinite()]
         print(
             json.dumps(
                 {
                     "update": update,
                     "test_accuracy": round(right.float().mean().item(), 4),
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
+                    "test_loss": round(
+                        nn.functional.cross_entropy(logits, data["targets"][test_rows]).item(), 4
+                    ),
+                    # How much worse the picked move was than the planner's best, in dots.
+                    "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
                 }
             ),
             flush=True,
@@ -137,8 +184,8 @@ def main() -> None:
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
         rows = train_rows[torch.randint(len(train_rows), (args.batch,), device=device)]
-        obs = batch(rows)
-        policy_loss = nn.functional.cross_entropy(model.actor(obs), data["actions"][rows])
+        obs, targets = batch(rows), data["targets"][rows]
+        policy_loss = nn.functional.cross_entropy(model.actor(obs), targets)
         value_loss = 0.5 * ((model.get_value(obs) - data["returns"][rows]) ** 2).mean()
         optimizer.zero_grad()
         (policy_loss + 0.5 * value_loss).backward()
