@@ -90,12 +90,14 @@ class Planner:
         """Drop the plan, when a life or a level ends."""
         self.path: list[Tile] | None = None
         self.at, self.age, self.held = 0, 0, "noop"
+        # What each open move was worth, for the choice just made; None between plans.
+        self.scores: dict[str, float] | None = None
 
     def choose(self, last_action: int) -> int:
         """Action to hold next; `last_action` is the one the env last ran."""
         state = self.env.last_state
         here = tile_position(self.game, state["pacman_x"], state["pacman_y"])
-        move = None
+        move, self.scores = None, None
         if self.path is not None and self.age < REPLAN_EVERY:
             self.at, move = follow(self.maze, self.path, here, self.at)
         if move is None:
@@ -114,6 +116,7 @@ class Planner:
     def _plan(self, state: dict[str, int], here: Tile, last: str) -> list[Tile]:
         distance = self.maze.distances(self.maze.dots)
         tries: list[tuple[list[Tile], list[float]]] = []
+        ways = list(self.maze.next[here])
         if self.path is not None and here in self.path[:-1]:
             kept = self.path[self.path.index(here) :]
             heading = self.maze.move(kept[-2], kept[-1])
@@ -122,24 +125,45 @@ class Planner:
             tries.append((kept[:TILES], []))
         while len(tries) < self.paths:
             greed = self.rng.choice((0.9, 0.6, 0.2))
-            tries.append((self._walk(here, last, distance, greed), []))
+            # Every other path starts with a set move, so that each one gets a score.
+            turn = len(tries)
+            first = ways[turn // 2 % len(ways)] if turn % 2 else None
+            tries.append((self._walk(here, last, distance, greed, first), []))
         self.env._bridge.save_state(ROOT)
         kept_try = tries[0]
         for path, values in tries:
             values.append(self._play(path, last, state))
         tries.sort(key=lambda t: t[1][0], reverse=True)
-        best = tries[:5]
+        starts = {m: [t for t in tries if t[0][1] == self.maze.next[here][m]] for m in ways}
+        best = [t for found in starts.values() for t in found[:2]]
         if not any(t is kept_try for t in best):
             best.append(kept_try)
         for path, values in best:
             values += [self._play(path, last, state) for _ in range(self.retries)]
         self._rewind(last)
-        return max(best, key=lambda t: sum(t[1]) / len(t[1]))[0]
+        worth = [(sum(values) / len(values), path) for path, values in best]
+        self.scores = {
+            m: max(v for v, path in worth if path[1] == self.maze.next[here][m])
+            for m, found in starts.items()
+            if found
+        }
+        return max(worth, key=lambda w: w[0])[1]
 
-    def _walk(self, at: Tile, heading: str, distance: dict[Tile, int], greed: float) -> list[Tile]:
+    def _walk(
+        self,
+        at: Tile,
+        heading: str,
+        distance: dict[Tile, int],
+        greed: float,
+        first: str | None = None,
+    ) -> list[Tile]:
         """A random path that takes the shortest way to a dot at `greed` of its junctions."""
         path, seen = [at], {at}
         back = BACK.get(heading) if self.rng.random() < 0.75 else None
+        if first is not None:
+            at, back = self.maze.next[at][first], BACK[first]
+            path.append(at)
+            seen.add(at)
         while len(path) < TILES:
             ways = self.maze.next[at]
             options = [m for m in ways if m != back] or list(ways)

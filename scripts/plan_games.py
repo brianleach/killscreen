@@ -1,7 +1,8 @@
 """Play games with the look-ahead planner and save them as training examples.
 
 Writes the folders import_recordings.py does, so pretrain.py can read them. The
-saved action is always the planner's. With --policy, that checkpoint plays part
+saved action is always the planner's, and `scores` holds what each open move was worth on
+the steps it planned (NaN elsewhere). With --policy, that checkpoint plays part
 of each game while the planner says what it should have done, so the examples
 include the places the policy gets itself into. Examples come from the ROM: keep
 them out of the repo.
@@ -48,7 +49,7 @@ def play(
     planner = Planner(env, seed=seed)
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
-    frames, ram, actions, events = [], [], [], []
+    frames, ram, actions, scores, events = [], [], [], [], []
     obs, info = env.reset(seed=seed)
     states = [env.last_state]
     policy_turn = False
@@ -61,6 +62,8 @@ def play(
         else:
             planner.forget()
             wanted = 0
+        worth = planner.scores or {}
+        scores.append([worth.get(name, np.nan) for name in env.game.action_names()])
         frames.append(obs["pixels"][-1])
         ram.append(obs["ram"])
         actions.append(wanted)
@@ -79,6 +82,7 @@ def play(
         "frames": np.array(frames, dtype=np.uint8),
         "ram": np.array(ram, dtype=np.float32),
         "actions": np.array(actions, dtype=np.int64),
+        "scores": np.array(scores, dtype=np.float32),
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
         "downscale": np.array(downscale),
