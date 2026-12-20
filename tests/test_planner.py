@@ -1,0 +1,82 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.planner import Maze, Planner, follow
+
+GAME = resolve_game("pacman")
+TEXT = GAME.text
+WALL = 0xD0
+
+
+def _maze(rows):
+    vram = bytearray([WALL] * TEXT.vram_bytes)
+    tiles = {".": TEXT.dot_tile, "o": TEXT.energizer_tile, " ": TEXT.empty_tile, "#": WALL}
+    for r, line in enumerate(rows):
+        for c, glyph in enumerate(line):
+            vram[c * TEXT.grid_stride + r + TEXT.grid_row_offset] = tiles[glyph]
+    return Maze(GAME, bytes(vram))
+
+
+def test_maze_joins_floor_tiles_and_counts_the_way_to_dots():
+    maze = _maze(["   ", " # ", " #."])
+    assert maze.next[0, 0] == {"down": (0, 1), "left": (1, 0)}
+    assert maze.dots == {(2, 2)}
+    assert maze.distances(maze.dots)[0, 2] == 6
+
+
+def test_the_tunnel_joins_the_edges():
+    maze = _maze([" " * TEXT.grid_width])
+    assert maze.next[0, 0]["right"] == (TEXT.grid_width - 1, 0)
+
+
+def test_follow_holds_the_next_turn_and_steps_back_onto_the_path():
+    maze = _maze(["   ", " # ", " # "])
+    path = [(0, 1), (0, 0), (1, 0), (2, 0)]
+    assert follow(maze, path, (0, 0), 0) == (1, "left")
+    assert follow(maze, path, (0, 2), 0) == (0, "up")
+    assert follow(maze, path, (2, 0), 1) == (3, None)
+    assert follow(maze, path, (2, 2), 0) == (0, None)
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_planning_leaves_the_game_where_it_was_and_eats_dots():
+    env = KillscreenEnv("pacman", obs_mode="pixels+ram", include_vram=True)
+    try:
+        env.reset(seed=1)
+        planner = Planner(env, seed=1, paths=8, retries=1)
+        before = env.last_state
+        action = planner.choose(0)
+        values, _, _ = env._bridge_step("noop", 1)
+        after = env.game.decode_state(values)
+        assert after["dots_eaten"] - before["dots_eaten"] <= 1
+        for name in ("pacman_x", "pacman_y", "blinky_x", "blinky_y"):
+            assert abs(after[name] - before[name]) <= 4
+        for _ in range(40):
+            env.step(action)
+            action = planner.choose(env._last_action)
+        assert env.last_state["dots_eaten"] >= 10
+        assert env.last_state["lives"] == 3
+    finally:
+        env.close()
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
+    import importlib.util
+
+    import numpy as np
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "plan_games.py"
+    spec = importlib.util.spec_from_file_location("plan_games", path)
+    plan_games = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan_games)
+    plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, policy=None, policy_share=0.0)
+    rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
+    assert rows["frames"].shape == (12, 84, 84)
+    assert len(rows["ram"]) == len(rows["actions"]) == 12
+    assert len(rows["states"]) == 13
+    assert rows["downscale"].item() == "area"
+    assert rows["actions"].any()
