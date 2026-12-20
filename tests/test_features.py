@@ -78,6 +78,27 @@ def test_heading_ignores_standing_still_and_jumps():
     assert [heading(*move, 0) for move in moves] == [1, 2, 3, 4]
     assert heading(0, 0, 3) == 3
     assert heading(-200, 0, 3) == 3
+    assert heading(24, 0, 1) == heading(0, 24, 1) == 1
+
+
+def test_a_ghost_waiting_in_its_house_closes_nothing():
+    vram = _vram([" " * 11])
+    view = MazeView(GAME, vram)
+    housed = view.observe(_state(pacman=(5, 0), blinky=(8, 2)), vram)
+    assert housed[LEFT][1] == 1
+    assert housed[4 * EACH] == 0
+    through_tunnel = MazeView(GAME, vram).observe(_state(pacman=(5, 0), blinky=(-1, 0)), vram)
+    assert through_tunnel[4 * EACH] == 1
+
+
+@pytest.mark.parametrize("field", ["lives", "level"])
+def test_headings_are_unknown_after_a_lost_life_or_a_new_level(field):
+    vram = _vram([" " * 11])
+    view = MazeView(GAME, vram)
+    view.observe(_state(pacman=(4, 0)), vram)
+    assert view.observe(_state(pacman=(5, 0)), vram)[-5:].tolist() == [0, 0, 0, 1, 0]
+    restarted = _state(pacman=(5, 0)) | {field: 2}
+    assert view.observe(restarted, vram)[-5:].tolist() == [1, 0, 0, 0, 0]
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
