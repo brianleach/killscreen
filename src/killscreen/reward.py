@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from killscreen.game import RewardSpec
 
+# Pac-Man covers at most about a tile per step; a bigger change is a respawn.
+MAX_TILES_PER_STEP = 2
+
 
 def compute_reward(
     prev: dict[str, int],
@@ -48,5 +51,12 @@ def compute_reward(
         field = spec.potential_field
         if field in prev and field in cur:
             reward += spec.potential_scale * (cur[field] - prev[field])
+
+    if spec.dot_distance_scale and "dot_distance" in prev and "dot_distance" in cur:
+        closer = prev["dot_distance"] - cur["dot_distance"]
+        # Eating a dot moves the target, so only steps with the same dots count.
+        same_dots = prev["dots_remaining"] == cur["dots_remaining"]
+        if same_dots and abs(closer) <= MAX_TILES_PER_STEP:
+            reward += spec.dot_distance_scale * closer
 
     return reward

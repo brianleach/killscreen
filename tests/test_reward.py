@@ -77,3 +77,19 @@ def test_potential_shaping_rewards_height_progress():
     assert up + down == 0.0
     # Zero scale leaves reward unshaped.
     assert compute_reward({"mario_y": 240}, {"mario_y": 220}, RewardSpec()) == 0.0
+
+
+def test_dot_distance_pays_for_approach_only():
+    spec = RewardSpec(dot_distance_scale=0.5)
+
+    def reward(before, after, dots_after=100):
+        return compute_reward(
+            _state(dot_distance=before), _state(dot_distance=after, dots_remaining=dots_after), spec
+        )
+
+    assert reward(5, 4) == 0.5
+    assert reward(4, 5) == -0.5
+    assert reward(1, 2, dots_after=99) == 0.0  # ate a dot: the target moved
+    assert reward(3, 20) == 0.0  # respawned
+    assert reward(20, 3) == 0.0
+    assert compute_reward(_state(), _state(dot_distance=4), spec) == 0.0

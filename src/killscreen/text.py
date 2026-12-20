@@ -7,7 +7,7 @@ import re
 from killscreen.game import GameDef
 
 
-def _tile(game: GameDef, x: int, y: int) -> tuple[int, int]:
+def tile_position(game: GameDef, x: int, y: int) -> tuple[int, int]:
     assert game.text is not None
     col = (x >> 3) + game.text.tile_x_offset
     row = (y >> 3) + game.text.tile_y_offset
@@ -40,7 +40,7 @@ def render_state(game: GameDef, state: dict[str, int], vram: bytes) -> str:
 
     status = []
     if "pacman_x" in state and "pacman_y" in state:
-        col, row = _tile(game, state["pacman_x"], state["pacman_y"])
+        col, row = tile_position(game, state["pacman_x"], state["pacman_y"])
         if 0 <= row < spec.grid_height and 0 <= col < spec.grid_width:
             grid[row][col] = spec.pacman_glyph
         status.append(f"pacman=({col},{row})")
@@ -50,7 +50,7 @@ def render_state(game: GameDef, state: dict[str, int], vram: bytes) -> str:
         gy = state.get(f"{ghost.name}_y")
         if gx is None or gy is None:
             continue
-        col, row = _tile(game, gx, gy)
+        col, row = tile_position(game, gx, gy)
         glyph = spec.ghost_glyphs[ghost.name]
         gstate = state.get(f"{ghost.name}_state", 0)
         frightened = state.get(f"{ghost.name}_frightened", 0)
