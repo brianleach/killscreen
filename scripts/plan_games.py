@@ -46,7 +46,7 @@ def play(
     act, downscale = load_policy(policy) if policy else (None, "area")
     env = KillscreenEnv(game, obs_mode="pixels+ram", downscale=downscale, include_vram=True)
     planner = Planner(env, seed=seed)
-    turns = np.random.default_rng(seed)
+    turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
     frames, ram, actions, events = [], [], [], []
     obs, info = env.reset(seed=seed)
