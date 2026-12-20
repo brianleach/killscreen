@@ -150,6 +150,18 @@ def test_targets_follow_the_scores_and_fall_back_to_the_action():
     assert targets[1].tolist() == [0, 0, 1, 0, 0]
 
 
+def test_recorded_frames_still_train_a_pixel_policy(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    _examples(tmp_path / "games", resolve_game("pacman"), "area")
+    _pretrain(monkeypatch, tmp_path, None, updates=10)
+    out = capsys.readouterr().out
+    assert "2 games, 2 training steps, 2 test steps" in out and '"update": 10' in out
+    _, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == ("pixels+ram", [4, 84, 84], 3)
+    assert meta["downscale"] == "area"
+
+
 def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
     from killscreen.ppo import greedy_action, load_checkpoint
 
