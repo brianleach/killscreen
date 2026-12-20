@@ -140,7 +140,8 @@ Verified API details (0.289):
   respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
 
 - `killscreen.planner` needs `include_vram=True` and plans with `save_state` /
-  `load_state` on the env's own bridge. A load runs at least one frame, so the game
+  `load_state` on the env's own bridge. A load runs one frame with whatever input was
+  last held, so the planner holds the env's last action before every load, and the game
   resumes a frame after the observation the plan was made for. It tracks tiles, where
   "left" is column + 1. It plays about 4 env steps/s per process.
 - `plan_games.py` writes the folders `import_recordings.py` does, to `data/plans`
