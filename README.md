@@ -194,10 +194,24 @@ better than the champion's 9.
   from there with the same settings cleared 73 at 5.0M steps; the bar set beforehand
   was 56. At 10.0M steps it cleared 91.
 - **Losing lives.** No agent has cleared level 2. In 100 other games (seeds
-  70000-70099) the best agent never finished level 1 without dying, and all 82 that
-  reached level 2 did so on the last life. A 10M-step run with
-  `--life-loss-ends-return` continues from it. Its bar, set beforehand: at 5M steps,
-  at least 25 of 100 games reach level 2 with two or more lives.
+  70000-70099) the best agent never finished level 1 without dying: all 82 that
+  reached level 2 did so on the last life. Two runs tried to change that from the
+  91-clear checkpoint, and both missed the bar set beforehand. Neither replaces it.
+  - `ppo_lives` used `--life-loss-ends-return`. Bar at 5M steps: 25 of 100 games
+    reach level 2 with two or more lives. Result: 0, with 87 clears on the usual
+    100 games.
+  - `ppo_early` also started practice earlier (130, 115 and 100 dots left) and
+    raised the entropy bonus from 0.01 to 0.03. Bar at 2M steps: 5 of 100 games
+    played with training randomness get past 78 dots on the first life. Result: 0,
+    with 60 clears. Both runs were stopped there.
+- **A memorised route.** In 14 of 20 traced games the `ppo_lives` agent lost its
+  first life in the same spot, with 78 dots left. With training randomness, 1 of 200 games
+  by the 91-clear and `ppo_lives` agents got past 78 dots on the first life, so
+  training almost never sees it work.
+- **The deaths are avoidable.** A search that saves and reloads MAME states, trying
+  random moves from at least 60 steps before the first death, got past it in all 16 games
+  tried and cleared level 1 on the first life in 6. It can retry bad luck, so
+  this shows that a way through exists; it is not a score to compare with the agents.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
