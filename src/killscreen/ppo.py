@@ -42,16 +42,26 @@ class PPOConfig:
 
 
 class _Encoder(nn.Module):
-    """Small nature-CNN over stacked frames, optionally with RAM features."""
+    """Small nature-CNN over stacked frames, optionally with RAM features, or a
+    two-layer net when the observation is a plain vector."""
 
     def __init__(self, obs_space: gym.Space, features_dim: int = 512) -> None:
         super().__init__()
+        self.ram_dim = 0
+        self.conv: nn.Module | None = None
+        if len(obs_space.shape or ()) == 1:
+            self.fc = nn.Sequential(
+                nn.Linear(obs_space.shape[0], 256),
+                nn.ReLU(),
+                nn.Linear(256, features_dim),
+                nn.ReLU(),
+            )
+            return
         if isinstance(obs_space, gym.spaces.Dict):
             pixel_space = obs_space["pixels"]
             self.ram_dim = int(np.prod(obs_space["ram"].shape))
         else:
             pixel_space = obs_space
-            self.ram_dim = 0
         channels, height, width = pixel_space.shape
         self.conv = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=8, stride=4),
@@ -74,6 +84,8 @@ class _Encoder(nn.Module):
             pixels = obs["pixels"].float() / 255.0
             features = self.conv(pixels)
             return self.fc(torch.cat([features, obs["ram"].float()], dim=1))
+        if self.conv is None:
+            return self.fc(obs)
         return self.fc(self.conv(obs.float() / 255.0))
 
 
@@ -438,6 +450,8 @@ def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[s
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
+    if meta["obs_mode"] == "maze":
+        return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)
     return gym.spaces.Dict(

@@ -21,6 +21,7 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
+from killscreen.features import feature_count
 from killscreen.ppo import PPOConfig, auto_device, load_checkpoint, save_checkpoint, train
 from killscreen.vec import make_vector_env
 
@@ -33,7 +34,9 @@ REPORT_DIR = ROOT / "reports"
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
-    parser.add_argument("--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram"])
+    parser.add_argument(
+        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze"]
+    )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")
@@ -109,7 +112,9 @@ def main() -> None:
             "stack_frames": args.stack_frames,
             "obs_size": [obs_h, obs_w],
             "downscale": args.downscale,
-            "obs_shape": [args.stack_frames, obs_h, obs_w],
+            "obs_shape": [feature_count(game_def)]
+            if args.obs_mode == "maze"
+            else [args.stack_frames, obs_h, obs_w],
             "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
             "n_actions": len(game_def.actions),
         }

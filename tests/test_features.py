@@ -1,0 +1,91 @@
+import os
+
+import numpy as np
+import pytest
+
+from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.features import MazeView, feature_count, heading
+
+GAME = resolve_game("pacman")
+TEXT = GAME.text
+WALL = 0xD0
+# Values per direction: open, safe, room, junctions, dot, energizer, nearest hunter,
+# dots in the room, then distance and edible closeness for each ghost.
+EACH = 8 + 2 * len(GAME.ghosts)
+UP, DOWN, LEFT, RIGHT = (slice(i * EACH, (i + 1) * EACH) for i in range(4))
+
+
+def _vram(rows):
+    vram = bytearray([WALL] * TEXT.vram_bytes)
+    tiles = {".": TEXT.dot_tile, "o": TEXT.energizer_tile, " ": TEXT.empty_tile, "#": WALL}
+    for r, line in enumerate(rows):
+        for c, glyph in enumerate(line):
+            vram[c * TEXT.grid_stride + r + TEXT.grid_row_offset] = tiles[glyph]
+    return bytes(vram)
+
+
+def _state(**where):
+    """Everyone's (column, row); ghosts left out wait in their house as eyes."""
+    state = dict.fromkeys(GAME.state_keys(), 0)
+    for name in ("pacman", *(g.name for g in GAME.ghosts)):
+        col, row = where.get(name, (0, 0))
+        state[f"{name}_x"] = (col - TEXT.tile_x_offset) * 8 + 4
+        state[f"{name}_y"] = (row - TEXT.tile_y_offset) * 8 + 4
+        if name not in where and name != "pacman":
+            state[f"{name}_state"] = 1
+    return state
+
+
+def test_a_ghost_closes_the_side_it_is_on_and_leaves_the_other_open():
+    vram = _vram(["." + " " * 9 + "o"])
+    seen = MazeView(GAME, vram).observe(_state(pacman=(5, 0), blinky=(8, 0)), vram)
+    assert len(seen) == feature_count(GAME)
+    assert not seen[UP].any() and not seen[DOWN].any()
+    left, right = seen[LEFT], seen[RIGHT]
+    assert left[0] == right[0] == 1
+    assert left[1] == 0 and right[1] == 1
+    assert left[2] == 0 and right[2] == pytest.approx(5 / 60)
+    assert right[4] == pytest.approx(5 / 40) and left[5] == pytest.approx(5 / 40)
+    assert left[8] == pytest.approx(2 / 30) and right[8] == pytest.approx(4 / 30)
+
+
+def test_a_frightened_ghost_is_food_not_a_hunter():
+    vram = _vram([" " * 11])
+    state = _state(pacman=(5, 0), blinky=(8, 0)) | {"blinky_frightened": 1}
+    seen = MazeView(GAME, vram).observe(state, vram)
+    assert seen[LEFT][1] == 1
+    assert seen[LEFT][9] == pytest.approx(1 - 2 / 30) and seen[LEFT][9] > seen[RIGHT][9]
+
+
+def test_a_ghost_moving_away_must_go_round_to_come_back():
+    vram = _vram([" " * 12, " " + "#" * 10 + " ", " " * 12])
+    view = MazeView(GAME, vram)
+    facing_us = view.observe(_state(pacman=(2, 0), blinky=(6, 0)), vram)[LEFT][8]
+    moved = view.observe(_state(pacman=(2, 0), blinky=(7, 0)), vram)[LEFT][8]
+    assert facing_us == pytest.approx(3 / 30)
+    assert moved == pytest.approx((4 + 2 + 11 + 2 + 3) / 30)
+    view.forget()
+    assert view.observe(_state(pacman=(2, 0), blinky=(7, 0)), vram)[LEFT][8] < moved
+
+
+def test_heading_ignores_standing_still_and_jumps():
+    moves = ((0, -4), (0, 4), (4, 0), (-4, 0))
+    assert [heading(*move, 0) for move in moves] == [1, 2, 3, 4]
+    assert heading(0, 0, 3) == 3
+    assert heading(-200, 0, 3) == 3
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_env_gives_the_maze_view_and_starts_each_game_afresh():
+    env = KillscreenEnv("pacman", obs_mode="maze")
+    try:
+        first, _ = env.reset(seed=4)
+        assert env.observation_space.contains(first)
+        for _ in range(30):
+            obs = env.step(3)[0]
+        assert env.observation_space.contains(obs)
+        assert not np.array_equal(obs, first)
+        assert np.array_equal(env.reset(seed=4)[0], first)
+        assert env.render() is None
+    finally:
+        env.close()

@@ -52,35 +52,6 @@ def action_targets(actions: torch.Tensor, scores: torch.Tensor, temperature: flo
     return torch.where(scored.any(1, keepdim=True), shared, chosen)
 
 
-def mirror(
-    pixels: torch.Tensor,
-    ram: torch.Tensor,
-    targets: torch.Tensor,
-    columns: list[int],
-    swapped: list[int],
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """The same moments with left and right exchanged. The maze is its own mirror image."""
-    ram = ram.clone()
-    # A sprite at x is drawn as far from the middle as one at 256 - x; RAM holds x / 255.
-    ram[:, columns] = (256 / 255 - ram[:, columns]).clamp(0, 1)
-    return pixels.flip(-1), ram, targets[:, swapped]
-
-
-def shift(pixels: torch.Tensor, by: int) -> torch.Tensor:
-    """Each stack moved up to `by` pixels each way, its edges repeated to fill the gap."""
-    n, _, h, w = pixels.shape
-    padded = nn.functional.pad(pixels.float(), (by,) * 4, mode="replicate")
-    rows, cols = torch.randint(0, 2 * by + 1, (2, n, 1), device=pixels.device)
-    rows = rows + torch.arange(h, device=pixels.device)
-    cols = cols + torch.arange(w, device=pixels.device)
-    each = torch.arange(n, device=pixels.device)[:, None, None]
-    return (
-        padded.transpose(1, 2)
-        .transpose(2, 3)[each, rows[:, :, None], cols[:, None, :]]
-        .permute(0, 3, 1, 2)
-    )
-
-
 def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
     found = {g["downscale"].item() for g in games}
     if len(found) != 1:
@@ -111,9 +82,6 @@ def main() -> None:
     parser.add_argument("--gamma", type=float, default=0.995)
     parser.add_argument("--weight-decay", type=float, default=0.0)
     parser.add_argument(
-        "--augment", action="store_true", help="mirror half the examples and shift them all"
-    )
-    parser.add_argument(
         "--score-temperature",
         type=float,
         default=4.0,
@@ -140,10 +108,11 @@ def main() -> None:
     first = np.concatenate(
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
-    frames = torch.cat([torch.from_numpy(np.array(g["frames"])) for g in games]).to(device)
+    from_maze = "maze" in games[0]
+    columns = ("actions", "scores", "returns", "live", "level")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
-        for name in ("ram", "actions", "scores", "returns", "live", "level")
+        for name in (*columns, *(("maze",) if from_maze else ("frames", "ram")))
     }
     test, first = torch.from_numpy(test).to(device), torch.from_numpy(first).to(device)
     data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
@@ -153,34 +122,32 @@ def main() -> None:
     test_rows = torch.nonzero(data["live"] & test).squeeze(1)
     print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
 
-    size = list(frames.shape[1:])
     meta = {
         "game": args.game,
-        "obs_mode": "pixels+ram",
+        "obs_mode": "maze" if from_maze else "pixels+ram",
         "frame_skip": 4,
         "stack_frames": STACK,
-        "obs_size": size,
-        "downscale": examples_downscale(games),
-        "obs_shape": [STACK, *size],
-        "ram_dim": data["ram"].shape[1],
+        "obs_size": [84, 84] if from_maze else list(data["frames"].shape[1:]),
+        "downscale": "area" if from_maze else examples_downscale(games),
+        "ram_dim": 0 if from_maze else data["ram"].shape[1],
         "n_actions": len(game.actions),
     }
+    meta["obs_shape"] = [data["maze"].shape[1]] if from_maze else [STACK, *meta["obs_size"]]
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
-        if start_meta["downscale"] != meta["downscale"]:
-            raise SystemExit("checkpoint and examples use different downscale settings")
+        for key in ("obs_mode", "obs_shape", "downscale"):
+            if start_meta[key] != meta[key]:
+                raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
         model.load_state_dict(start.state_dict())
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, eps=1e-5, weight_decay=args.weight_decay
     )
-    columns = [i for i, key in enumerate(games[0]["keys"].tolist()) if key.endswith("_x")]
-    names = game.action_names()
-    sides = {"left": "right", "right": "left"}
-    swapped = [names.index(sides.get(name, name)) for name in names]
 
-    def batch(rows: torch.Tensor) -> dict[str, torch.Tensor]:
-        return {"pixels": frames[stack_index(rows, first)], "ram": data["ram"][rows]}
+    def batch(rows: torch.Tensor) -> torch.Tensor | dict[str, torch.Tensor]:
+        if from_maze:
+            return data["maze"][rows]
+        return {"pixels": data["frames"][stack_index(rows, first)], "ram": data["ram"][rows]}
 
     def report(update: int) -> None:
         with torch.no_grad():
@@ -213,14 +180,6 @@ def main() -> None:
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
         rows = train_rows[torch.randint(len(train_rows), (args.batch,), device=device)]
         obs, targets = batch(rows), data["targets"][rows]
-        if args.augment:
-            pixels, ram = shift(obs["pixels"], 3), obs["ram"]
-            flip = torch.rand(len(rows), device=device) < 0.5
-            pixels[flip], flipped, targets[flip] = mirror(
-                pixels[flip], ram[flip], targets[flip], columns, swapped
-            )
-            ram[flip] = flipped
-            obs = {"pixels": pixels, "ram": ram}
         policy_loss = nn.functional.cross_entropy(model.actor(obs), targets)
         value_loss = 0.5 * ((model.get_value(obs) - data["returns"][rows]) ** 2).mean()
         optimizer.zero_grad()
