@@ -39,7 +39,9 @@ def main() -> None:
     parser.add_argument("--video-seed", type=int, default=None)
     parser.add_argument("--out", default=None, help="optional JSON summary path")
     # Used only for the random policy; checkpoints carry their own env settings.
-    parser.add_argument("--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram"])
+    parser.add_argument(
+        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze"]
+    )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")

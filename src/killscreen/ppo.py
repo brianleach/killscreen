@@ -1,8 +1,8 @@
 """Single-file CleanRL-style PPO.
 
 Decoupled from the Killscreen env package: this module only knows Gymnasium
-vector envs (Box pixel observations, or a Dict with "pixels" and "ram") and
-PyTorch. Any pipeline can drive it with its own env factory.
+vector envs (Box pixel observations, a Dict with "pixels" and "ram", or a
+plain float vector) and PyTorch. Any pipeline can drive it with its own env factory.
 """
 
 from __future__ import annotations
@@ -42,16 +42,26 @@ class PPOConfig:
 
 
 class _Encoder(nn.Module):
-    """Small nature-CNN over stacked frames, optionally with RAM features."""
+    """Small nature-CNN over stacked frames, optionally with RAM features, or a
+    two-layer net when the observation is a plain vector."""
 
     def __init__(self, obs_space: gym.Space, features_dim: int = 512) -> None:
         super().__init__()
+        self.ram_dim = 0
+        self.conv: nn.Module | None = None
+        if len(obs_space.shape or ()) == 1:
+            self.fc = nn.Sequential(
+                nn.Linear(obs_space.shape[0], 256),
+                nn.ReLU(),
+                nn.Linear(256, features_dim),
+                nn.ReLU(),
+            )
+            return
         if isinstance(obs_space, gym.spaces.Dict):
             pixel_space = obs_space["pixels"]
             self.ram_dim = int(np.prod(obs_space["ram"].shape))
         else:
             pixel_space = obs_space
-            self.ram_dim = 0
         channels, height, width = pixel_space.shape
         self.conv = nn.Sequential(
             nn.Conv2d(channels, 32, kernel_size=8, stride=4),
@@ -74,6 +84,8 @@ class _Encoder(nn.Module):
             pixels = obs["pixels"].float() / 255.0
             features = self.conv(pixels)
             return self.fc(torch.cat([features, obs["ram"].float()], dim=1))
+        if self.conv is None:
+            return self.fc(obs)
         return self.fc(self.conv(obs.float() / 255.0))
 
 
@@ -209,16 +221,15 @@ def train(
     start_time = time.perf_counter()
     last_checkpoint = 0
 
-    obs_shape = env.single_observation_space
-    if isinstance(obs_shape, gym.spaces.Dict):
-        buf_obs: Any = {
-            k: torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.uint8)
-            if v.dtype == np.uint8
-            else torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.float32)
-            for k, v in obs_shape.spaces.items()
-        }
+    def rollout(space: gym.Space) -> torch.Tensor:
+        dtype = torch.uint8 if space.dtype == np.uint8 else torch.float32
+        return torch.zeros((config.num_steps, num_envs, *space.shape), dtype=dtype)
+
+    obs_space = env.single_observation_space
+    if isinstance(obs_space, gym.spaces.Dict):
+        buf_obs: Any = {k: rollout(v) for k, v in obs_space.spaces.items()}
     else:
-        buf_obs = torch.zeros((config.num_steps, num_envs, *obs_shape.shape), dtype=torch.uint8)
+        buf_obs = rollout(obs_space)
     buf_actions = torch.zeros((config.num_steps, num_envs), dtype=torch.long)
     buf_logprobs = torch.zeros((config.num_steps, num_envs))
     buf_rewards = torch.zeros((config.num_steps, num_envs))
@@ -291,11 +302,7 @@ def train(
                     continue
                 fi = final_infos[i] if final_infos is not None else None
                 final_score = fi.get("score") if fi else infos.get("score", [0] * num_envs)[i]
-                final_level = (
-                    fi.get("level_display", fi.get("level"))
-                    if fi
-                    else int(cur_level[i])
-                )
+                final_level = fi.get("level_display", fi.get("level")) if fi else int(cur_level[i])
                 highest = max(int(ep_highest_level[i]), int(final_level or 0))
                 record = {
                     "type": "episode",
@@ -438,6 +445,8 @@ def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[s
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
+    if meta["obs_mode"] == "maze":
+        return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)
     return gym.spaces.Dict(
