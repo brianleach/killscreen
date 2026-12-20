@@ -148,11 +148,26 @@ Dots count level 1 only, at most 244 a game.
 | that agent, also paid to approach dots, 3.0M more steps | 3,033 ± 36 | 240.2 | 37 of 100 |
 | the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
 | same settings, 5.0M more steps | 3,813 ± 76 | 241.4 | 73 of 100 |
-| **best so far**: the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
+| the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
+| **best so far**: maze view, copied the planner, three correction rounds | 6,280 ± 213 | 243.1 | 88 of 100 |
+| that agent, 2.0M steps of PPO | 6,169 ± 182 | 243.6 | 93 of 100 |
+
+"Best" here goes by the lives an agent keeps, which this table does not show. Games out
+of 100 on seeds 70000-70099, same settings:
+
+| agent | level 2 with 2+ lives | level 1 cleared | without dying | level 2 cleared | score |
+|---|---:|---:|---:|---:|---:|
+| best screen agent (the 91-clear row above) | 0 | 82 | 0 | 0 | |
+| maze view, copied the planner | 30 | 69 | 2 | 4 | 4,622 ± 140 |
+| **after three correction rounds** | 63 | 96 | 17 | 38 | 6,803 ± 211 |
+| that agent, 2.0M steps of PPO | 47 | 90 | 6 | 23 | 6,084 ± 181 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
-games, with almost the same average dots and score as the agent it continued from;
-no agent has cleared level 2. Training logs (`runs/<run>/train.jsonl`) and
+games, with almost the same average dots and score as the agent it continued from.
+"Champion" is the gate's word for that checkpoint. The maze-view agents came later and
+were never gated against it; the `ppo_maze` reports compare with the agent that run
+started from. The furthest any agent has got in these 100-game tests is
+level 5. Training logs (`runs/<run>/train.jsonl`) and
 checkpoints are kept locally and gitignored; gate comparisons are tracked in
 `reports/`.
 
@@ -176,7 +191,9 @@ best checkpoint. A second run from the champion, at 1.5e-5, passed the gate twic
 was stopped at 1.0M steps. With 100 games each, its 14 and 11 clears are not clearly
 better than the champion's 9.
 
-### In progress (December 19, 2026)
+### What was tried (to December 20, 2026)
+
+Pac-Man training is paused here. In order:
 
 - **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
   the 244 dots. It now averages them. A small network located the
@@ -209,7 +226,7 @@ better than the champion's 9.
   At 4.0M steps it cleared 42, which is not clearly better than 37. A 10M-step run
   from there with the same settings cleared 73 at 5.0M steps; the bar set beforehand
   was 56. At 10.0M steps it cleared 91.
-- **Losing lives.** No agent has cleared level 2. In 100 other games (seeds
+- **Losing lives.** No agent had cleared level 2 by then. In 100 other games (seeds
   70000-70099) the best agent never finished level 1 without dying: all 82 that
   reached level 2 did so on the last life. Two runs tried to change that from the
   91-clear checkpoint, and both missed the bar set beforehand. Neither replaces it.
@@ -235,7 +252,27 @@ better than the champion's 9.
   from the range. It cleared level 1 in all 87, 37 of them without dying, and cleared
   level 2 in 54. These games predate a fix to the input held while a state loads. It
   plays by trying moves in the emulator first, so this is not a result for the trained
-  agents.
+  agents. With that fix and a fuller search of each open move, 46 later games of up to
+  3,000 or 6,000 steps cleared level 1 45 times, 34 of them without dying, and level 2 40 times.
+- **Copying the planner from the screen failed.** Three copies, one with a round of
+  corrections and one with mirrored and shifted frames, never reached level 2 in 100
+  games each. They matched 99.9% of its moves in games they trained on and 67-69% in new
+  ones.
+- **The maze view fixed that.** A two-layer network on corridor distances matched about
+  92% of the planner's moves in new games. Copying alone reached level 2 with two or
+  more lives in 30 of 100 games (bar set beforehand: 25). The examples it learned from
+  had one dot too many on every board, and ghosts waiting in their house counted as
+  hunters; both were fixed before the next step.
+- **Correction rounds.** The agent plays 80% of each game, the planner labels every
+  step, and the network is trained again on everything so far, 112 new games a round. On
+  the practice seeds (90000-90099) games with two or more lives went 36, 45, 56, 62, 54
+  and level 2 clears 8, 18, 38, 39, 39 from before round 1 to after round 4. Round 3
+  was kept and gives the 63 above.
+- **PPO from there did not help.** 5M steps at learning rate 5e-5 with
+  `--obs-mode maze`. The bar set beforehand was 78. None of its ten checkpoints beat the
+  starting agent on the practice seeds, and the best of them got 47 on the test. Its
+  average score in training games rose from about 4,600 to 6,000, but those games sample
+  moves and the tests play greedily. This is one run at one setting.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
@@ -361,8 +398,11 @@ after" goal.
 
 ## Known limitations
 
-- **Level 1 is not cleared reliably.** The champion clears it in 9 of 100 test
-  games and has never cleared level 2. Training continues.
+- **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
+  usually loses a life on every board. Level 256 takes 255 of them.
+- **Parts of it only fit Pac-Man.** The environment, screen views, rewards and PPO work
+  from any game file. The maze view, text view and planner need a tilemap maze with dots
+  and ghosts, and use Pac-Man's field names.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
