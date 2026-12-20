@@ -27,6 +27,7 @@ _REWARD_KEYS = {
     "time_penalty",
     "potential_field",
     "potential_scale",
+    "dot_distance_scale",
 }
 
 
@@ -99,6 +100,9 @@ class RewardSpec:
     # climbing, since Y grows downward). Zero keeps reward unshaped.
     potential_field: str | None = None
     potential_scale: float = 0.0
+    # Paid per tile closer to the nearest dot, and charged per tile further away.
+    # KillscreenEnv measures the distance from the [text] tilemap.
+    dot_distance_scale: float = 0.0
 
 
 @dataclass(frozen=True)

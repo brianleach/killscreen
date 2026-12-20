@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 90 tests; some need the ROMs or torch
+uv run pytest                          # 96 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -125,6 +125,9 @@ Dots count level 1 only, at most 244 a game.
 | same rewards at learning rate 1.5e-5, 0.5M more steps | 6,937 ± 123 | 233.5 | 14 of 100 |
 | the same run at 1.0M steps | 6,958 ± 105 | 233.2 | 11 of 100 |
 | practice starts from the 14-clear checkpoint, 3.0M more steps | 7,013 ± 143 | 232.7 | 18 of 100 |
+| copied experts, then 6.0M steps with the new view and practice starts | 2,747 ± 9 | 236.5 | 1 of 100 |
+| that agent, also paid to approach dots, 3.0M more steps | 3,033 ± 36 | 240.2 | 37 of 100 |
+| **best so far**: the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -163,8 +166,8 @@ better than the champion's 9.
   3,719. That is one run each. It passed the bar set beforehand, 186 dots, so new
   runs use the new view.
 - **Practice starts.** A run from the 14-clear checkpoint, with the old view and
-  `--practice-prob 0.75`, cleared 18 of 100 games at 3.0M steps. That is the most so
-  far, but short of the 22 set beforehand as the bar. Its clear rate in full training
+  `--practice-prob 0.75`, cleared 18 of 100 games at 3.0M steps. That was the
+  most at the time, but short of the 22 set beforehand as the bar. Its clear rate in full training
   games stayed between 16% and 21%, so it was stopped.
 - **Recorded games.** 13 of 16 public input recordings replay on MAME 0.289 to their
   listed scores, about 1.4M steps in all. Four reach level 256. An agent
@@ -176,7 +179,15 @@ better than the champion's 9.
   from-scratch run with the new view had 193.1. The two also differ in rewards and
   learning rate, so this does not show how much the experts helped. At 3.0M steps it
   averages 229.8 dots and 2,704 ± 11 points over the 100 test games, with no clears.
-  It is still training, and is tested on 100 games again at 6M steps.
+  At 6.0M steps it averaged 236.5 dots with 1 clear, and was stopped.
+- **Paid to approach dots.** In 40 other games that agent failed 39 times, each time
+  with at least three dots left, nearly always the same three near the top. A run
+  from it with `dot_distance_scale = 0.05` and learning rate 4e-5 cleared 37 of 100
+  games at 3.0M steps; the bar set beforehand was 22. Steps and learning rate changed
+  along with the reward, so the gain is not all shown to come from the reward.
+  At 4.0M steps it cleared 42, which is not clearly better than 37. A 10M-step run
+  continues from there; its bar is 56 clears at 5M steps. No agent has cleared
+  level 2 yet.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
@@ -340,7 +351,8 @@ after" goal.
    for 0- vs 1-based level RAM), `[start]` sequence, `[inputs]`, `[[actions]]`,
    `[ram]` fields, `[[ram_records]]` for strided record arrays (barrels,
    fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
-   terms plus optional potential-based shaping via `potential_field` and
+   terms, `dot_distance_scale` (paid per tile closer to the nearest dot, needs
+   `[text]`), plus optional potential-based shaping via `potential_field` and
    `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start

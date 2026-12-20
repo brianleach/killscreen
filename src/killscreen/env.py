@@ -12,6 +12,7 @@ from gymnasium import spaces
 
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
+from killscreen.maze import dot_distance
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
@@ -114,6 +115,8 @@ class KillscreenEnv(gym.Env):
         self.game = resolve_game(game)
         if (obs_mode == "text" or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
+        if self.game.reward.dot_distance_scale and self.game.text is None:
+            raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
         if practice_prob > 0 and self.game.practice is None:
             raise ValueError(f"game {self.game.name!r} has no [practice] section")
         self.practice_prob = practice_prob
@@ -175,7 +178,7 @@ class KillscreenEnv(gym.Env):
         pixel_space = spaces.Box(0, 255, shape=(self.stack_frames, obs_h, obs_w), dtype=np.uint8)
         self._pixel_space = pixel_space
         self._range_read: tuple[int, int] | None = None
-        if self.obs_mode == "text" or self.include_vram:
+        if self.obs_mode == "text" or self.include_vram or self.game.reward.dot_distance_scale:
             text = self.game.text
             assert text is not None
             self._range_read = (text.grid_address, text.vram_bytes)
@@ -247,6 +250,15 @@ class KillscreenEnv(gym.Env):
         values, pixels, _ = self._bridge.step(action_str, frames, reads=self._reads)
         return values, pixels, None
 
+    def _decode(self, values: list[int], vram: bytes | None) -> dict[str, int]:
+        state = self.game.decode_state(values)
+        if self.game.reward.dot_distance_scale:
+            assert vram is not None
+            distance = dot_distance(self.game, state, vram)
+            if distance is not None:
+                state["dot_distance"] = distance
+        return state
+
     def _info(self, state: dict[str, int]) -> dict:
         # Flat scalars only: nested dicts make vector-env info batching slow.
         return {
@@ -296,7 +308,7 @@ class KillscreenEnv(gym.Env):
             self._bridge.step("start", s.start_frames)
             delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
             values, pixels, vram = self._bridge_step("noop", s.ready_frames + delay)
-        state = self.game.decode_state(values)
+        state = self._decode(values, vram)
         self._prev_state = state
         self._steps = 0
         self._last_action = 0
@@ -321,7 +333,7 @@ class KillscreenEnv(gym.Env):
         self._last_action = action
         action_str = self.game.action_input_string(self.game.actions[action].name)
         values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
-        state = self.game.decode_state(values)
+        state = self._decode(values, vram)
         reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
         terminated = self.game.is_done(state)
         self._steps += 1

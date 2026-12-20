@@ -135,6 +135,10 @@ Verified API details (0.289):
   folder holds the `downscale` it was made with, and `pretrain.py` writes that
   into the checkpoint.
 
+- `[reward].dot_distance_scale`: `killscreen.maze` walks the VRAM tilemap from
+  Pac-Man to the nearest dot. Steps that eat a dot or jump more than two tiles (a
+  respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
+
 ## Training and gate conventions (milestone 4)
 
 - Practice starts: `train_ppo.py --practice-prob P` starts that share of training
