@@ -204,8 +204,9 @@ better than the champion's 9.
     raised the entropy bonus from 0.01 to 0.03. Bar at 2M steps: 5 of 100 games
     played with training randomness get past 78 dots on the first life. Result: 0,
     with 60 clears. Both runs were stopped there.
-- **A memorised route.** In 14 of 20 traced games the `ppo_lives` agent lost its
-  first life in the same spot, with 78 dots left. With training randomness, 1 of 200 games
+- **A memorised route.** In 16 of 20 traced games the `ppo_lives` agent lost its
+  first life with 78 dots left, 13 on one tile and 3 on the tile next to it. With
+  training randomness, 1 of 200 games
   by the 91-clear and `ppo_lives` agents got past 78 dots on the first life, so
   training almost never sees it work.
 - **The deaths are avoidable.** A search that saves and reloads MAME states, trying
