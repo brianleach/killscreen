@@ -88,7 +88,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <div>
     <p class="name">Killscreen</p>
     <h1>Our <span style="white-space:nowrap">Pac-Man</span> agent has started clearing level 1</h1>
-    <p>The best version clears the level in 42 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
+    <p>The best version clears the level in 73 of 100 test games. The goal is level 256, the kill screen, where the original game breaks.</p>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is one data file.</p>
     <nav class="links" aria-label="Project links">
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
@@ -130,9 +130,10 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <li><span class="l">Same, learning more slowly</span><span class="t"><i style="width:95.7%"></i></span><span class="v">234</span><span class="n">14 of 100 cleared</span></li>
     <li><span class="l">With practice starts</span><span class="t"><i style="width:95.4%"></i></span><span class="v">233</span><span class="n">18 of 100 cleared</span></li>
     <li><span class="l">Copied experts, then trained on</span><span class="t"><i style="width:96.9%"></i></span><span class="v">236</span><span class="n">1 of 100 cleared</span></li>
-    <li class="top"><span class="l">Also paid to approach dots</span><span class="t"><i style="width:98.3%"></i></span><span class="v">240</span><span class="n">42 of 100 cleared</span></li>
+    <li><span class="l">Also paid to approach dots</span><span class="t"><i style="width:98.3%"></i></span><span class="v">240</span><span class="n">42 of 100 cleared</span></li>
+    <li class="top"><span class="l">Same, 5M more steps</span><span class="t"><i style="width:98.9%"></i></span><span class="v">241</span><span class="n">73 of 100 cleared</span></li>
   </ol>
-  <p class="note">The average moved little until the latest change, which cut the dots left per game from about 8 to 4. The bigger difference is how often the agent finishes the board. The steps from 9 to 14 to 18 could still be partly luck: the run that cleared 14 cleared 11 half a million steps later. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last eight share the same 100 seeds. Random play was measured without that randomness.</p>
+  <p class="note">The average moved little until we paid it to approach dots, which cut the dots left per game from about 8 to 4. The bigger difference is how often the agent finishes the board. The steps from 9 to 14 to 18 could still be partly luck: the run that cleared 14 cleared 11 half a million steps later. Trained agents see pixels plus game memory, and their test games have random delays and repeated moves. The last nine share the same 100 seeds. Random play was measured without that randomness.</p>
 </div></section>
 
 <section class="band"><div class="in two">
@@ -191,7 +192,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <p><b>Changed the rewards</b> Paying for dots and survival brought the first regular clears, 9 in 100 games. Training on for 3M more steps did not beat that.</p>
     <p><b>Slowed the learning again</b> This gave 14 and then 11 clears in 100 games. We stopped it at 1M steps to test the new view.</p>
     <p><b>Built practice starts</b> Training games can now begin from a nearly cleared board, saved earlier by the same agent. In a short trial it reached the end of a game about five times as often per step. Practice games are short, so that says nothing about better play. After 3M steps of a full run, the agent cleared 18 of 100 test games. That was our best at the time, but short of the 22 we had set as the bar.</p>
-    <p><b>Paid it to approach dots</b> The agent that first copied experts kept leaving the same three dots in a corridor near the top. It now earns a little for each step closer to the nearest dot and loses the same for moving away. After 3M more steps it cleared 37 of 100 test games, past the bar of 22, and 42 after 4M. Those two are too close to call one better. It also trained longer and learned more slowly in that run, so the new reward may not explain all of the gain. It has not cleared level 2. A 10M-step run now continues from there.</p>
+    <p><b>Paid it to approach dots</b> The agent that first copied experts kept leaving the same three dots in a corridor near the top. It now earns a little for each step closer to the nearest dot and loses the same for moving away. After 3M more steps it cleared 37 of 100 test games, past the bar of 22, and 42 after 4M. Those two are too close to call one better. It also trained longer and learned more slowly in that run, so the new reward may not explain all of the gain. A longer run from there, with the same settings, cleared 73 of 100 after 5M steps, past its bar of 56. It continues to 10M steps. No agent has cleared level 2 yet.</p>
   </div>
 </div></section>
 
