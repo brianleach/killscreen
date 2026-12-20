@@ -84,7 +84,7 @@ Verified API details (0.289):
 - `obs_mode="maze"` returns a float32 vector from `killscreen.features.MazeView`
   (corridor distances to dots and ghosts; 108 values for Pac-Man) and reads the screen
   only when `render_mode` is set. The view is built from the tilemap at the first reset
-  and infers headings from movement, which every reset clears. Checkpoints and recorded
+  and infers headings from movement, which a reset, a lost life or a new level clears. Checkpoints and recorded
   examples depend on the meaning and order of its values: changing either means
   recording and training again.
 - `downscale="nearest"` is only for checkpoints trained before the setting
