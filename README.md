@@ -73,6 +73,15 @@ to what the player did. `scripts/pretrain.py` trains a policy on that, for
 `train_ppo.py --resume`. Like ROMs, recordings are bring-your-own: keep them out of
 the repository, and check that each one replays to its known score.
 
+`scripts/plan_games.py` makes examples without a human player. Its planner
+(`killscreen.planner`) saves the live machine, plays about 24 paths ahead in MAME from
+that state, replays the best few with fresh sticky actions, and loads the state back
+before it moves. The ghosts in those tries run the game's own code. The game being
+played is never rewound and the planner does not see which of its moves will stick.
+With `--policy`, a checkpoint plays part of each game while the planner records what it
+should have done, so `pretrain.py --resume` can correct its mistakes. Examples come from
+the ROM, so keep them out of the repository too.
+
 ## Architecture
 
 ```
@@ -213,6 +222,10 @@ better than the champion's 9.
   random moves from at least 60 steps before the first death, got past it in all 16 games
   tried and cleared level 1 on the first life in 6. It can retry bad luck, so
   this shows that a way through exists; it is not a score to compare with the agents.
+- **A planner clears level 2.** The look-ahead planner above finished 87 games of up to
+  3,000 steps (seeds from 100000-100159, sticky 0.25, start delay 0-30). It cleared level 1
+  in all 87, 37 of them without dying, and cleared level 2 in 54. It plays by trying
+  moves in the emulator first, so this is not a result for the trained agents.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
