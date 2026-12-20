@@ -34,6 +34,9 @@ class PPOConfig:
     vf_coef: float = 0.5
     max_grad_norm: float = 0.5
     anneal_lr: bool = True
+    # Cut returns at every lost life, so dying costs all that could still be
+    # earned. The env plays on; it must report "lives" in its infos.
+    life_loss_ends_return: bool = False
     seed: int = 1
     device: str = "auto"
 
@@ -192,6 +195,10 @@ def train(
     if prev_level is None:
         prev_level = np.zeros(num_envs, dtype=np.int64)
 
+    prev_lives = _info_array(infos, "lives", num_envs)
+    if config.life_loss_ends_return and prev_lives is None:
+        raise ValueError('life_loss_ends_return needs "lives" in the env infos')
+
     recent_returns: deque[float] = deque(maxlen=50)
     recent_scores: deque[float] = deque(maxlen=50)
     recent_levels: deque[float] = deque(maxlen=50)
@@ -245,7 +252,12 @@ def train(
             next_obs, reward, terminations, truncations, infos = env.step(action.cpu().numpy())
             done = np.logical_or(terminations, truncations)
             buf_rewards[step] = torch.as_tensor(reward, dtype=torch.float32)
-            buf_dones[step] = torch.as_tensor(done, dtype=torch.float32)
+            return_ends = done
+            if config.life_loss_ends_return:
+                lives = _info_array(infos, "lives", num_envs)
+                return_ends = done | (lives < prev_lives)
+                prev_lives = lives
+            buf_dones[step] = torch.as_tensor(return_ends, dtype=torch.float32)
 
             ep_returns += reward
             ep_lengths += 1

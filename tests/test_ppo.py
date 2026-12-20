@@ -180,3 +180,58 @@ def test_practice_starts_do_not_count_as_progress():
     assert all(e["dots_eaten"] == 2 and e["levels_cleared"] == 0 for e in episodes)
     stats = next(r for r in records if r["type"] == "update")
     assert stats["mean_highest_level"] == 1.0
+
+
+class _TwoLivesEnv(gym.Env):
+    """Four-step episodes that lose a life on step 2 and the last one on step 4."""
+
+    observation_space = gym.spaces.Box(0, 255, shape=(1, 36, 36), dtype=np.uint8)
+    action_space = gym.spaces.Discrete(2)
+
+    def _result(self):
+        info = {"score": 0, "level_display": 1, "dots_eaten": 0, "ghosts_eaten": 0}
+        return np.zeros((1, 36, 36), dtype=np.uint8), info | {"lives": 2 - self.t // 2}
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.t = 0
+        return self._result()
+
+    def step(self, action):
+        self.t += 1
+        obs, info = self._result()
+        return obs, 1.0, self.t == 4, False, info
+
+
+@pytest.mark.parametrize(
+    ("ends", "expected"),
+    [
+        (False, [0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
+        (True, [0, 1, 0, 1, 0, 0, 1, 0, 1, 0]),  # the refill on the reset row ends nothing
+    ],
+)
+def test_life_loss_ends_return_but_not_the_episode(monkeypatch, ends, expected):
+    seen, records = [], []
+
+    def spy(rewards, values, dones, *args):
+        seen.extend(dones[:, 0].tolist())
+        return compute_gae(rewards, values, dones, *args)
+
+    monkeypatch.setattr("killscreen.ppo.compute_gae", spy)
+    config = PPOConfig(
+        total_timesteps=10,
+        num_steps=5,  # two rollouts, so the life count must carry over
+        update_epochs=1,
+        num_minibatches=1,
+        device="cpu",
+        life_loss_ends_return=ends,
+    )
+    train(lambda: gym.vector.SyncVectorEnv([_TwoLivesEnv]), config, log_fn=records.append)
+    assert seen == expected
+    assert [r["length"] for r in records if r["type"] == "episode"] == [4, 5]
+
+
+def test_life_loss_ends_return_needs_lives():
+    config = PPOConfig(total_timesteps=3, num_steps=3, device="cpu", life_loss_ends_return=True)
+    with pytest.raises(ValueError, match="lives"):
+        train(lambda: gym.vector.SyncVectorEnv([_ThreeStepEnv]), config)
