@@ -226,8 +226,9 @@ better than the champion's 9.
   3,000 steps (seeds 100000-100086, sticky 0.25, start delay 0-30). A 160-game recording
   was stopped early, and these are all the games that had finished: no seed is missing
   from the range. It cleared level 1 in all 87, 37 of them without dying, and cleared
-  level 2 in 54. It plays by trying moves in the emulator first, so this is not a result
-  for the trained agents.
+  level 2 in 54. These games predate a fix to the input held while a state loads. It
+  plays by trying moves in the emulator first, so this is not a result for the trained
+  agents.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
