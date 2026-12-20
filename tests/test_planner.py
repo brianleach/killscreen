@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -39,6 +40,8 @@ def test_follow_holds_the_next_turn_and_steps_back_onto_the_path():
     assert follow(maze, path, (0, 2), 0) == (0, "up")
     assert follow(maze, path, (2, 0), 1) == (3, None)
     assert follow(maze, path, (2, 2), 0) == (0, None)
+    loop = [(0, 2), (0, 1), (0, 0), (1, 0), (2, 0), (2, 1), (2, 2)]
+    assert follow(maze, loop, (2, 1), 0) == (0, None)
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
@@ -59,6 +62,51 @@ def test_planning_leaves_the_game_where_it_was_and_eats_dots():
             action = planner.choose(env._last_action)
         assert env.last_state["dots_eaten"] >= 10
         assert env.last_state["lives"] == 3
+    finally:
+        env.close()
+
+
+def _standing_on(rows, col, row):
+    maze = _maze(rows)
+    vram = bytearray([WALL] * TEXT.vram_bytes)
+    for c, r in maze.next:
+        vram[c * TEXT.grid_stride + r + TEXT.grid_row_offset] = TEXT.empty_tile
+    for c, r in maze.dots:
+        vram[c * TEXT.grid_stride + r + TEXT.grid_row_offset] = TEXT.dot_tile
+    state = {
+        "pacman_x": (col - TEXT.tile_x_offset) << 3,
+        "pacman_y": (row - TEXT.tile_y_offset) << 3,
+    }
+    return SimpleNamespace(game=GAME, last_state=state, last_vram=bytes(vram))
+
+
+def test_off_the_maze_or_on_an_empty_board_it_keeps_its_last_move():
+    for rows, col, row in ([" . ", " # "], 1, 1), (["   "], 1, 0):
+        planner = Planner(_standing_on(rows, col, row), seed=0)
+        planner.held = "left"
+        assert planner.choose(0) == GAME.action_names().index("left")
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_every_load_runs_its_frame_holding_the_live_action():
+    env = KillscreenEnv("pacman", obs_mode="pixels+ram", include_vram=True, sticky_action_prob=0.0)
+    try:
+        env.reset(seed=2)
+        planner = Planner(env, seed=2, paths=4, retries=1)
+        env.step(planner.choose(0))
+        held = env.game.action_input_string(env.game.actions[env._last_action].name)
+        assert held != "noop"
+        calls = []
+        bridge, step, load = env._bridge, env._bridge.step, env._bridge.load_state
+        bridge.step = lambda action, frames, **kw: (
+            calls.append((action, frames)) or step(action, frames, **kw)
+        )
+        bridge.load_state = lambda name: calls.append("load") or load(name)
+        planner.forget()
+        planner.choose(env._last_action)
+        loads = [i for i, call in enumerate(calls) if call == "load"]
+        assert len(loads) > 4
+        assert all(calls[i - 1] == (held, 1) for i in loads)
     finally:
         env.close()
 

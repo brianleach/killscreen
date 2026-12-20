@@ -76,3 +76,54 @@ def test_examples_made_with_different_downscale_settings_are_refused():
     assert pretrain.examples_downscale([area, area]) == "area"
     with pytest.raises(SystemExit, match="different downscale"):
         pretrain.examples_downscale([area, nearest])
+
+
+def _examples(folder, game, downscale):
+    for name in ("a", "b"):
+        (folder / name).mkdir(parents=True)
+        _save_states(folder / name, game, [{}, {"score": 10}, {"score": 20}])
+        np.save(folder / name / "frames.npy", np.zeros((2, 84, 84), dtype=np.uint8))
+        np.save(folder / name / "ram.npy", np.zeros((2, 3), dtype=np.float32))
+        np.save(folder / name / "actions.npy", np.array([1, 2]))
+        np.save(folder / name / "downscale.npy", np.array(downscale))
+
+
+def _checkpoint(path, downscale):
+    from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
+
+    meta = {
+        "obs_mode": "pixels+ram",
+        "obs_shape": [4, 84, 84],
+        "ram_dim": 3,
+        "n_actions": 5,
+        "downscale": downscale,
+    }
+    model = ActorCritic(_space_from_meta(meta), 5)
+    save_checkpoint(str(path), model, PPOConfig(), meta=meta)
+    return model
+
+
+def _pretrain(monkeypatch, tmp_path, start):
+    argv = ["pretrain.py", "--examples", str(tmp_path / "games"), "--holdout", "b"]
+    argv += ["--out", str(tmp_path / "out.pt"), "--resume", str(start), "--updates", "0"]
+    monkeypatch.setattr("sys.argv", argv)
+    monkeypatch.setattr(pretrain, "auto_device", lambda: "cpu")
+    pretrain.main()
+
+
+def test_resume_starts_from_the_checkpoint_weights(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    _examples(tmp_path / "games", resolve_game("pacman"), "area")
+    start = _checkpoint(tmp_path / "start.pt", "area")
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt")
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    for name, weights in start.state_dict().items():
+        assert torch.equal(saved.state_dict()[name], weights)
+
+
+def test_resume_refuses_a_checkpoint_trained_on_another_downscale(tmp_path, monkeypatch):
+    _examples(tmp_path / "games", resolve_game("pacman"), "area")
+    _checkpoint(tmp_path / "start.pt", "nearest")
+    with pytest.raises(SystemExit, match="different downscale"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt")

@@ -21,6 +21,9 @@ Tile = tuple[int, int]
 MOVES = {"up": (0, -1), "down": (0, 1), "left": (1, 0), "right": (-1, 0)}
 BACK = {"up": "down", "down": "up", "left": "right", "right": "left"}
 ROOT = "planner"
+TILES = 26
+STEPS = 64
+REPLAN_EVERY = 5
 
 
 class Maze:
@@ -76,14 +79,10 @@ class Planner:
         seed: int,
         paths: int = 24,
         retries: int = 4,
-        tiles: int = 26,
-        steps: int = 64,
-        replan_every: int = 5,
     ) -> None:
         self.env, self.game = env, env.game
         self.rng = random.Random(seed)
-        self.paths, self.retries, self.tiles, self.steps = paths, retries, tiles, steps
-        self.replan_every = replan_every
+        self.paths, self.retries = paths, retries
         self.index = {a.name: i for i, a in enumerate(self.game.actions)}
         self.forget()
 
@@ -97,7 +96,7 @@ class Planner:
         state = self.env.last_state
         here = tile_position(self.game, state["pacman_x"], state["pacman_y"])
         move = None
-        if self.path is not None and self.age < self.replan_every:
+        if self.path is not None and self.age < REPLAN_EVERY:
             self.at, move = follow(self.maze, self.path, here, self.at)
         if move is None:
             vram = self.env.last_vram
@@ -120,7 +119,7 @@ class Planner:
             heading = self.maze.move(kept[-2], kept[-1])
             assert heading is not None
             kept += self._walk(kept[-1], heading, distance, 0.8)[1:]
-            tries.append((kept[: self.tiles], []))
+            tries.append((kept[:TILES], []))
         while len(tries) < self.paths:
             greed = self.rng.choice((0.9, 0.6, 0.2))
             tries.append((self._walk(here, last, distance, greed), []))
@@ -134,14 +133,14 @@ class Planner:
             best.append(kept_try)
         for path, values in best:
             values += [self._play(path, last, state) for _ in range(self.retries)]
-        self.env._bridge.load_state(ROOT)
+        self._rewind(last)
         return max(best, key=lambda t: sum(t[1]) / len(t[1]))[0]
 
     def _walk(self, at: Tile, heading: str, distance: dict[Tile, int], greed: float) -> list[Tile]:
         """A random path that takes the shortest way to a dot at `greed` of its junctions."""
         path, seen = [at], {at}
         back = BACK.get(heading) if self.rng.random() < 0.75 else None
-        while len(path) < self.tiles:
+        while len(path) < TILES:
             ways = self.maze.next[at]
             options = [m for m in ways if m != back] or list(ways)
             if self.rng.random() < greed:
@@ -158,13 +157,20 @@ class Planner:
             seen.add(at)
         return path
 
+    def _rewind(self, last: str) -> None:
+        """Back to the saved state. A load runs one frame with the input left held:
+        hold the live game's last action, not the end of some other try."""
+        bridge = self.env._bridge
+        bridge.step(self.game.action_input_string(last), 1, pixels=False)
+        bridge.load_state(ROOT)
+
     def _play(self, path: list[Tile], last: str, before: dict[str, int]) -> float:
         """Play a path from the saved state and score it: dots soon, and alive at the end."""
         env, game = self.env, self.game
-        env._bridge.load_state(ROOT)
+        self._rewind(last)
         here, index, held = path[0], 0, last
         eaten, value = before["dots_eaten"], 0.0
-        for step in range(self.steps):
+        for step in range(STEPS):
             index, move = follow(self.maze, path, here, index)
             held = move or held
             if self.rng.random() >= env.sticky_action_prob:
