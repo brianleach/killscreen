@@ -68,6 +68,11 @@ def test_a_ghost_moving_away_must_go_round_to_come_back():
     assert view.observe(_state(pacman=(2, 0), blinky=(7, 0)), vram)[LEFT][8] < moved
 
 
+def test_the_maze_view_needs_a_tilemap():
+    with pytest.raises(ValueError, match=r"no \[text\] section"):
+        KillscreenEnv("dkong", obs_mode="maze")
+
+
 def test_heading_ignores_standing_still_and_jumps():
     moves = ((0, -4), (0, 4), (4, 0), (-4, 0))
     assert [heading(*move, 0) for move in moves] == [1, 2, 3, 4]

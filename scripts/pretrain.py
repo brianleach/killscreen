@@ -1,7 +1,8 @@
 """Train a policy to copy recorded players or the planner, as a starting point for PPO.
 
-The actor learns the recorded actions, the critic the discounted rewards that
-followed under the game's reward. Reads the output of import_recordings.py or
+The actor learns the recorded actions, or shares its choice among the moves the
+planner scored, and the critic the discounted rewards that followed under the
+game's reward. Reads the output of import_recordings.py or
 plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
 """
 
