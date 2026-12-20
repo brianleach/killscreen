@@ -87,6 +87,60 @@ def test_off_the_maze_or_on_an_empty_board_it_keeps_its_last_move():
         assert planner.choose(0) == GAME.action_names().index("left")
 
 
+class _Scripted:
+    """An env whose bridge returns the given states, already decoded."""
+
+    frame_skip, sticky_action_prob, _reads = 4, 0.0, None
+
+    def __init__(self, states=()):
+        self.game = SimpleNamespace(
+            actions=GAME.actions,
+            ghosts=GAME.ghosts,
+            text=TEXT,
+            action_input_string=GAME.action_input_string,
+            decode_state=lambda state: state,
+        )
+        states = iter(states)
+        self._bridge = SimpleNamespace(
+            step=lambda *args, **kw: (next(states, None), None, None),
+            save_state=lambda name: None,
+            load_state=lambda name: None,
+        )
+
+
+@pytest.mark.parametrize(
+    ("change", "value"),
+    [
+        ({"death_flag": 1}, -120),
+        ({"lives": 2}, -120),
+        ({"level": 1}, 40),
+        ({"dots_remaining": 0}, 40),
+    ],
+)
+def test_a_try_ends_when_pacman_dies_or_the_level_is_cleared(change, value):
+    before = {"death_flag": 0, "lives": 3, "level": 0, "dots_remaining": 9, "dots_eaten": 0}
+    planner = Planner(_Scripted([None, before | change]), seed=0)
+    planner.maze = _maze(["..."])
+    assert planner._play([(0, 0), (1, 0), (2, 0)], "noop", before) == value
+
+
+def test_the_plan_being_followed_is_always_tried_again():
+    planner = Planner(_Scripted(), seed=0, paths=8, retries=1)
+    planner.maze = _maze(["." * TEXT.grid_width])
+    planner.path = [(0, 0), (1, 0), (2, 0)]
+    played = []
+
+    def play(path, last, state):
+        played.append(path)
+        if path is not played[0]:
+            return 0
+        return -100 if len(played) == 1 else 1000
+
+    planner._play = play
+    assert planner._plan({}, (0, 0), "left") is played[0]
+    assert played[0][:3] == planner.path
+
+
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 def test_every_load_runs_its_frame_holding_the_live_action():
     env = KillscreenEnv("pacman", obs_mode="pixels+ram", include_vram=True, sticky_action_prob=0.0)
