@@ -1,8 +1,8 @@
-"""Train a policy to copy recorded players, as a starting point for PPO.
+"""Train a policy to copy recorded players or the planner, as a starting point for PPO.
 
 The actor learns the recorded actions, the critic the discounted rewards that
-followed under the game's reward. Reads the output of import_recordings.py and
-writes a checkpoint for `train_ppo.py --resume`.
+followed under the game's reward. Reads the output of import_recordings.py or
+plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
 """
 
 import argparse
@@ -19,6 +19,7 @@ from killscreen.ppo import (
     PPOConfig,
     _space_from_meta,
     auto_device,
+    load_checkpoint,
     save_checkpoint,
 )
 from killscreen.reward import compute_reward
@@ -61,6 +62,7 @@ def main() -> None:
     parser.add_argument("--examples", type=Path, required=True)
     parser.add_argument("--holdout", nargs="+", required=True, help="games kept for testing")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--resume", type=Path, help="checkpoint to start from")
     parser.add_argument("--game", default="pacman")
     parser.add_argument("--updates", type=int, default=20_000)
     parser.add_argument("--batch", type=int, default=512)
@@ -107,6 +109,11 @@ def main() -> None:
         "n_actions": len(game.actions),
     }
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
+    if args.resume:
+        start, start_meta = load_checkpoint(str(args.resume), device=device)
+        if start_meta["downscale"] != meta["downscale"]:
+            raise SystemExit("checkpoint and examples use different downscale settings")
+        model.load_state_dict(start.state_dict())
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, eps=1e-5)
 
     def batch(rows: torch.Tensor) -> dict[str, torch.Tensor]:
