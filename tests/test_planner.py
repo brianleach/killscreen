@@ -141,6 +141,16 @@ def test_the_plan_being_followed_is_always_tried_again():
     assert played[0][:3] == planner.path
 
 
+def test_every_open_move_gets_a_score_and_the_best_one_is_taken():
+    planner = Planner(_Scripted(), seed=0, paths=8, retries=1)
+    planner.maze = _maze(["# .", "   ", "# ."])
+    worth = {(1, 0): 1, (1, 2): 2, (0, 1): 3, (2, 1): 4}
+    planner._play = lambda path, last, state: worth[path[1]]
+    path = planner._plan({}, (1, 1), "left")
+    assert planner.scores == {"up": 1, "down": 2, "right": 3, "left": 4}
+    assert path[1] == (2, 1)
+
+
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 def test_every_load_runs_its_frame_holding_the_live_action():
     env = KillscreenEnv("pacman", obs_mode="pixels+ram", include_vram=True, sticky_action_prob=0.0)
@@ -182,3 +192,6 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     assert len(rows["states"]) == 13
     assert rows["downscale"].item() == "area"
     assert rows["actions"].any()
+    planned = np.isfinite(rows["scores"]).any(axis=1)
+    assert planned[0] and not planned.all()
+    assert rows["scores"].shape == (12, 5)
