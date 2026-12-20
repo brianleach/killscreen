@@ -17,6 +17,8 @@ from killscreen.text import tile_position
 
 WAYS = ("up", "down", "left", "right")
 FAR = 60
+# Nobody moves this many pixels in a step, except through the tunnel or to a start position.
+JUMP = 16
 
 
 def feature_count(game: GameDef) -> int:
@@ -26,7 +28,7 @@ def feature_count(game: GameDef) -> int:
 
 def heading(dx: int, dy: int, before: int) -> int:
     """1-4 for up, down, left, right; `before` when standing still or moved elsewhere."""
-    if (dx, dy) == (0, 0) or abs(dx) > 40:
+    if (dx, dy) == (0, 0) or max(abs(dx), abs(dy)) > JUMP:
         return before
     if abs(dx) > abs(dy):
         # pacman_x and the ghosts' x grow to the left.
@@ -93,6 +95,9 @@ class MazeView:
     def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
         spec = self.game.text
         assert spec is not None
+        if self.before is not None and any(state[k] != self.before[k] for k in ("level", "lives")):
+            # Everyone goes back to a start position, facing a way not seen yet.
+            self.forget()
         if self.before is not None:
             for name, way in self.facing.items():
                 dx, dy = (state[f"{name}_{axis}"] - self.before[f"{name}_{axis}"] for axis in "xy")
@@ -109,7 +114,9 @@ class MazeView:
         for ghost in self.game.ghosts:
             name = ghost.name
             at = tile_position(self.game, state[f"{name}_x"], state[f"{name}_y"])
-            out, scared = state[f"{name}_state"] == 0, bool(state[f"{name}_frightened"])
+            housed = at not in self.number and 0 <= at[0] < spec.grid_width
+            out = state[f"{name}_state"] == 0 and not housed
+            scared = bool(state[f"{name}_frightened"])
             reach = self.chase[self._tile(at), self.facing[name]]
             if out and not scared:
                 hunters = np.minimum(hunters, reach)
