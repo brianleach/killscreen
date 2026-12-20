@@ -145,6 +145,8 @@ Verified API details (0.289):
   episodes from states each env saved when `[practice].field` dropped to a
   `save_at` value (last 40 kept per env). Evaluation never uses them. Episode
   records carry `practice_start`, and the printed averages skip those episodes.
+- `--life-loss-ends-return` cuts returns at each lost life in the learner only;
+  episodes, records and evaluation still run to game over.
 
 - `killscreen/ppo.py` imports only gymnasium/torch/numpy (no env package); it
   takes any vector env factory. `scripts/train_ppo.py` wires it to Killscreen.

@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 96 tests; some need the ROMs or torch
+uv run pytest                          # 99 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -63,6 +63,9 @@ earlier game, so the agent gets more practice at finishing a board. The `[practi
 section of the game file says when to save. The states are MAME save states, kept in
 a temp directory and deleted when training ends. Gates and evaluation always play
 full games.
+
+`--life-loss-ends-return` makes the learner treat every lost life as the end of the
+game, so dying costs all it could still have earned. The game itself plays on.
 
 The agent can also start by copying recorded players. `scripts/import_recordings.py`
 replays MAME input recordings (`.inp`) and saves what the agent would have seen next
@@ -128,7 +131,8 @@ Dots count level 1 only, at most 244 a game.
 | copied experts, then 6.0M steps with the new view and practice starts | 2,747 ± 9 | 236.5 | 1 of 100 |
 | that agent, also paid to approach dots, 3.0M more steps | 3,033 ± 36 | 240.2 | 37 of 100 |
 | the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
-| **best so far**: same settings, 5.0M more steps | 3,813 ± 76 | 241.4 | 73 of 100 |
+| same settings, 5.0M more steps | 3,813 ± 76 | 241.4 | 73 of 100 |
+| **best so far**: the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from;
@@ -188,7 +192,12 @@ better than the champion's 9.
   along with the reward, so the gain is not all shown to come from the reward.
   At 4.0M steps it cleared 42, which is not clearly better than 37. A 10M-step run
   from there with the same settings cleared 73 at 5.0M steps; the bar set beforehand
-  was 56. It is still training. No agent has cleared level 2 yet.
+  was 56. At 10.0M steps it cleared 91.
+- **Losing lives.** No agent has cleared level 2. In 100 other games (seeds
+  70000-70099) the best agent never finished level 1 without dying, and all 82 that
+  reached level 2 did so on the last life. A 10M-step run with
+  `--life-loss-ends-return` continues from it. Its bar, set beforehand: at 5M steps,
+  at least 25 of 100 games reach level 2 with two or more lives.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
