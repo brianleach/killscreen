@@ -9,56 +9,16 @@ the game being played.
 from __future__ import annotations
 
 import random
-from collections import deque
 
 from killscreen.env import KillscreenEnv
-from killscreen.game import GameDef
+from killscreen.maze import Maze, Tile
 from killscreen.text import tile_position
 
-Tile = tuple[int, int]
-
-# The tilemap's columns run right to left, so "left" is one column up.
-MOVES = {"up": (0, -1), "down": (0, 1), "left": (1, 0), "right": (-1, 0)}
 BACK = {"up": "down", "down": "up", "left": "right", "right": "left"}
 ROOT = "planner"
 TILES = 26
 STEPS = 64
 REPLAN_EVERY = 5
-
-
-class Maze:
-    """Tiles Pac-Man can stand on, how they join up, and where the dots are."""
-
-    def __init__(self, game: GameDef, vram: bytes) -> None:
-        spec = game.text
-        assert spec is not None
-        food = (spec.dot_tile, spec.energizer_tile)
-        tiles = {
-            (col, row): vram[col * spec.grid_stride + row + spec.grid_row_offset]
-            for col in range(spec.grid_width)
-            for row in range(spec.grid_height)
-        }
-        self.dots = {at for at, tile in tiles.items() if tile in food}
-        floor = {at for at, tile in tiles.items() if tile in (*food, spec.empty_tile)}
-        self.next: dict[Tile, dict[str, Tile]] = {}
-        for col, row in floor:
-            ahead = {m: ((col + dc) % spec.grid_width, row + dr) for m, (dc, dr) in MOVES.items()}
-            self.next[col, row] = {m: at for m, at in ahead.items() if at in floor}
-
-    def distances(self, dots: set[Tile]) -> dict[Tile, int]:
-        """Tiles from each tile to the nearest of `dots`."""
-        found = dict.fromkeys(dots, 0)
-        queue = deque(found)
-        while queue:
-            at = queue.popleft()
-            for to in self.next[at].values():
-                if to not in found:
-                    found[to] = found[at] + 1
-                    queue.append(to)
-        return found
-
-    def move(self, here: Tile, there: Tile) -> str | None:
-        return next((m for m, at in self.next.get(here, {}).items() if at == there), None)
 
 
 def follow(maze: Maze, path: list[Tile], at: Tile, index: int) -> tuple[int, str | None]:

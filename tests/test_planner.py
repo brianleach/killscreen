@@ -5,7 +5,9 @@ from types import SimpleNamespace
 import pytest
 
 from killscreen.env import KillscreenEnv, resolve_game
-from killscreen.planner import Maze, Planner, follow
+from killscreen.features import feature_count
+from killscreen.maze import Maze
+from killscreen.planner import Planner, follow
 
 GAME = resolve_game("pacman")
 TEXT = GAME.text
@@ -187,10 +189,9 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     spec.loader.exec_module(plan_games)
     plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, policy=None, policy_share=0.0)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
-    assert rows["frames"].shape == (12, 84, 84)
-    assert len(rows["ram"]) == len(rows["actions"]) == 12
+    assert rows["maze"].shape == (12, feature_count(GAME))
+    assert len(rows["actions"]) == 12
     assert len(rows["states"]) == 13
-    assert rows["downscale"].item() == "area"
     assert rows["actions"].any()
     planned = np.isfinite(rows["scores"]).any(axis=1)
     assert planned[0] and not planned.all()
