@@ -78,9 +78,16 @@ the repository, and check that each one replays to its known score.
 that state, replays the best few with fresh sticky actions, and loads the state back
 before it moves. The ghosts in those tries run the game's own code. The game being
 played is never rewound and the planner does not see which of its moves will stick.
-With `--policy`, a checkpoint plays part of each game while the planner records what it
-should have done, so `pretrain.py --resume` can correct its mistakes. Examples come from
-the ROM, so keep them out of the repository too.
+It saves the maze view (below) at every step and, on the steps it planned, what each
+open move was worth; `pretrain.py` then copies moves in proportion to those scores.
+With `--policy`, a maze-view checkpoint plays part of each game while the planner
+records what it should have done, so `pretrain.py --resume` can correct its mistakes.
+Examples come from the ROM, so keep them out of the repository too.
+
+`obs_mode="maze"` (`killscreen.features`) replaces the screen with a vector read from
+RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
+are along the corridors and how much room Pac-Man can reach before a ghost does.
+`train_ppo.py` and `eval_policy.py` accept it.
 
 ## Architecture
 
@@ -92,7 +99,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua

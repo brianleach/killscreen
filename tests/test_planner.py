@@ -144,7 +144,7 @@ def test_the_plan_being_followed_is_always_tried_again():
 
 
 def test_every_open_move_gets_a_score_and_the_best_one_is_taken():
-    planner = Planner(_Scripted(), seed=0, paths=8, retries=1)
+    planner = Planner(_Scripted(), seed=0, retries=1)
     planner.maze = _maze(["# .", "   ", "# ."])
     worth = {(1, 0): 1, (1, 2): 2, (0, 1): 3, (2, 1): 4}
     planner._play = lambda path, last, state: worth[path[1]]
@@ -196,3 +196,20 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     planned = np.isfinite(rows["scores"]).any(axis=1)
     assert planned[0] and not planned.all()
     assert rows["scores"].shape == (12, 5)
+
+
+def test_plan_games_refuses_a_policy_that_does_not_play_from_the_maze_view(tmp_path):
+    import importlib.util
+
+    pytest.importorskip("torch")
+    from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "plan_games.py"
+    spec = importlib.util.spec_from_file_location("plan_games", path)
+    plan_games = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plan_games)
+    meta = {"obs_mode": "pixels", "obs_shape": [4, 84, 84], "n_actions": 5, "downscale": "area"}
+    model = ActorCritic(_space_from_meta(meta), 5)
+    save_checkpoint(str(tmp_path / "pixels.pt"), model, PPOConfig(), meta=meta)
+    with pytest.raises(ValueError, match="not the maze view"):
+        plan_games.load_policy(tmp_path / "pixels.pt")
