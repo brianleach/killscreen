@@ -55,6 +55,11 @@ def main() -> None:
         default=0.0,
         help="chance that a training episode starts from a state saved late in a board",
     )
+    parser.add_argument(
+        "--life-loss-ends-return",
+        action="store_true",
+        help="count nothing earned after a lost life towards the moves before it",
+    )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument("--checkpoint-every", type=int, default=500_000)
@@ -85,6 +90,7 @@ def main() -> None:
         gamma=args.gamma,
         ent_coef=args.ent_coef,
         seed=args.seed,
+        life_loss_ends_return=args.life_loss_ends_return,
     )
 
     log_file = log_path.open("a")
