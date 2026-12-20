@@ -192,3 +192,18 @@ def test_resume_works_for_maze_examples_and_refuses_a_pixel_checkpoint(tmp_path,
     _checkpoint(tmp_path / "pixels.pt", "area")
     with pytest.raises(SystemExit, match="obs_mode=pixels"):
         _pretrain(monkeypatch, tmp_path, tmp_path / "pixels.pt")
+
+
+def test_maze_and_frame_games_cannot_be_mixed(tmp_path, monkeypatch):
+    game = resolve_game("pacman")
+    _maze_examples(tmp_path / "games", game)
+    _examples(tmp_path / "frames", game, "area")
+    (tmp_path / "frames" / "a").rename(tmp_path / "games" / "c")
+    with pytest.raises(SystemExit, match="mix maze-view games and frame games"):
+        _pretrain(monkeypatch, tmp_path, None)
+
+
+def test_scored_only_needs_scored_steps(tmp_path, monkeypatch):
+    _examples(tmp_path / "games", resolve_game("pacman"), "area")
+    with pytest.raises(SystemExit, match="no steps to train on"):
+        _pretrain(monkeypatch, tmp_path, None, extra=["--scored-only"])

@@ -110,6 +110,8 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     from_maze = "maze" in games[0]
+    if any(("maze" in g) != from_maze for g in games):
+        raise SystemExit("examples mix maze-view games and frame games: train on one kind")
     columns = ("actions", "scores", "returns", "live", "level")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
@@ -121,6 +123,8 @@ def main() -> None:
     use = data["live"] & (scored | (not args.scored_only))
     train_rows = torch.nonzero(use & ~test).squeeze(1)
     test_rows = torch.nonzero(data["live"] & test).squeeze(1)
+    if not len(train_rows):
+        raise SystemExit("no steps to train on: --scored-only needs games from plan_games.py")
     print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
 
     meta = {
