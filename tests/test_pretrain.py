@@ -127,3 +127,30 @@ def test_resume_refuses_a_checkpoint_trained_on_another_downscale(tmp_path, monk
     _checkpoint(tmp_path / "start.pt", "nearest")
     with pytest.raises(SystemExit, match="different downscale"):
         _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt")
+
+
+def test_targets_follow_the_scores_and_fall_back_to_the_action():
+    nan = float("nan")
+    scores = torch.tensor([[nan, 2.0, nan, 2.0, 0.0], [nan] * 5])
+    targets = pretrain.action_targets(torch.tensor([1, 2]), scores, temperature=1.0)
+    assert targets[0, 1] == targets[0, 3] > targets[0, 4] > 0
+    assert targets[0, 0] == targets[0, 2] == 0
+    assert targets[1].tolist() == [0, 0, 1, 0, 0]
+
+
+def test_mirror_swaps_sides_everywhere():
+    pixels = torch.arange(8.0).reshape(1, 1, 2, 4)
+    ram = torch.tensor([[96 / 255, 0.5]])
+    targets = torch.tensor([[0.0, 0.0, 0.0, 0.75, 0.25]])
+    pixels, ram, targets = pretrain.mirror(pixels, ram, targets, [0], [0, 1, 2, 4, 3])
+    assert pixels[0, 0, 0].tolist() == [3, 2, 1, 0]
+    assert torch.allclose(ram, torch.tensor([[160 / 255, 0.5]]))
+    assert targets.tolist() == [[0, 0, 0, 0.25, 0.75]]
+
+
+def test_shift_moves_whole_stacks_and_repeats_the_edge():
+    stack = torch.arange(25.0).reshape(1, 1, 5, 5).repeat(64, 4, 1, 1)
+    moved = pretrain.shift(stack, 1)
+    assert moved.shape == stack.shape
+    assert (moved == moved[:, :1]).all()
+    assert set(moved[:, 0, 2, 2].tolist()) == {6, 7, 8, 11, 12, 13, 16, 17, 18}
