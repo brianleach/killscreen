@@ -165,8 +165,9 @@ of 100 on seeds 70000-70099, same settings:
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
 "Champion" is the gate's word for that checkpoint. The maze-view agents came later and
-were never gated against it; the `ppo_maze` reports compare with the agent that run
-started from. The furthest any agent has got in these 100-game tests is
+were never gated against it. The `ppo_maze` reports start from the agent that run
+began with, and three of them promote a checkpoint on the gate's 20 games, a gain the
+100-game tests below did not show. The furthest any agent has got in these 100-game tests is
 level 5. Training logs (`runs/<run>/train.jsonl`) and
 checkpoints are kept locally and gitignored; gate comparisons are tracked in
 `reports/`.
@@ -262,17 +263,21 @@ Pac-Man training is paused here. In order:
   92% of the planner's moves in new games. Copying alone reached level 2 with two or
   more lives in 30 of 100 games (bar set beforehand: 25). The examples it learned from
   had one dot too many on every board, and ghosts waiting in their house counted as
-  hunters; both were fixed before the next step.
+  hunters; both were fixed before the next step. The 30 was measured before those fixes.
+  The copy retrained after them, which the rounds started from, got 34 on the same test
+  (78 level 1 clears, 10 level 2 clears).
 - **Correction rounds.** The agent plays 80% of each game, the planner labels every
   step, and the network is trained again on everything so far, 112 new games a round. On
   the practice seeds (90000-90099) games with two or more lives went 36, 45, 56, 62, 54
   and level 2 clears 8, 18, 38, 39, 39 from before round 1 to after round 4. Round 3
   was kept and gives the 63 above.
 - **PPO from there did not help.** 5M steps at learning rate 5e-5 with
-  `--obs-mode maze`. The bar set beforehand was 78. None of its ten checkpoints beat the
-  starting agent on the practice seeds, and the best of them got 47 on the test. Its
-  average score in training games rose from about 4,600 to 6,000, but those games sample
-  moves and the tests play greedily. This is one run at one setting.
+  `--obs-mode maze`. The bar set beforehand was 78. On the practice seeds none of its ten checkpoints
+  got more games to level 2 with two or more lives than the starting agent: the best was
+  60 at 2.0M steps, against 62, and that checkpoint got 47 on the test. The next best
+  there (59, at 4.5M steps) got 53 on the test. Its average score in training games rose
+  from about 4,500 in the first million steps to about 5,800 in the last, but those
+  games sample moves and the tests play greedily. This is one run at one setting.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,

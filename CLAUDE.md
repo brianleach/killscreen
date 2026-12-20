@@ -181,9 +181,9 @@ Verified API details (0.289):
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
 - Known result: the best agent uses the maze view, copied the planner and had three
   correction rounds. On seeds 70000-70099 it reaches level 2 with two or more lives in
-  63 of 100 games and clears level 2 in 38. PPO from it (5M steps, lr 5e-5) got 47. The
-  gate's champion (`ppo_clear` at 0.5M steps) is older and weaker. Resume at lr 5e-5 or
-  less; 2.5e-4 set the policy back.
+  63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the best of ten
+  checkpoints over 5M steps) got 47. The gate's champion (`ppo_clear` at 0.5M steps) is
+  older and weaker. Resume at lr 5e-5 or less; 2.5e-4 set the policy back.
 - Pac-Man training is paused. Train one run at a time. On the CPU (GPU hidden) PPO runs
   at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and ~2,700 from the maze view.
 
