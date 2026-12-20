@@ -139,6 +139,15 @@ Verified API details (0.289):
   Pac-Man to the nearest dot. Steps that eat a dot or jump more than two tiles (a
   respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
 
+- `killscreen.planner` needs `include_vram=True` and plans with `save_state` /
+  `load_state` on the env's own bridge. A load runs at least one frame, so the game
+  resumes a frame after the observation the plan was made for. It tracks tiles, where
+  "left" is column + 1. It plays about 4 env steps/s per process.
+- `plan_games.py` writes the folders `import_recordings.py` does, to `data/plans`
+  (gitignored); never commit them. The saved action is the planner's, not the one a
+  sticky action or `--policy` played. Keep its seeds apart from the test seeds:
+  10000-10019, 30000-30099 and 70000-70099.
+
 ## Training and gate conventions (milestone 4)
 
 - Practice starts: `train_ppo.py --practice-prob P` starts that share of training
