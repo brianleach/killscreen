@@ -87,6 +87,9 @@ def test_a_ghost_waiting_in_its_house_closes_nothing():
     housed = view.observe(_state(pacman=(5, 0), blinky=(8, 2)), vram)
     assert housed[LEFT][1] == 1
     assert housed[4 * EACH] == 0
+    parked = MazeView(GAME, vram).observe(_state(pacman=(5, 0), blinky=(-2, -1)), vram)
+    assert parked[RIGHT][1] == 1
+    assert parked[4 * EACH] == 0
     through_tunnel = MazeView(GAME, vram).observe(_state(pacman=(5, 0), blinky=(-1, 0)), vram)
     assert through_tunnel[4 * EACH] == 1
 

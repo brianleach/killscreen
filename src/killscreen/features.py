@@ -114,8 +114,9 @@ class MazeView:
         for ghost in self.game.ghosts:
             name = ghost.name
             at = tile_position(self.game, state[f"{name}_x"], state[f"{name}_y"])
-            housed = at not in self.number and 0 <= at[0] < spec.grid_width
-            out = state[f"{name}_state"] == 0 and not housed
+            # In the house, or parked above the maze while Pac-Man dies; the tunnel is neither.
+            away = at not in self.number and (0 <= at[0] < spec.grid_width or at[1] < 0)
+            out = state[f"{name}_state"] == 0 and not away
             scared = bool(state[f"{name}_frightened"])
             reach = self.chase[self._tile(at), self.facing[name]]
             if out and not scared:
@@ -145,8 +146,8 @@ class MazeView:
                 int(inside[dots].sum()) / 30,
             ]
             for _, _, out, scared, reach in ghosts:
-                away = min(int(reach[to]), 30) / 30
-                values += [away, (1 - away) if scared and out else 0.0]
+                far = min(int(reach[to]), 30) / 30
+                values += [far, (1 - far) if scared and out else 0.0]
         for name, at, out, scared, _ in ghosts:
             values += [
                 float(out),
