@@ -84,9 +84,9 @@ Verified API details (0.289):
 - `obs_mode="maze"` returns a float32 vector from `killscreen.features.MazeView`
   (corridor distances to dots and ghosts; 108 values for Pac-Man) and reads the screen
   only when `render_mode` is set. The view is built from the tilemap at the first reset
-  and infers headings from movement, which a reset, a lost life or a new level clears. Checkpoints and recorded
-  examples depend on the meaning and order of its values: changing either means
-  recording and training again.
+  and infers headings from movement, which a reset, a lost life or a new level clears.
+  Checkpoints and recorded examples depend on the meaning and order of its values. After
+  changing either, recompute the examples from their saved states and train again.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -156,7 +156,7 @@ Verified API details (0.289):
   `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
   sticky action or `--policy` played, and `scores` is NaN except on planned steps.
   `--policy` takes maze checkpoints only. Keep its seeds apart from the test seeds:
-  10000-10019, 30000-30099 and 70000-70099.
+  10000-10019, 30000-30099 and 70000-70099, and from 90000-90099, which picks checkpoints.
 
 ## Training and gate conventions (milestone 4)
 
@@ -179,12 +179,13 @@ Verified API details (0.289):
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result: champion (`ppo_clear` at 0.5M steps) clears level 1 in 9 of 100
-  games (seeds 30000-30099, sticky 0.25, delay 30): 6,798 / 232 level 1 dots. Reward and
-  learning-rate stages are in the README. Resume at lr 5e-5; 2.5e-4 sets the
-  policy back.
-- Donkey Kong is on hold until Pac-Man reaches the kill screen. Train one run at
-  a time. CPU training works at ~600 steps/s (`OMP_NUM_THREADS=14`, GPU hidden).
+- Known result: the best agent uses the maze view, copied the planner and had three
+  correction rounds. On seeds 70000-70099 it reaches level 2 with two or more lives in
+  63 of 100 games and clears level 2 in 38. PPO from it (5M steps, lr 5e-5) got 47. The
+  gate's champion (`ppo_clear` at 0.5M steps) is older and weaker. Resume at lr 5e-5 or
+  less; 2.5e-4 set the policy back.
+- Pac-Man training is paused. Train one run at a time. On the CPU (GPU hidden) PPO runs
+  at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and ~2,700 from the maze view.
 
 ## LLM distillation / Flywheel (milestone 6)
 
