@@ -37,7 +37,48 @@ def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
         returns[i] = total
     live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     level = np.array([s["level"] for s in states[:-1]])
+    rows.setdefault("scores", np.full((len(returns), len(game.actions)), np.nan, np.float32))
     return {**rows, "returns": returns, "live": live, "level": level}
+
+
+def action_targets(actions: torch.Tensor, scores: torch.Tensor, temperature: float) -> torch.Tensor:
+    """Probabilities to copy: shared by score where the planner scored the moves, else the action.
+
+    Moves without a score are closed, so they get none.
+    """
+    chosen = nn.functional.one_hot(actions, scores.shape[1]).float()
+    scored = scores.isfinite()
+    shared = (scores.where(scored, -torch.inf) / temperature).softmax(1)
+    return torch.where(scored.any(1, keepdim=True), shared, chosen)
+
+
+def mirror(
+    pixels: torch.Tensor,
+    ram: torch.Tensor,
+    targets: torch.Tensor,
+    columns: list[int],
+    swapped: list[int],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The same moments with left and right exchanged. The maze is its own mirror image."""
+    ram = ram.clone()
+    # A sprite at x is drawn as far from the middle as one at 256 - x; RAM holds x / 255.
+    ram[:, columns] = (256 / 255 - ram[:, columns]).clamp(0, 1)
+    return pixels.flip(-1), ram, targets[:, swapped]
+
+
+def shift(pixels: torch.Tensor, by: int) -> torch.Tensor:
+    """Each stack moved up to `by` pixels each way, its edges repeated to fill the gap."""
+    n, _, h, w = pixels.shape
+    padded = nn.functional.pad(pixels.float(), (by,) * 4, mode="replicate")
+    rows, cols = torch.randint(0, 2 * by + 1, (2, n, 1), device=pixels.device)
+    rows = rows + torch.arange(h, device=pixels.device)
+    cols = cols + torch.arange(w, device=pixels.device)
+    each = torch.arange(n, device=pixels.device)[:, None, None]
+    return (
+        padded.transpose(1, 2)
+        .transpose(2, 3)[each, rows[:, :, None], cols[:, None, :]]
+        .permute(0, 3, 1, 2)
+    )
 
 
 def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
@@ -68,6 +109,19 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=512)
     parser.add_argument("--learning-rate", type=float, default=2.5e-4)
     parser.add_argument("--gamma", type=float, default=0.995)
+    parser.add_argument("--weight-decay", type=float, default=0.0)
+    parser.add_argument(
+        "--augment", action="store_true", help="mirror half the examples and shift them all"
+    )
+    parser.add_argument(
+        "--score-temperature",
+        type=float,
+        default=4.0,
+        help="planner score gap, in dots, that makes a move e times less likely to be copied",
+    )
+    parser.add_argument(
+        "--scored-only", action="store_true", help="train only on steps the planner scored"
+    )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     device = auto_device()
@@ -89,10 +143,13 @@ def main() -> None:
     frames = torch.cat([torch.from_numpy(np.array(g["frames"])) for g in games]).to(device)
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
-        for name in ("ram", "actions", "returns", "live", "level")
+        for name in ("ram", "actions", "scores", "returns", "live", "level")
     }
     test, first = torch.from_numpy(test).to(device), torch.from_numpy(first).to(device)
-    train_rows = torch.nonzero(data["live"] & ~test).squeeze(1)
+    data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
+    scored = data["scores"].isfinite().any(1)
+    use = data["live"] & (scored | (not args.scored_only))
+    train_rows = torch.nonzero(use & ~test).squeeze(1)
     test_rows = torch.nonzero(data["live"] & test).squeeze(1)
     print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
 
@@ -114,26 +171,37 @@ def main() -> None:
         if start_meta["downscale"] != meta["downscale"]:
             raise SystemExit("checkpoint and examples use different downscale settings")
         model.load_state_dict(start.state_dict())
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, eps=1e-5)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=args.learning_rate, eps=1e-5, weight_decay=args.weight_decay
+    )
+    columns = [i for i, key in enumerate(games[0]["keys"].tolist()) if key.endswith("_x")]
+    names = game.action_names()
+    sides = {"left": "right", "right": "left"}
+    swapped = [names.index(sides.get(name, name)) for name in names]
 
     def batch(rows: torch.Tensor) -> dict[str, torch.Tensor]:
         return {"pixels": frames[stack_index(rows, first)], "ram": data["ram"][rows]}
 
     def report(update: int) -> None:
         with torch.no_grad():
-            right = torch.cat(
-                [
-                    model.actor(batch(rows)).argmax(1) == data["actions"][rows]
-                    for rows in test_rows.split(4096)
-                ]
-            )
+            logits = torch.cat([model.actor(batch(rows)) for rows in test_rows.split(4096)])
+        picked = logits.argmax(1)
+        right = picked == data["actions"][test_rows]
         one = data["level"][test_rows] == 0
+        worth = data["scores"][test_rows]
+        lost = worth.nan_to_num(-torch.inf).amax(1) - worth.gather(1, picked[:, None]).squeeze(1)
+        lost = lost[lost.isfinite()]
         print(
             json.dumps(
                 {
                     "update": update,
                     "test_accuracy": round(right.float().mean().item(), 4),
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
+                    "test_loss": round(
+                        nn.functional.cross_entropy(logits, data["targets"][test_rows]).item(), 4
+                    ),
+                    # How much worse the picked move was than the planner's best, in dots.
+                    "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
                 }
             ),
             flush=True,
@@ -144,8 +212,16 @@ def main() -> None:
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
         rows = train_rows[torch.randint(len(train_rows), (args.batch,), device=device)]
-        obs = batch(rows)
-        policy_loss = nn.functional.cross_entropy(model.actor(obs), data["actions"][rows])
+        obs, targets = batch(rows), data["targets"][rows]
+        if args.augment:
+            pixels, ram = shift(obs["pixels"], 3), obs["ram"]
+            flip = torch.rand(len(rows), device=device) < 0.5
+            pixels[flip], flipped, targets[flip] = mirror(
+                pixels[flip], ram[flip], targets[flip], columns, swapped
+            )
+            ram[flip] = flipped
+            obs = {"pixels": pixels, "ram": ram}
+        policy_loss = nn.functional.cross_entropy(model.actor(obs), targets)
         value_loss = 0.5 * ((model.get_value(obs) - data["returns"][rows]) ** 2).mean()
         optimizer.zero_grad()
         (policy_loss + 0.5 * value_loss).backward()
