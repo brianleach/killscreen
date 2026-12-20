@@ -88,24 +88,36 @@ def _examples(folder, game, downscale):
         np.save(folder / name / "downscale.npy", np.array(downscale))
 
 
-def _checkpoint(path, downscale):
+def _maze_examples(folder, game):
+    """The layout plan_games.py writes: the maze view and move scores, no frames."""
+    for name in ("a", "b"):
+        (folder / name).mkdir(parents=True)
+        _save_states(folder / name, game, [{}, {"score": 10}, {"score": 20}])
+        np.save(folder / name / "maze.npy", np.array([[0.5] * 6, [-0.5] * 6], dtype=np.float32))
+        np.save(folder / name / "actions.npy", np.array([3, 2]))
+        scores = np.full((2, 5), np.nan, dtype=np.float32)
+        scores[0, [1, 3]] = 1.0, 3.0
+        np.save(folder / name / "scores.npy", scores)
+
+
+PIXELS = {"obs_mode": "pixels+ram", "obs_shape": [4, 84, 84], "ram_dim": 3}
+MAZE = {"obs_mode": "maze", "obs_shape": [6], "ram_dim": 0}
+
+
+def _checkpoint(path, downscale, kind=PIXELS):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
-    meta = {
-        "obs_mode": "pixels+ram",
-        "obs_shape": [4, 84, 84],
-        "ram_dim": 3,
-        "n_actions": 5,
-        "downscale": downscale,
-    }
+    meta = kind | {"n_actions": 5, "downscale": downscale}
     model = ActorCritic(_space_from_meta(meta), 5)
     save_checkpoint(str(path), model, PPOConfig(), meta=meta)
     return model
 
 
-def _pretrain(monkeypatch, tmp_path, start):
-    argv = ["pretrain.py", "--examples", str(tmp_path / "games"), "--holdout", "b"]
-    argv += ["--out", str(tmp_path / "out.pt"), "--resume", str(start), "--updates", "0"]
+def _pretrain(monkeypatch, tmp_path, start, updates=0, extra=()):
+    argv = ["pretrain.py", "--examples", str(tmp_path / "games"), "--holdout", "b", *extra]
+    argv += ["--out", str(tmp_path / "out.pt"), "--updates", str(updates), "--batch", "4"]
+    if start:
+        argv += ["--resume", str(start)]
     monkeypatch.setattr("sys.argv", argv)
     monkeypatch.setattr(pretrain, "auto_device", lambda: "cpu")
     pretrain.main()
@@ -136,3 +148,35 @@ def test_targets_follow_the_scores_and_fall_back_to_the_action():
     assert targets[0, 1] == targets[0, 3] > targets[0, 4] > 0
     assert targets[0, 0] == targets[0, 2] == 0
     assert targets[1].tolist() == [0, 0, 1, 0, 0]
+
+
+def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    _pretrain(monkeypatch, tmp_path, None, updates=300)
+    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    model, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == ("maze", [6], 0)
+    assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == 3
+    assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
+
+
+def test_scored_only_leaves_out_the_steps_the_planner_did_not_score(tmp_path, monkeypatch, capsys):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    _pretrain(monkeypatch, tmp_path, None, extra=["--scored-only"])
+    assert "2 games, 1 training steps, 2 test steps" in capsys.readouterr().out
+
+
+def test_resume_works_for_maze_examples_and_refuses_a_pixel_checkpoint(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    start = _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt")
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    for name, weights in start.state_dict().items():
+        assert torch.equal(saved.state_dict()[name], weights)
+    _checkpoint(tmp_path / "pixels.pt", "area")
+    with pytest.raises(SystemExit, match="obs_mode=pixels"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "pixels.pt")

@@ -81,6 +81,12 @@ Verified API details (0.289):
   channel-first `(stack_frames, H, W)` uint8. `obs_mode="pixels+ram"` returns a
   Dict with `pixels` plus `ram` float32 features normalized to [0, 1] by each
   field's max representable value.
+- `obs_mode="maze"` returns a float32 vector from `killscreen.features.MazeView`
+  (corridor distances to dots and ghosts; 108 values for Pac-Man) and reads the screen
+  only when `render_mode` is set. The view is built from the tilemap at the first reset
+  and infers headings from movement, which every reset clears. Checkpoints and recorded
+  examples depend on the meaning and order of its values: changing either means
+  recording and training again.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -139,14 +145,17 @@ Verified API details (0.289):
   Pac-Man to the nearest dot. Steps that eat a dot or jump more than two tiles (a
   respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
 
-- `killscreen.planner` needs `include_vram=True` and plans with `save_state` /
-  `load_state` on the env's own bridge. A load runs one frame with whatever input was
+- `killscreen.planner` needs the tilemap (`include_vram=True` or `obs_mode="maze"`)
+  and plans with `save_state` / `load_state` on the env's own bridge. A load runs one frame with whatever input was
   last held, so the planner holds the env's last action before every load, and the game
   resumes a frame after the observation the plan was made for. It tracks tiles, where
   "left" is column + 1. It plays about 4 env steps/s per process.
-- `plan_games.py` writes the folders `import_recordings.py` does, to `data/plans`
-  (gitignored); never commit them. The saved action is the planner's, not the one a
-  sticky action or `--policy` played. Keep its seeds apart from the test seeds:
+- `plan_games.py` writes `{maze,actions,scores,states,keys}.npy` per game to
+  `data/plans` (gitignored); never commit them. `import_recordings.py` still writes
+  frames and RAM; `pretrain.py` reads either layout, one per run, and saves a maze or a
+  `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
+  sticky action or `--policy` played, and `scores` is NaN except on planned steps.
+  `--policy` takes maze checkpoints only. Keep its seeds apart from the test seeds:
   10000-10019, 30000-30099 and 70000-70099.
 
 ## Training and gate conventions (milestone 4)
@@ -210,7 +219,7 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  distill, eval, PPO)
+  maze view, planner, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)

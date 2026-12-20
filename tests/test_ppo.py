@@ -239,3 +239,46 @@ def test_life_loss_ends_return_needs_lives():
     config = PPOConfig(total_timesteps=3, num_steps=3, device="cpu", life_loss_ends_return=True)
     with pytest.raises(ValueError, match="lives"):
         train(lambda: gym.vector.SyncVectorEnv([_ThreeStepEnv]), config)
+
+
+class _VectorEnv(gym.Env):
+    """Three-step episodes whose observation is a float vector, with a new value every step."""
+
+    observation_space = gym.spaces.Box(-np.inf, np.inf, shape=(3,), dtype=np.float32)
+    action_space = gym.spaces.Discrete(2)
+    given: list[float] = []
+
+    def _result(self):
+        self.t += 1
+        value = -0.75 + 0.01 * len(self.given)
+        self.given.append(value)
+        info = {"score": 0, "level_display": 1, "dots_eaten": 0, "ghosts_eaten": 0}
+        return np.full(3, value, dtype=np.float32), info
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.t = 0
+        return self._result()
+
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 9, False, info
+
+
+def test_train_learns_from_the_float_vector_the_env_gave(monkeypatch):
+    trained = []
+    original = ActorCritic.get_action_and_value
+
+    def spy(self, obs, action=None):
+        if action is not None:
+            assert obs.dtype == torch.float32
+            trained.extend(obs[:, 0].tolist())
+        return original(self, obs, action)
+
+    monkeypatch.setattr(ActorCritic, "get_action_and_value", spy)
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=4, update_epochs=1, num_minibatches=1, device="cpu"
+    )
+    train(lambda: gym.vector.SyncVectorEnv([_VectorEnv]), config)
+    assert sorted(trained) == pytest.approx(_VectorEnv.given[:8])

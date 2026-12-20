@@ -1,8 +1,8 @@
 """Single-file CleanRL-style PPO.
 
 Decoupled from the Killscreen env package: this module only knows Gymnasium
-vector envs (Box pixel observations, or a Dict with "pixels" and "ram") and
-PyTorch. Any pipeline can drive it with its own env factory.
+vector envs (Box pixel observations, a Dict with "pixels" and "ram", or a
+plain float vector) and PyTorch. Any pipeline can drive it with its own env factory.
 """
 
 from __future__ import annotations
@@ -221,16 +221,15 @@ def train(
     start_time = time.perf_counter()
     last_checkpoint = 0
 
-    obs_shape = env.single_observation_space
-    if isinstance(obs_shape, gym.spaces.Dict):
-        buf_obs: Any = {
-            k: torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.uint8)
-            if v.dtype == np.uint8
-            else torch.zeros((config.num_steps, num_envs, *v.shape), dtype=torch.float32)
-            for k, v in obs_shape.spaces.items()
-        }
+    def rollout(space: gym.Space) -> torch.Tensor:
+        dtype = torch.uint8 if space.dtype == np.uint8 else torch.float32
+        return torch.zeros((config.num_steps, num_envs, *space.shape), dtype=dtype)
+
+    obs_space = env.single_observation_space
+    if isinstance(obs_space, gym.spaces.Dict):
+        buf_obs: Any = {k: rollout(v) for k, v in obs_space.spaces.items()}
     else:
-        buf_obs = torch.zeros((config.num_steps, num_envs, *obs_shape.shape), dtype=torch.uint8)
+        buf_obs = rollout(obs_space)
     buf_actions = torch.zeros((config.num_steps, num_envs), dtype=torch.long)
     buf_logprobs = torch.zeros((config.num_steps, num_envs))
     buf_rewards = torch.zeros((config.num_steps, num_envs))
@@ -303,11 +302,7 @@ def train(
                     continue
                 fi = final_infos[i] if final_infos is not None else None
                 final_score = fi.get("score") if fi else infos.get("score", [0] * num_envs)[i]
-                final_level = (
-                    fi.get("level_display", fi.get("level"))
-                    if fi
-                    else int(cur_level[i])
-                )
+                final_level = fi.get("level_display", fi.get("level")) if fi else int(cur_level[i])
                 highest = max(int(ep_highest_level[i]), int(final_level or 0))
                 record = {
                     "type": "episode",
