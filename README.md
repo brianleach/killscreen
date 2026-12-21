@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 134 tests; some need the ROMs or torch
+uv run pytest                          # 139 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -455,23 +455,38 @@ format fixes, all in the format rather than in the game:
   correct for both.
 
 Results (20 held-out seeds 10000-10019, max 3,000 steps; random baseline uses
-random actions, PPO rows use the seeded stochastic policy because greedy DK
-policies are degenerate):
+random actions, the other rows use the seeded stochastic policy). The first two PPO rows used no sticky actions or start
+delay; rows from `dkong_combo` onward use the default sticky 0.25 and start delay
+30. True height excludes jumps; the old 14.3 and 15.6 px heights were jump height.
 
-| policy | score | max height reached (px) | steps | highest level |
-|---|---:|---:|---:|---:|
-| random | 65.0 | - | 540 | 1.0 |
-| PPO, score-only reward (800k steps) | 195 ± 43 | 14.3 | 709 | 1.0 |
-| PPO, score + height shaping (800k steps) | 205 ± 29 | 15.6 | 772 | 1.0 |
+| policy | score | true height (px) | ladder games | screens cleared | notes |
+|---|---:|---:|---:|---:|---|
+| random | 65.0 | - | - | - | 20 games |
+| PPO, score-only reward (800k steps) | 195 ± 43 | - | - | - | old settings |
+| PPO, score + height shaping (800k steps) | 205 ± 29 | - | - | - | old settings |
+| PPO with combined jump actions (1.2M steps) | 120 ± 24 | 4.6 | 5/20 | 0 | pixels+ram |
+| PPO with dkong RAM view (1.2M steps) | 165 ± 37 | 3.2 | 6/20 | 0 | best checkpoint 190 ± 34 |
+| teacher imitation (dkong RAM view) | 225 ± 33 | 112.2 | 20/20 | 0 | 94% holdout action accuracy |
+| PPO fine-tuned from the teacher (1.2M steps) | 410 ± 45 | 114.5 | 20/20 | 0 | best result so far |
 
 ± is the standard error over the 20 seeds; `scripts/eval_dk_sample.py`
-reproduces the PPO rows. Shaping (potential on `mario_y`, scale -1) made no
-measurable difference to the held-out score, and neither run learned to climb ladders or clear a screen, and both greedy
-policies are degenerate (always `right`). Donkey Kong's ladders need a
-specific `up` at the right column; 800k steps of exploration did not find
-them. The gate kept the unshaped champion because both candidates scored 0
-under greedy play. This is an honest miss of the milestone's "show before and
-after" goal.
+reproduces the sampled PPO rows and reports ladder and height metrics. Shaping
+alone made no measurable difference, and combined actions alone did not get the
+agent up a girder. A compact RAM view (`obs_mode="dkong"`) with Mario, barrels,
+fireballs and the ladder table, plus a small hand-written level-1 teacher
+(`scripts/collect_dkong_teacher.py`), was the change that worked: imitation
+climbs in every test game. PPO from that checkpoint raises the score from 225 to
+410 but not the height (114.5 px against 112.2). The 410 row is the last
+checkpoint of the run; the two earlier ones scored 360 and 405 on the same
+seeds. Greedy play scores 0 for the first four PPO rows, 280 for the imitation
+policy and 385 for the fine-tuned one, which the gate promoted to
+`checkpoints/dkong_champion.pt`. No agent has cleared a screen yet. The
+teacher they copied never showed the way: it went up the broken ladder at x=107,
+where Mario stops about 145 px above the start. The teacher script now takes the full ladder
+at x=203 and cleared the first screen in 2 of 12 trial games; the examples and
+checkpoints have not been remade with it. The old `pixels+ram` checkpoints no
+longer match the current game definition because the ladder and jump RAM fields
+changed `state_keys()`.
 
 ## Known limitations
 

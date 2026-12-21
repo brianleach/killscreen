@@ -39,11 +39,16 @@ def test_dkong_definition_loads():
         "mario_x",
         "mario_y",
         "mario_jumping",
+        "mario_jump_frames",
+        "oil_lit",
         "bonus_left",
         "barrel_0_status",
         "barrel_9_y",
         "fireball_0_x",
         "fireball_4_status",
+        "ladder_pos_0_x",
+        "ladder_y0_20_y",
+        "ladder_y1_20_y",
     ):
         assert expected in keys
     assert game.reward.potential_field == "mario_y"

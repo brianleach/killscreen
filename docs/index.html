@@ -90,7 +90,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
     <p><a href="#pac-man">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
-    <p><a href="#donkey-kong">Donkey Kong</a> is the second game. It breaks at level 22. No agent has climbed past the first girder yet.</p>
+    <p><a href="#donkey-kong">Donkey Kong</a> is the second game. It breaks at level 22. Its agent now climbs ladders, but has not cleared the first screen yet.</p>
     <nav class="links" aria-label="Project links">
       <a href="#pac-man">Pac-Man results</a>
       <a href="#donkey-kong">Donkey Kong status</a>
@@ -242,17 +242,20 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 <section class="band soft" id="donkey-kong"><div class="in">
   <h2>Donkey Kong: the second game is still an open problem</h2>
   <p>Donkey Kong is the second game in Killscreen. Its kill screen is level 22, where a one-byte bonus calculation overflows. The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>So far no agent has climbed past the first girder. Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. The greedy policies are degenerate, so these rows sample the policy instead.</p>
+  <p>Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. Adding a compact RAM view and a small hand-written teacher changed that: the imitation agent climbs in every test game, and PPO from there raises the score further, though not the height. No agent has cleared a screen yet. These rows sample the policy.</p>
   <table>
-    <thead><tr><th>policy</th><th>score</th><th>result</th></tr></thead>
+    <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
     <tbody>
-      <tr><td>Random actions</td><td>65</td><td>20 games</td></tr>
-      <tr><td>PPO, score-only (800k steps)</td><td>195 ± 43</td><td>no girder climbed</td></tr>
-      <tr><td>PPO, score + height shaping (800k steps)</td><td>205 ± 29</td><td>no girder climbed</td></tr>
-      <tr><td>PPO with combined jump actions (1.2M steps)</td><td>120 ± 24</td><td>reached a ladder in 5 of 20 games, climbed about 5 px on average, no screens cleared</td></tr>
+      <tr><td>Random actions</td><td>65</td><td>-</td><td>-</td><td>-</td></tr>
+      <tr><td>PPO, score-only (800k steps)</td><td>195 ± 43</td><td>-</td><td>-</td><td>-</td></tr>
+      <tr><td>PPO, score + height shaping (800k steps)</td><td>205 ± 29</td><td>-</td><td>-</td><td>-</td></tr>
+      <tr><td>PPO with combined jump actions (1.2M steps)</td><td>120 ± 24</td><td>4.6</td><td>5/20</td><td>0</td></tr>
+      <tr><td>PPO with dkong RAM view (1.2M steps)</td><td>165 ± 37</td><td>3.2</td><td>6/20</td><td>0</td></tr>
+      <tr><td>Teacher imitation (dkong RAM view)</td><td>225 ± 33</td><td>112.2</td><td>20/20</td><td>0</td></tr>
+      <tr><td>PPO fine-tuned from the teacher (1.2M steps)</td><td>410 ± 45</td><td>114.5</td><td>20/20</td><td>0</td></tr>
     </tbody>
   </table>
-  <p class="note">PPO rows use the sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; the combined-action row used the default sticky actions and start delay. Under those defaults the older checkpoints score 220 ± 39 and 250 ± 49, so the combined-action run is worse on score, though it reaches ladders more often. Greedy play scores 0 for all of them.</p>
+  <p class="note">Sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; later rows use the default sticky actions and start delay. True height excludes jumps; the old 14.3 and 15.6 px figures were jump height. Greedy play scores 0 for the first four PPO rows, 280 for the imitation agent and 385 for the fine-tuned one.</p>
   <div class="two">
     <div>
       <h3>What the game does</h3>
@@ -261,9 +264,10 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     </div>
     <div>
       <h3>What we tried</h3>
-      <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. We also added height shaping on Mario's Y position.</p>
+      <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
+      <p>A compact RAM view now gives the agent Mario's state, the ten barrels, five fireballs and the ladder table. We also wrote a small level-1 teacher that follows the ladder route, jumps barrels and waits when a barrel is above a ladder, then trained a policy to copy it and fine-tuned with PPO.</p>
       <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
-      <p>The current result is an honest miss. The agent can reach a ladder but does not yet climb it or clear a screen.</p>
+      <p>The current result is still short of clearing a screen, but the agent now climbs ladders in every test game and reaches about 115 px above the start. The teacher it copied never showed the way further: it went up a broken ladder and stopped there. The teacher has since been fixed and cleared the first screen in 2 of 12 trial games, but no agent has been trained on it yet.</p>
     </div>
   </div>
 </div></section>
