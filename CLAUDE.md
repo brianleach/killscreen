@@ -267,7 +267,12 @@ Verified API details (0.289):
   scores 235 on average (0-1000, 0 in 23 games). `checkpoints/teach/dkong_view.pt`
   (30k updates) matches it at 94% action accuracy and evaluates at score 225 sampled
   and 280 greedy, height 112.2 and 114.2, ladder steps 319 and 341, ladder in 20/20
-  games either way, no screens cleared yet.
+  games either way, no screens cleared yet. Those games and checkpoints were made
+  with a route that went up the broken ladder at x=107 (ladder table slot 19), where
+  Mario stops near y=95 (the 143-147 px heights in the saved evals), so the teacher
+  never showed the way past it. The route now uses the
+  full ladder at x=203; with it the teacher cleared the first screen in 2 of 12 games
+  (seeds 80000-80011). The examples and checkpoints have not been remade.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped

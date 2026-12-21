@@ -480,7 +480,11 @@ climbs in every test game. PPO from that checkpoint raises the score from 225 to
 checkpoint of the run; the two earlier ones scored 360 and 405 on the same
 seeds. Greedy play scores 0 for the first four PPO rows, 280 for the imitation
 policy and 385 for the fine-tuned one, which the gate promoted to
-`checkpoints/dkong_champion.pt`. No agent has cleared a screen yet. The old `pixels+ram` checkpoints no
+`checkpoints/dkong_champion.pt`. No agent has cleared a screen yet. The
+teacher they copied never showed the way: it went up the broken ladder at x=107,
+where Mario stops about 145 px above the start. The teacher script now takes the full ladder
+at x=203 and cleared the first screen in 2 of 12 trial games; the examples and
+checkpoints have not been remade with it. The old `pixels+ram` checkpoints no
 longer match the current game definition because the ladder and jump RAM fields
 changed `state_keys()`.
 
