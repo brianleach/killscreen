@@ -140,6 +140,7 @@ def main() -> None:
     print(f"score          mean {summary['mean_score']:.1f}  median {summary['median_score']:.1f}")
     print(
         f"dots eaten     mean {summary['mean_dots_eaten']:.1f}  "
+        f"level 1 dots mean {summary['mean_level1_dots']:.1f}  "
         f"ghosts eaten mean {summary['mean_ghosts_eaten']:.2f}"
     )
     print(
