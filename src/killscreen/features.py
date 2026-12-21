@@ -180,6 +180,7 @@ class MazeView:
                     queue.append(ahead)
         return room
 
+
 def _record_count(game: GameDef, prefix: str) -> int:
     indices = set()
     head = prefix + "_"
@@ -251,4 +252,3 @@ class DkongView:
             else:
                 values += [0.0, 0.0, 0.0, 0.0]
         return np.array(values, dtype=np.float32)
-

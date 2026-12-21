@@ -186,14 +186,15 @@ def _dkong_examples(folder, game):
             "mario_y": 240,
             "lives": 3,
         }
-        states = [state, state | {"score": 10}, state | {"score": 20}]
+        dying = state | {"step": 0x0D, "mario_alive": 0}
+        states = [state, state | {"score": 10}, dying, dying]
         np.save(folder / name / "keys.npy", np.array(keys))
         np.save(folder / name / "states.npy", np.array([[s[k] for k in keys] for s in states]))
         np.save(
             folder / name / "dkong.npy",
-            np.zeros((2, dkong_feature_count(game)), dtype=np.float32),
+            np.zeros((3, dkong_feature_count(game)), dtype=np.float32),
         )
-        np.save(folder / name / "actions.npy", np.array([1, 2]))
+        np.save(folder / name / "actions.npy", np.array([1, 2, 0]))
 
 
 def test_dkong_examples_train_a_dkong_policy(tmp_path, monkeypatch, capsys):

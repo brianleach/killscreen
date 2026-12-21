@@ -242,7 +242,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 <section class="band soft" id="donkey-kong"><div class="in">
   <h2>Donkey Kong: the second game is still an open problem</h2>
   <p>Donkey Kong is the second game in Killscreen. Its kill screen is level 22, where a one-byte bonus calculation overflows. The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. Adding a compact RAM view and a small hand-written teacher changed that: the imitation agent climbs in every test game, and PPO from there raises the score further. No agent has cleared a screen yet. The greedy policies are degenerate, so these rows sample the policy instead.</p>
+  <p>Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. Adding a compact RAM view and a small hand-written teacher changed that: the imitation agent climbs in every test game, and PPO from there raises the score further, though not the height. No agent has cleared a screen yet. These rows sample the policy.</p>
   <table>
     <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
     <tbody>
@@ -255,7 +255,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <tr><td>PPO fine-tuned from the teacher (1.2M steps)</td><td>410 ± 45</td><td>114.5</td><td>20/20</td><td>0</td></tr>
     </tbody>
   </table>
-  <p class="note">Sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; later rows use the default sticky actions and start delay. True height excludes jumps; the old 14.3 and 15.6 px figures were jump height. Greedy play scores 0 for all of them.</p>
+  <p class="note">Sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; later rows use the default sticky actions and start delay. True height excludes jumps; the old 14.3 and 15.6 px figures were jump height. Greedy play scores 0 for the first four PPO rows, 280 for the imitation agent and 385 for the fine-tuned one.</p>
   <div class="two">
     <div>
       <h3>What the game does</h3>

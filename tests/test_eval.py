@@ -116,7 +116,7 @@ def test_run_episode_records_lives_and_dots_by_level():
 
 
 class _DKEnv:
-    """Jump, climb, then clear the screen; only the climb counts as height."""
+    """Jump, climb, clear the screen, then die; only the climb counts as height."""
 
     def __init__(self):
         self.state = {
@@ -140,21 +140,23 @@ class _DKEnv:
     def step(self, action):
         self.t += 1
         if self.t == 1:
-            self.state = self.state | {"mario_y": 227, "mario_jumping": 1}
+            self.state = self.state | {"mario_y": 200, "mario_jumping": 1}
         elif self.t == 2:
             self.state = self.state | {
                 "mario_y": 220,
                 "mario_jumping": 0,
                 "mario_on_ladder": 1,
             }
-        else:
+        elif self.t == 3:
             self.state = self.state | {
                 "mario_y": 210,
                 "mario_on_ladder": 0,
                 "screen": 2,
             }
+        else:
+            self.state = self.state | {"mario_y": 0, "mario_alive": 0}
         self.last_state = self.state
-        return 0, 0.0, self.t >= 3, False, {
+        return 0, 0.0, self.t >= 4, False, {
             "score": 0,
             "dots_eaten": 0,
             "ghosts_eaten": 0,

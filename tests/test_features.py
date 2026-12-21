@@ -119,6 +119,7 @@ def test_env_gives_the_maze_view_and_starts_each_game_afresh():
     finally:
         env.close()
 
+
 def _dkong_state():
     game = resolve_game("dkong")
     state = dict.fromkeys(game.state_keys(), 0)
@@ -183,4 +184,3 @@ def test_env_gives_the_dkong_view():
         assert not np.array_equal(obs, moved)
     finally:
         env.close()
-
