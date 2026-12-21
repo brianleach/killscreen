@@ -115,6 +115,64 @@ def test_run_episode_records_lives_and_dots_by_level():
     assert result["highest_level"] == 2 and result["terminated"] is True
 
 
+class _DKEnv:
+    """Jump, climb, then clear the screen; only the climb counts as height."""
+
+    def __init__(self):
+        self.state = {
+            "mario_y": 240,
+            "mario_alive": 1,
+            "mario_jumping": 0,
+            "mario_on_ladder": 0,
+            "screen": 1,
+        }
+        self.last_state = self.state
+
+    def reset(self, *, seed=None):
+        self.t = 0
+        return 0, {
+            "score": 0,
+            "dots_eaten": 0,
+            "ghosts_eaten": 0,
+            "level_display": 1,
+        }
+
+    def step(self, action):
+        self.t += 1
+        if self.t == 1:
+            self.state = self.state | {"mario_y": 227, "mario_jumping": 1}
+        elif self.t == 2:
+            self.state = self.state | {
+                "mario_y": 220,
+                "mario_jumping": 0,
+                "mario_on_ladder": 1,
+            }
+        else:
+            self.state = self.state | {
+                "mario_y": 210,
+                "mario_on_ladder": 0,
+                "screen": 2,
+            }
+        self.last_state = self.state
+        return 0, 0.0, self.t >= 3, False, {
+            "score": 0,
+            "dots_eaten": 0,
+            "ghosts_eaten": 0,
+            "level_display": 1,
+        }
+
+
+def test_run_episode_records_dk_height_ladders_and_screens():
+    result = run_episode(_DKEnv(), lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["max_height"] == 30
+    assert result["ladder_steps"] == 1
+    assert result["screens_cleared"] == 1
+    summary = summarize([result])
+    assert summary["mean_max_height"] == 30.0
+    assert summary["episodes_with_ladder"] == 1
+    assert summary["mean_screens_cleared"] == 1.0
+
+
 def test_summarize_aggregates():
     eps = [
         {

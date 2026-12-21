@@ -67,7 +67,7 @@ def main() -> None:
     parser.add_argument("--out", default=None, help="optional JSON summary path")
     # Used only for the random policy; checkpoints carry their own env settings.
     parser.add_argument(
-        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze"]
+        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze", "dkong"]
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -153,6 +153,17 @@ def main() -> None:
         f"clean level 1 {summary['clean_level1']}  "
         f"level 2 cleared {summary['level2_clears']}"
     )
+    if (
+        summary["mean_max_height"]
+        or summary["mean_ladder_steps"]
+        or summary["mean_screens_cleared"]
+    ):
+        print(
+            f"true height mean {summary['mean_max_height']:.1f}  "
+            f"ladder steps mean {summary['mean_ladder_steps']:.1f}  "
+            f"games with ladder {summary['episodes_with_ladder']}/{len(seeds)}  "
+            f"screens cleared mean {summary['mean_screens_cleared']:.2f}"
+        )
     print(
         f"return         mean {summary['mean_return']:.1f}  "
         f"per-seed highest levels: {[e['highest_level'] for e in summary['episodes']]}"

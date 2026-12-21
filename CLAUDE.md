@@ -90,9 +90,10 @@ Verified API details (0.289):
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
   starts). `summarize` and `scripts/eval_policy.py` report `level1_clears`,
   `two_plus_lives`, `clean_level1` and `level2_clears` from it, plus `mean_level1_dots`
-  from `dots_by_level`. `eval_policy.py --workers N` evaluates a checkpoint's seeds in
-  parallel; use `--sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps
-  30000` for the 100-game Pac-Man tests.
+  from `dots_by_level`. It also records `max_height` (excluding jumps), `ladder_steps`
+  and `screens_cleared` from `env.last_state` for Donkey Kong. `eval_policy.py
+  --workers N` evaluates a checkpoint's seeds in parallel; use `--sticky-action-prob
+  0.25 --start-delay-max-frames 30 --max-steps 30000` for the 100-game Pac-Man tests.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -239,6 +240,13 @@ Verified API details (0.289):
 - Unshaped baseline definition lives at `data/dkong_unshaped.toml` (score
   only: potential_scale 0, no death/level bonuses), gitignored, regenerated
   from `games/dkong.toml` by zeroing the reward extras.
+- `obs_mode="dkong"` (`killscreen.features.DkongView`, 160 values) reads Mario x/y and
+  action state, bonus/difficulty/oil, ten barrels, five fireballs and the 21-entry
+  ladder table at `$6300` (three `[[ram_records]]` arrays `ladder_pos`, `ladder_y0`,
+  `ladder_y1`), with positions relative to Mario. `mario_jump_frames` and `oil_lit`
+  were added to `[ram]`. The added RAM fields change `state_keys()`, so the old DK
+  `pixels+ram` checkpoints no longer match the current env; re-evaluate only with a
+  matching game file.
 - Combined jump actions: `games/dkong.toml` now has `jump_left` and `jump_right`
   (direction+jump). Research notes live in `arcade-autopsy/docs/games/donkey-kong`
   and its `donkey-kong-*.md` articles: jump is 42 frames / 21 px with no air

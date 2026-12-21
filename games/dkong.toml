@@ -87,9 +87,11 @@ mario_alive = { address = 0x6200 }
 mario_x = { address = 0x6203 }
 mario_y = { address = 0x6205 }
 mario_on_ladder = { address = 0x6215 }
+mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
 mario_past_apex = { address = 0x621F }
+oil_lit = { address = 0x6348 }
 # Bonus timer in hundreds: start value for the screen and current value.
 bonus_start = { address = 0x62B0 }
 bonus_left = { address = 0x62B1 }
@@ -111,6 +113,29 @@ base = 0x6400
 count = 5
 stride = 0x20
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# Ladder table loaded per screen at $6300: 21 slots, three parallel arrays
+# (X, Y endpoint 0, Y endpoint 1), one byte each. X == 0 means empty.
+[[ram_records]]
+name = "ladder_pos"
+base = 0x6300
+count = 21
+stride = 1
+fields = { x = { offset = 0x00 } }
+
+[[ram_records]]
+name = "ladder_y0"
+base = 0x6315
+count = 21
+stride = 1
+fields = { y = { offset = 0x00 } }
+
+[[ram_records]]
+name = "ladder_y1"
+base = 0x632A
+count = 21
+stride = 1
+fields = { y = { offset = 0x00 } }
 
 [reward]
 # Score alone is sparse (100 points per barrel jumped, nothing for climbing).
