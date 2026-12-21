@@ -90,9 +90,10 @@ Verified API details (0.289):
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
   starts). `summarize` and `scripts/eval_policy.py` report `level1_clears`,
   `two_plus_lives`, `clean_level1` and `level2_clears` from it, plus `mean_level1_dots`
-  from `dots_by_level`. `eval_policy.py --workers N` evaluates a checkpoint's seeds in
-  parallel; use `--sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps
-  30000` for the 100-game Pac-Man tests.
+  from `dots_by_level`. It also records `max_height` (excluding jumps), `ladder_steps`
+  and `screens_cleared` from `env.last_state` for Donkey Kong. `eval_policy.py
+  --workers N` evaluates a checkpoint's seeds in parallel; use `--sticky-action-prob
+  0.25 --start-delay-max-frames 30 --max-steps 30000` for the 100-game Pac-Man tests.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -239,6 +240,13 @@ Verified API details (0.289):
 - Unshaped baseline definition lives at `data/dkong_unshaped.toml` (score
   only: potential_scale 0, no death/level bonuses), gitignored, regenerated
   from `games/dkong.toml` by zeroing the reward extras.
+- `obs_mode="dkong"` (`killscreen.features.DkongView`, 160 values) reads Mario x/y and
+  action state, bonus/difficulty/oil, ten barrels, five fireballs and the 21-entry
+  ladder table at `$6300` (three `[[ram_records]]` arrays `ladder_pos`, `ladder_y0`,
+  `ladder_y1`), with positions relative to Mario. `mario_jump_frames` and `oil_lit`
+  were added to `[ram]`. The added RAM fields change `state_keys()`, so the old DK
+  `pixels+ram` checkpoints no longer match the current env; re-evaluate only with a
+  matching game file.
 - Combined jump actions: `games/dkong.toml` now has `jump_left` and `jump_right`
   (direction+jump). Research notes live in `arcade-autopsy/docs/games/donkey-kong`
   and its `donkey-kong-*.md` articles: jump is 42 frames / 21 px with no air
@@ -251,11 +259,34 @@ Verified API details (0.289):
 - MARP DK recordings downloaded to `data/recordings/{zip,inp}` (gitignored) replay
   their inputs on MAME 0.289 but desync and die early, so they are route/timing
   references, not exact state-action examples. A self-recorded DK clip replays.
+- `scripts/collect_dkong_teacher.py` generates level-1 demonstrations from a small
+  hand-written teacher (ladder route, barrel jumps, waits for barrels above ladders)
+  into `data/dkong_teacher/` (gitignored) with the `dkong` feature view. `pretrain.py`
+  now accepts `dkong` example folders. Over its 100 recorded games (seeds
+  80000-80099) the teacher climbs 113 px on average (46-143, jumps excluded) and
+  scores 235 on average (0-1000, 0 in 23 games). `checkpoints/teach/dkong_view.pt`
+  (30k updates) matches it at 94% action accuracy and evaluates at score 225 sampled
+  and 280 greedy, height 112.2 and 114.2, ladder steps 319 and 341, ladder in 20/20
+  games either way, no screens cleared yet. Those games and checkpoints were made
+  with a route that went up the broken ladder at x=107 (ladder table slot 19), where
+  Mario stops near y=95 (the 143-147 px heights in the saved evals), so the teacher
+  never showed the way past it. The route now uses the
+  full ladder at x=203; with it the teacher cleared the first screen in 2 of 12 games
+  (seeds 80000-80011). The examples and checkpoints have not been remade.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
   checkpoints scored 220 ± 39 / 250 ± 49 under the same settings. Greedy gate
   still ties at 0. Combined actions alone are not enough.
+- `dkong_view` (1.2M steps, 32 envs, `obs_mode=dkong` from scratch) scored 165 ± 37
+  (best checkpoint 190 ± 34), height 3.2 px, ladder in 6/20; the feature view alone
+  also did not climb meaningfully. `dkong_teach_ppo` (1.2M steps, lr 5e-5, resumed
+  from the teacher imitation checkpoint) scored 410 ± 45, height 114.5 px, ladder
+  steps 285, ladder in 20/20, screens cleared 0. Those are sampled; the
+  height did not move from the imitation checkpoint's 112.2. The greedy gate scored its
+  three checkpoints 335, 335 and 385 and promoted `step_1196032.pt` to
+  `checkpoints/dkong_champion.pt`. Gate reports are under `reports/`;
+  `scripts/eval_dk_sample.py` reproduces these sampled-policy numbers.
 - Scripts accept `--game` as a name (`dkong`) or a TOML path.
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
