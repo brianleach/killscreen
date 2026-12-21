@@ -259,6 +259,13 @@ Verified API details (0.289):
 - MARP DK recordings downloaded to `data/recordings/{zip,inp}` (gitignored) replay
   their inputs on MAME 0.289 but desync and die early, so they are route/timing
   references, not exact state-action examples. A self-recorded DK clip replays.
+- `scripts/collect_dkong_teacher.py` generates level-1 demonstrations from a small
+  hand-written teacher (ladder route, barrel jumps, waits for barrels above ladders)
+  into `data/dkong_teacher/` (gitignored) with the `dkong` feature view. `pretrain.py`
+  now accepts `dkong` example folders. The teacher reaches min_y 95-141 and scores
+  about 200-400; `checkpoints/teach/dkong_view.pt` (30k updates) matches it at
+  94% action accuracy and evaluates at score 225-280, height 112-114, ladder steps
+  ~320-340, ladder in 20/20 sampled games, no screens cleared yet.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
