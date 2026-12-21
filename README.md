@@ -455,8 +455,7 @@ format fixes, all in the format rather than in the game:
   correct for both.
 
 Results (20 held-out seeds 10000-10019, max 3,000 steps; random baseline uses
-random actions, PPO rows use the seeded stochastic policy because greedy DK
-policies are degenerate). The first two PPO rows used no sticky actions or start
+random actions, the other rows use the seeded stochastic policy). The first two PPO rows used no sticky actions or start
 delay; rows from `dkong_combo` onward use the default sticky 0.25 and start delay
 30. True height excludes jumps; the old 14.3 and 15.6 px heights were jump height.
 
@@ -476,8 +475,12 @@ alone made no measurable difference, and combined actions alone did not get the
 agent up a girder. A compact RAM view (`obs_mode="dkong"`) with Mario, barrels,
 fireballs and the ladder table, plus a small hand-written level-1 teacher
 (`scripts/collect_dkong_teacher.py`), was the change that worked: imitation
-climbs in every test game, and PPO from that checkpoint raises the score to
-410. No agent has cleared a screen yet. The old `pixels+ram` checkpoints no
+climbs in every test game. PPO from that checkpoint raises the score from 225 to
+410 but not the height (114.5 px against 112.2). The 410 row is the last
+checkpoint of the run; the two earlier ones scored 360 and 405 on the same
+seeds. Greedy play scores 0 for the first four PPO rows, 280 for the imitation
+policy and 385 for the fine-tuned one, which the gate promoted to
+`checkpoints/dkong_champion.pt`. No agent has cleared a screen yet. The old `pixels+ram` checkpoints no
 longer match the current game definition because the ladder and jump RAM fields
 changed `state_keys()`.
 

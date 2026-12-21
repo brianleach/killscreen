@@ -262,10 +262,12 @@ Verified API details (0.289):
 - `scripts/collect_dkong_teacher.py` generates level-1 demonstrations from a small
   hand-written teacher (ladder route, barrel jumps, waits for barrels above ladders)
   into `data/dkong_teacher/` (gitignored) with the `dkong` feature view. `pretrain.py`
-  now accepts `dkong` example folders. The teacher reaches min_y 95-141 and scores
-  about 200-400; `checkpoints/teach/dkong_view.pt` (30k updates) matches it at
-  94% action accuracy and evaluates at score 225-280, height 112-114, ladder steps
-  ~320-340, ladder in 20/20 sampled games, no screens cleared yet.
+  now accepts `dkong` example folders. Over its 100 recorded games (seeds
+  80000-80099) the teacher climbs 113 px on average (46-143, jumps excluded) and
+  scores 235 on average (0-1000, 0 in 23 games). `checkpoints/teach/dkong_view.pt`
+  (30k updates) matches it at 94% action accuracy and evaluates at score 225 sampled
+  and 280 greedy, height 112.2 and 114.2, ladder steps 319 and 341, ladder in 20/20
+  games either way, no screens cleared yet.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
@@ -275,7 +277,10 @@ Verified API details (0.289):
   (best checkpoint 190 ± 34), height 3.2 px, ladder in 6/20; the feature view alone
   also did not climb meaningfully. `dkong_teach_ppo` (1.2M steps, lr 5e-5, resumed
   from the teacher imitation checkpoint) scored 410 ± 45, height 114.5 px, ladder
-  steps 285, ladder in 20/20, screens cleared 0. Gate reports are under `reports/`;
+  steps 285, ladder in 20/20, screens cleared 0. Those are sampled; the
+  height did not move from the imitation checkpoint's 112.2. The greedy gate scored its
+  three checkpoints 335, 335 and 385 and promoted `step_1196032.pt` to
+  `checkpoints/dkong_champion.pt`. Gate reports are under `reports/`;
   `scripts/eval_dk_sample.py` reproduces these sampled-policy numbers.
 - Scripts accept `--game` as a name (`dkong`) or a TOML path.
 - Do not edit `games/pacman.toml` or the training-imported modules while a

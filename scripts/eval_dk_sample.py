@@ -1,7 +1,8 @@
 """Evaluate Donkey Kong checkpoints with the sampled policy and DK metrics.
 
-Greedy DK policies can be degenerate, so this samples from the policy. It reports
-score, true height (jumps excluded), ladder entries, screens cleared and level.
+It samples from the policy unless --greedy is given: greedy play scores 0 for the
+checkpoints trained without the teacher. It reports score, true height (jumps
+excluded), steps spent on a ladder, screens cleared and level.
 
 Usage: KILLSCREEN_ROM_PATH=... uv run python scripts/eval_dk_sample.py \
     checkpoints/dkong_view/step_1196032.pt --seeds 10000-10019
