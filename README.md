@@ -456,22 +456,30 @@ format fixes, all in the format rather than in the game:
 
 Results (20 held-out seeds 10000-10019, max 3,000 steps; random baseline uses
 random actions, PPO rows use the seeded stochastic policy because greedy DK
-policies are degenerate):
+policies are degenerate). The first two PPO rows used no sticky actions or start
+delay; rows from `dkong_combo` onward use the default sticky 0.25 and start delay
+30. True height excludes jumps; the old 14.3 and 15.6 px heights were jump height.
 
-| policy | score | max height reached (px) | steps | highest level |
-|---|---:|---:|---:|---:|
-| random | 65.0 | - | 540 | 1.0 |
-| PPO, score-only reward (800k steps) | 195 ± 43 | 14.3 | 709 | 1.0 |
-| PPO, score + height shaping (800k steps) | 205 ± 29 | 15.6 | 772 | 1.0 |
+| policy | score | true height (px) | ladder games | screens cleared | notes |
+|---|---:|---:|---:|---:|---|
+| random | 65.0 | - | - | - | 20 games |
+| PPO, score-only reward (800k steps) | 195 ± 43 | - | - | - | old settings |
+| PPO, score + height shaping (800k steps) | 205 ± 29 | - | - | - | old settings |
+| PPO with combined jump actions (1.2M steps) | 120 ± 24 | 4.6 | 5/20 | 0 | pixels+ram |
+| PPO with dkong RAM view (1.2M steps) | 165 ± 37 | 3.2 | 6/20 | 0 | best checkpoint 190 ± 34 |
+| teacher imitation (dkong RAM view) | 225 ± 33 | 112.2 | 20/20 | 0 | 94% holdout action accuracy |
+| PPO fine-tuned from the teacher (1.2M steps) | 410 ± 45 | 114.5 | 20/20 | 0 | best result so far |
 
 ± is the standard error over the 20 seeds; `scripts/eval_dk_sample.py`
-reproduces the PPO rows. Shaping (potential on `mario_y`, scale -1) made no
-measurable difference to the held-out score, and neither run learned to climb ladders or clear a screen, and both greedy
-policies are degenerate (always `right`). Donkey Kong's ladders need a
-specific `up` at the right column; 800k steps of exploration did not find
-them. The gate kept the unshaped champion because both candidates scored 0
-under greedy play. This is an honest miss of the milestone's "show before and
-after" goal.
+reproduces the sampled PPO rows and reports ladder and height metrics. Shaping
+alone made no measurable difference, and combined actions alone did not get the
+agent up a girder. A compact RAM view (`obs_mode="dkong"`) with Mario, barrels,
+fireballs and the ladder table, plus a small hand-written level-1 teacher
+(`scripts/collect_dkong_teacher.py`), was the change that worked: imitation
+climbs in every test game, and PPO from that checkpoint raises the score to
+410. No agent has cleared a screen yet. The old `pixels+ram` checkpoints no
+longer match the current game definition because the ladder and jump RAM fields
+changed `state_keys()`.
 
 ## Known limitations
 

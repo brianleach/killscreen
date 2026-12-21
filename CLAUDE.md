@@ -271,6 +271,12 @@ Verified API details (0.289):
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
   checkpoints scored 220 ± 39 / 250 ± 49 under the same settings. Greedy gate
   still ties at 0. Combined actions alone are not enough.
+- `dkong_view` (1.2M steps, 32 envs, `obs_mode=dkong` from scratch) scored 165 ± 37
+  (best checkpoint 190 ± 34), height 3.2 px, ladder in 6/20; the feature view alone
+  also did not climb meaningfully. `dkong_teach_ppo` (1.2M steps, lr 5e-5, resumed
+  from the teacher imitation checkpoint) scored 410 ± 45, height 114.5 px, ladder
+  steps 285, ladder in 20/20, screens cleared 0. Gate reports are under `reports/`;
+  `scripts/eval_dk_sample.py` reproduces these sampled-policy numbers.
 - Scripts accept `--game` as a name (`dkong`) or a TOML path.
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
