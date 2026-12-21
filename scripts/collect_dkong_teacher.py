@@ -18,8 +18,9 @@ from pathlib import Path
 
 import numpy as np
 
-# (x, y to reach) for the full ladders up the first barrel screen.
-ROUTE = ((203, 211), (115, 181), (131, 149), (91, 117), (107, 84), (147, 56))
+# (x, y to reach) for the full ladders up the first barrel screen. The fifth is the
+# one at x=203: the ladder at x=107 is broken and Mario stops on it near y=95.
+ROUTE = ((203, 211), (115, 181), (131, 149), (91, 117), (203, 87), (147, 56))
 
 
 def teacher_action(state: dict[str, int], target: int, actions: dict[str, int]) -> tuple[int, int]:

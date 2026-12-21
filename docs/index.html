@@ -267,7 +267,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
       <p>A compact RAM view now gives the agent Mario's state, the ten barrels, five fireballs and the ladder table. We also wrote a small level-1 teacher that follows the ladder route, jumps barrels and waits when a barrel is above a ladder, then trained a policy to copy it and fine-tuned with PPO.</p>
       <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
-      <p>The current result is still short of clearing a screen, but the agent now climbs ladders in every test game and reaches about 115 px above the start.</p>
+      <p>The current result is still short of clearing a screen, but the agent now climbs ladders in every test game and reaches about 115 px above the start. The teacher it copied never showed the way further: it went up a broken ladder and stopped there. The teacher has since been fixed and cleared the first screen in 2 of 12 trial games, but no agent has been trained on it yet.</p>
     </div>
   </div>
 </div></section>
