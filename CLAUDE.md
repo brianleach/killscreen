@@ -87,6 +87,11 @@ Verified API details (0.289):
   and infers headings from movement, which a reset, a lost life or a new level clears.
   Checkpoints and recorded examples depend on the meaning and order of its values. After
   changing either, recompute the examples from their saved states and train again.
+- `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
+  starts). `summarize` and `scripts/eval_policy.py` report `level1_clears`,
+  `two_plus_lives`, `clean_level1` and `level2_clears` from it. `eval_policy.py
+  --workers N` evaluates a checkpoint's seeds in parallel; use `--sticky-action-prob
+  0.25 --start-delay-max-frames 30 --max-steps 30000` for the 100-game Pac-Man tests.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -180,13 +185,27 @@ Verified API details (0.289):
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
 - Known result: the best agent uses the maze view, copied the planner and had three
-  correction rounds. On seeds 70000-70099 it reaches level 2 with two or more lives in
-  63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
-  checkpoint the practice seeds picked, 2.0M of 5M steps) got 47. The gate's champion
-  (`ppo_clear` at 0.5M steps) is older and weaker. Resume at lr 5e-5 or less; 2.5e-4 set
-  the policy back.
-- Pac-Man training is paused. Train one run at a time. On the CPU (GPU hidden) PPO runs
-  at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and ~2,700 from the maze view.
+  correction rounds (`checkpoints/teach/maze3.pt`, also copied to
+  `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
+  or more lives in 63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
+  checkpoint the practice seeds picked, 2.0M of 5M steps) got 47; the 4.5M checkpoint
+  got 53. The gate's champion (`ppo_clear` at 0.5M steps) is older and weaker. Resume at
+  lr 5e-5 or less; 2.5e-4 set the policy back.
+- Correction rounds: 112 games per round with seeds 231000-231111, 232000-232111,
+  233000-233111, 234000-234111; `plan_games.py --policy-share 0.8 --max-steps 6000`,
+  then `pretrain.py` on all games so far (holdout first_100003 s0_200000 s0_200001 plus
+  four from the new round), `--updates 30000 --batch 1024 --learning-rate 1e-3
+  --weight-decay 0.01`. Round 3 is the kept checkpoint; round 4 did not improve the
+  practice-seed result. `data/pacman_near.toml` has `name = "pacman_clear"`, so
+  `train_ppo.py` gates against `checkpoints/pacman_clear_champion.pt`; copy `maze3`
+  there (after backing up the old champion) before an RL run so the gate compares
+  against it.
+- Second PPO run (December 21): resume `maze3`, `--practice-prob 0.75`, 10M steps,
+  lr 5e-5, same `data/pacman_near.toml` reward. Bar set beforehand: 75/100 on seeds
+  90000-90099 and 70/100 on 70000-70099. Run name `ppo_maze_practice`.
+- Pac-Man training is paused after the last RL attempt. Train one run at a time. On the
+  CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
+  ~2,700 from the maze view.
 
 ## LLM distillation / Flywheel (milestone 6)
 

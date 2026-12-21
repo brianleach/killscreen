@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 99 tests; some need the ROMs or torch
+uv run pytest                          # 134 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -50,6 +50,11 @@ uv run python scripts/train_ppo.py --obs-mode pixels+ram --total-timesteps 20000
 uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --seeds 10000-10019 \
     --video runs/champion.mp4
 ```
+
+`eval_policy.py` also prints the level-lives counts used in the Pac-Man results
+(`level 1 cleared`, `level 2 with 2+ lives`, `clean level 1`, `level 2 cleared`)
+and accepts `--workers N` to evaluate seeds in parallel. For the 100-game tests use
+`--sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps 30000 --workers 26`.
 
 `scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
 champion/candidate gate after each one: the candidate replaces
@@ -111,7 +116,7 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
-scripts/eval_policy.py           eval a checkpoint or random policy, record mp4
+scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
 scripts/flywheel_scorer.py       Flywheel eval.metric: command scorer
@@ -165,12 +170,14 @@ of 100 on seeds 70000-70099, same settings:
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
 "Champion" is the gate's word for that checkpoint. The maze-view agents came later and
-were never gated against it. The `ppo_maze` reports start from the agent that run
-began with, which they list under the champion's file name, and three of them promote
-a checkpoint on the gate's 20 games, a gain the 100-game tests below did not show. The
-furthest any agent has got in these 100-game tests is level 5. Training logs (`runs/<run>/train.jsonl`) and
-checkpoints are kept locally and gitignored; gate comparisons are tracked in
-`reports/`.
+were never gated against it. The `ppo_maze` reports compare each PPO checkpoint with
+`maze3` (the copy the run started from, saved in that separate worktree as
+`checkpoints/pacman_clear_champion.pt`, which is why the reports show the champion's
+file name). Three of them promote a checkpoint on the gate's 20 games, a gain the
+100-game tests below did not show. The furthest any agent has got in these 100-game
+tests is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
+locally and gitignored; gate comparisons are tracked in `reports/`. The best local
+maze-view checkpoint is `checkpoints/pacman_best_maze.pt` (a copy of `maze3`).
 
 How the champion was trained, each stage continuing from the one before. Reward
 changes are made in a copy of `games/pacman.toml`. All stages use `--gamma 0.995
@@ -278,12 +285,60 @@ Pac-Man training is paused here. In order:
   test. The next best there (59, at 4.5M steps) got 53 on the test. Its average score in
   training games rose from about 4,300 in the first million steps to about 5,800 in the
   last, but those games sample moves and the tests play greedily. This is one run at one setting.
+- **Second PPO run (started December 21).** From `maze3` with `--practice-prob 0.75`,
+  10M steps at learning rate 5e-5, same reward. Bar set beforehand: 75 of 100 on the
+  practice seeds 90000-90099 and 70 of 100 on the test seeds 70000-70099. Results below.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
 never reached earlier steps. This affects the first agent and every LLM and
 Donkey Kong number below. The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
+
+### Reproducing the maze-view agent
+
+The correction rounds and the PPO run used these commands (the `data/plans` tree is
+gitignored; keep it local). Seeds are disjoint from the test sets 10000-10019,
+30000-30099, 70000-70099 and from 90000-90099, which selects checkpoints.
+
+```sh
+export KILLSCREEN_ROM_PATH=/path/to/mame/roms
+
+# Rounds 1-4: 112 new games each, 80% played by the previous agent, planner labels all.
+# The retrained copy the rounds started from is checkpoints/teach/maze0c.pt.
+PREV=checkpoints/teach/maze0c.pt
+for r in 1 2 3 4; do
+  A=$((230000 + r * 1000)); B=$((A + 111)); N=m$r
+  uv run python scripts/plan_games.py --seeds $A-$B --out data/plans/$N \
+      --max-steps 6000 --policy $PREV --policy-share 0.8 --workers 26
+  for s in $(seq $A $B); do ln -sfn "$PWD/data/plans/$N/$s" data/plans/all/${N}_$s; done
+  uv run python scripts/pretrain.py --examples data/plans/all \
+      --holdout first_100003 s0_200000 s0_200001 \
+      ${N}_$A ${N}_$((A + 1)) ${N}_$((A + 2)) ${N}_$((A + 3)) \
+      --game data/pacman_near.toml --out checkpoints/teach/maze$r.pt \
+      --updates 30000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+  PREV=checkpoints/teach/maze$r.pt
+done
+
+# PPO from the kept round 3 checkpoint (maze3). data/pacman_near.toml has
+# name = "pacman_clear", so the gate writes checkpoints/pacman_clear_champion.pt;
+# copy maze3 there first to compare against it, after backing up the old champion.
+uv run python scripts/train_ppo.py --game data/pacman_near.toml --obs-mode maze \
+    --resume checkpoints/teach/maze3.pt --num-envs 24 --num-steps 256 \
+    --total-timesteps 5000000 --learning-rate 5e-5 --gamma 0.995 \
+    --num-minibatches 8 --checkpoint-every 500000 --run-name ppo_maze
+
+# 100-game evaluation on the practice seeds (selection) and test seeds.
+uv run python scripts/eval_policy.py --policy checkpoints/teach/maze3.pt \
+    --seeds 90000-90099 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 26 --out runs/maze3_90000.json
+uv run python scripts/eval_policy.py --policy checkpoints/teach/maze3.pt \
+    --seeds 70000-70099 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 26 --out runs/maze3_70000.json
+```
+
+The recorded rounds started from `maze0c.pt` after the maze-view fixes. The local
+best checkpoint, `checkpoints/pacman_best_maze.pt`, is a copy of `maze3.pt`.
 
 ## Determinism, sticky actions, and start delays
 

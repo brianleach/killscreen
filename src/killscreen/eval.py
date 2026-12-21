@@ -88,6 +88,8 @@ def run_episode(
     prev_dots = int(info["dots_eaten"] or 0)
     prev_ghosts = int(info["ghosts_eaten"] or 0)
     prev_level = int(info["level_display"] or 0)
+    lives = info.get("lives")
+    lives_by_level = {prev_level: int(lives) if lives is not None else None}
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -120,6 +122,9 @@ def run_episode(
             levels_cleared += max(0, level - prev_level)
             highest_level = max(highest_level, level)
             prev_level = level
+            if level not in lives_by_level:
+                lives = info.get("lives")
+                lives_by_level[level] = int(lives) if lives is not None else None
             if writer is not None:
                 writer.write(env.render())
             if terminated or truncated:
@@ -138,6 +143,30 @@ def run_episode(
         "ghosts_eaten": int(ghosts_total),
         "steps": steps,
         "terminated": bool(terminated),
+        "lives_by_level": lives_by_level,
+    }
+
+
+def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Level-1/level-2 outcomes, counting lives when each display level starts."""
+    reached = two_plus = clean = level2_clears = 0
+    for episode in episodes:
+        by_level = {int(k): v for k, v in (episode.get("lives_by_level") or {}).items()}
+        start = by_level.get(1)
+        level2 = by_level.get(2)
+        if level2 is not None:
+            reached += 1
+            if level2 >= 2:
+                two_plus += 1
+            if start is not None and level2 >= start:
+                clean += 1
+        if episode.get("highest_level", 0) >= 3:
+            level2_clears += 1
+    return {
+        "level1_clears": reached,
+        "two_plus_lives": two_plus,
+        "clean_level1": clean,
+        "level2_clears": level2_clears,
     }
 
 
@@ -157,6 +186,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"median_{key}"] = float(np.median(vals))
         out[f"min_{key}"] = float(vals.min())
         out[f"max_{key}"] = float(vals.max())
+    out.update(headline_metrics(episodes))
     return out
 
 

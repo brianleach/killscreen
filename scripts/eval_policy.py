@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 from killscreen.env import resolve_game
@@ -19,10 +21,34 @@ from killscreen.eval import (
     evaluate_policy,
     parse_seeds,
     random_policy,
+    summarize,
 )
 from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _eval_seeds(job: tuple) -> list[dict]:
+    """Worker for --workers: one env per process, episodes over a seed chunk."""
+    import torch
+
+    from killscreen.env import KillscreenEnv
+    from killscreen.eval import checkpoint_policy, random_policy, run_episode
+    from killscreen.ppo import load_checkpoint
+
+    policy, seeds, game, env_kwargs, max_steps = job
+    if policy == "random":
+        game_def = resolve_game(game)
+        policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
+    else:
+        torch.set_num_threads(1)
+        model, _ = load_checkpoint(policy, device="cpu")
+        policy_factory = lambda seed: checkpoint_policy(model, device="cpu")  # noqa: E731
+    env = KillscreenEnv(game, **env_kwargs)
+    try:
+        return [run_episode(env, policy_factory(seed), seed, max_steps=max_steps) for seed in seeds]
+    finally:
+        env.close()
 
 
 def main() -> None:
@@ -33,6 +59,7 @@ def main() -> None:
     parser.add_argument("--sticky-action-prob", type=float, default=0.0)
     parser.add_argument("--start-delay-max-frames", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10_000)
+    parser.add_argument("--workers", type=int, default=1, help="parallel envs (no video)")
     parser.add_argument(
         "--video", default=None, help="mp4 output path (first seed or --video-seed)"
     )
@@ -72,19 +99,38 @@ def main() -> None:
             "downscale": meta["downscale"],
         }
         label = args.policy
-
-    summary = evaluate_policy(
-        args.game,
-        policy_factory,
-        seeds,
+    env_kwargs.update(
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
-        max_steps=args.max_steps,
-        video_path=args.video,
-        video_seed=args.video_seed,
-        **env_kwargs,
     )
-    summary["label"] = label
+
+    if args.workers > 1:
+        if args.video:
+            raise SystemExit("--video needs --workers 1")
+        chunks = [seeds[i :: args.workers] for i in range(args.workers)]
+        jobs = [
+            (args.policy, chunk, args.game, env_kwargs, args.max_steps)
+            for chunk in chunks
+            if chunk
+        ]
+        with ProcessPoolExecutor(
+            max_workers=args.workers, mp_context=get_context("spawn")
+        ) as pool:
+            episodes = [episode for group in pool.map(_eval_seeds, jobs) for episode in group]
+        episodes.sort(key=lambda e: e["seed"])
+        summary = summarize(episodes)
+        summary["label"] = label
+    else:
+        summary = evaluate_policy(
+            args.game,
+            policy_factory,
+            seeds,
+            max_steps=args.max_steps,
+            video_path=args.video,
+            video_seed=args.video_seed,
+            **env_kwargs,
+        )
+        summary["label"] = label
 
     print(f"policy: {label}  seeds: {len(seeds)}  game: {args.game}")
     print(
@@ -99,6 +145,12 @@ def main() -> None:
     print(
         f"levels cleared mean {summary['mean_levels_cleared']:.2f}  "
         f"steps mean {summary['mean_steps']:.0f}"
+    )
+    print(
+        f"level 1 cleared {summary['level1_clears']}/{len(seeds)}  "
+        f"level 2 with 2+ lives {summary['two_plus_lives']}  "
+        f"clean level 1 {summary['clean_level1']}  "
+        f"level 2 cleared {summary['level2_clears']}"
     )
     print(
         f"return         mean {summary['mean_return']:.1f}  "

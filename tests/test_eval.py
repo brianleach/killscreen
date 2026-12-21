@@ -8,6 +8,7 @@ from killscreen.eval import (
     compare_summaries,
     evaluate_policy,
     gate_report,
+    headline_metrics,
     parse_seeds,
     random_policy,
     run_episode,
@@ -34,6 +35,83 @@ def test_parse_seeds():
     assert parse_seeds("1,3,5") == [1, 3, 5]
     assert parse_seeds("10-12") == [10, 11, 12]
     assert parse_seeds("10000-10002,20000") == [10000, 10001, 10002, 20000]
+
+
+def test_summarize_reports_level_lives_headline_metrics():
+    eps = [
+        {
+            "seed": 1,
+            "return": 0.0,
+            "score": 100,
+            "highest_level": 2,
+            "levels_cleared": 1,
+            "dots_eaten": 10,
+            "ghosts_eaten": 0,
+            "steps": 10,
+            "lives_by_level": {1: 3, 2: 3},
+        },
+        {
+            "seed": 2,
+            "return": 0.0,
+            "score": 200,
+            "highest_level": 3,
+            "levels_cleared": 2,
+            "dots_eaten": 20,
+            "ghosts_eaten": 1,
+            "steps": 20,
+            "lives_by_level": {1: 3, 2: 2, 3: 1},
+        },
+        {
+            "seed": 3,
+            "return": 0.0,
+            "score": 50,
+            "highest_level": 1,
+            "levels_cleared": 0,
+            "dots_eaten": 5,
+            "ghosts_eaten": 0,
+            "steps": 5,
+            "lives_by_level": {1: 3},
+        },
+    ]
+    assert headline_metrics(eps) == {
+        "level1_clears": 2,
+        "two_plus_lives": 2,
+        "clean_level1": 1,
+        "level2_clears": 1,
+    }
+    summary = summarize(eps)
+    assert summary["two_plus_lives"] == 2 and summary["level2_clears"] == 1
+
+
+class _LevelEnv:
+    """One step takes a life while entering level 2, then ends."""
+
+    def reset(self, *, seed=None):
+        self.t = 0
+        return 0, {
+            "score": 0,
+            "dots_eaten": 0,
+            "ghosts_eaten": 0,
+            "level_display": 1,
+            "lives": 3,
+        }
+
+    def step(self, action):
+        self.t += 1
+        done = self.t >= 2
+        return 0, 0.0, done, False, {
+            "score": 10,
+            "dots_eaten": 0,
+            "ghosts_eaten": 0,
+            "level_display": 2,
+            "lives": 2,
+        }
+
+
+def test_run_episode_records_lives_when_each_level_starts():
+    result = run_episode(_LevelEnv(), lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["lives_by_level"] == {1: 3, 2: 2}
+    assert result["highest_level"] == 2 and result["terminated"] is True
 
 
 def test_summarize_aggregates():
