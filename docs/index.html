@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Killscreen</title>
-<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, expert recordings that reach the kill screen, a log of what was tried, an LLM distillation test and setup steps. Blue arcade styling with a grid of 256 levels.">
-<meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a look-ahead teacher, imitation and reinforcement learning. Pac-Man results so far, and what they do not show.">
+<meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, expert recordings that reach the kill screen, a log of what was tried, an LLM distillation test, setup steps, and a separate Donkey Kong status section. Blue arcade styling with a grid of 256 levels.">
+<meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a look-ahead teacher, imitation and reinforcement learning. Pac-Man results and Donkey Kong status.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
@@ -89,14 +89,16 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <p class="name">Killscreen</p>
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
-    <p>First up is <a href="#pac-man">Pac-Man</a>, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
+    <p><a href="#pac-man">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
+    <p><a href="#donkey-kong">Donkey Kong</a> is the second game. It breaks at level 22. No agent has climbed past the first girder yet.</p>
     <nav class="links" aria-label="Project links">
       <a href="#pac-man">Pac-Man results</a>
+      <a href="#donkey-kong">Donkey Kong status</a>
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
       <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
       <a href="https://github.com/brianleach/killscreen/tree/master/reports">Gate reports</a>
     </nav>
-    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 21, 2026. Pac-Man training is paused.</p>
+    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 21, 2026. Pac-Man training is paused. Donkey Kong is in progress.</p>
   </div>
   <figure>
     <div id="levels" role="img" aria-label="256 squares, one per level. Level 1 is filled in. Level 256, the kill screen, is marked."><i class="ok"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="kill"></i></div>
@@ -237,7 +239,36 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   </div>
 </div></section>
 
-<section class="band soft"><div class="in">
+<section class="band soft" id="donkey-kong"><div class="in">
+  <h2>Donkey Kong: the second game is still an open problem</h2>
+  <p>Donkey Kong is the second game in Killscreen. Its kill screen is level 22, where a one-byte bonus calculation overflows. The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
+  <p>So far no agent has climbed past the first girder. Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. The greedy policies are degenerate, so these rows sample the policy instead.</p>
+  <table>
+    <thead><tr><th>policy</th><th>score</th><th>result</th></tr></thead>
+    <tbody>
+      <tr><td>Random actions</td><td>65</td><td>20 games</td></tr>
+      <tr><td>PPO, score-only (800k steps)</td><td>195 ± 43</td><td>no girder climbed</td></tr>
+      <tr><td>PPO, score + height shaping (800k steps)</td><td>205 ± 29</td><td>no girder climbed</td></tr>
+      <tr><td>PPO with combined jump actions (1.2M steps)</td><td>120 ± 24</td><td>reached a ladder in 5 of 20 games, climbed about 5 px on average, no screens cleared</td></tr>
+    </tbody>
+  </table>
+  <p class="note">PPO rows use the sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; the combined-action row used the default sticky actions and start delay. Under those defaults the older checkpoints score 220 ± 39 and 250 ± 49, so the combined-action run is worse on score, though it reaches ladders more often. Greedy play scores 0 for all of them.</p>
+  <div class="two">
+    <div>
+      <h3>What the game does</h3>
+      <p>Mario's jump is fixed: 42 frames, about 13 pixels up and 21 pixels forward, with no steering in the air. A fall of 15 pixels kills on landing. Climbing needs <code>up</code> at the right column; on level 1 the bottom ladder near x=99 is broken and the full one is near x=201-203.</p>
+      <p>Barrels roll along girders and sometimes turn down ladders. Holding the stick toward a barrel makes that more likely. The first barrel of a screen is always wild and lights the oil drum, the second and third are never wild, and later barrels are wild about 1 in 16 times.</p>
+    </div>
+    <div>
+      <h3>What we tried</h3>
+      <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. We also added height shaping on Mario's Y position.</p>
+      <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
+      <p>The current result is an honest miss. The agent can reach a ladder but does not yet climb it or clear a screen.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
   <h2>How it works</h2>
   <ol class="steps">
     <li><b>MAME waits</b> A Lua script inside unmodified MAME 0.289 blocks on a pipe. No frame runs until Python asks.</li>
@@ -255,7 +286,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
   <p class="note">Pac-Man, four frames per step, on a 32-thread desktop. Passing data between processes is the limit, not MAME.</p>
 </div></section>
 
-<section class="band"><div class="in two">
+<section class="band soft"><div class="in two">
   <div>
     <h2>Run it</h2>
     <p>You need Linux, MAME 0.289, uv, and your own legally obtained Pac-Man ROM set. None are included or downloaded.</p>
