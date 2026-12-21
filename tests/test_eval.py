@@ -108,9 +108,10 @@ class _LevelEnv:
         }
 
 
-def test_run_episode_records_lives_when_each_level_starts():
+def test_run_episode_records_lives_and_dots_by_level():
     result = run_episode(_LevelEnv(), lambda obs, info: 0, seed=1, max_steps=5)
     assert result["lives_by_level"] == {1: 3, 2: 2}
+    assert result["dots_by_level"] == {1: 0, 2: 0}
     assert result["highest_level"] == 2 and result["terminated"] is True
 
 

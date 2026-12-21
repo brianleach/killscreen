@@ -90,6 +90,7 @@ def run_episode(
     prev_level = int(info["level_display"] or 0)
     lives = info.get("lives")
     lives_by_level = {prev_level: int(lives) if lives is not None else None}
+    dots_by_level = {prev_level: 0}
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -113,7 +114,8 @@ def run_episode(
             steps += 1
             ep_return += reward
             dots = int(info["dots_eaten"] or 0)
-            dots_total += dots - prev_dots if dots >= prev_dots else dots
+            dots_delta = dots - prev_dots if dots >= prev_dots else dots
+            dots_total += dots_delta
             prev_dots = dots
             ghosts = int(info["ghosts_eaten"] or 0)
             ghosts_total += ghosts - prev_ghosts if ghosts >= prev_ghosts else ghosts
@@ -125,6 +127,8 @@ def run_episode(
             if level not in lives_by_level:
                 lives = info.get("lives")
                 lives_by_level[level] = int(lives) if lives is not None else None
+                dots_by_level[level] = 0
+            dots_by_level[level] = dots_by_level.get(level, 0) + dots_delta
             if writer is not None:
                 writer.write(env.render())
             if terminated or truncated:
@@ -144,6 +148,7 @@ def run_episode(
         "steps": steps,
         "terminated": bool(terminated),
         "lives_by_level": lives_by_level,
+        "dots_by_level": dots_by_level,
     }
 
 
@@ -187,6 +192,14 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"min_{key}"] = float(vals.min())
         out[f"max_{key}"] = float(vals.max())
     out.update(headline_metrics(episodes))
+    out["mean_level1_dots"] = float(
+        np.mean(
+            [
+                {int(k): v for k, v in (e.get("dots_by_level") or {}).items()}.get(1, 0)
+                for e in episodes
+            ]
+        )
+    )
     return out
 
 

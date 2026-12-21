@@ -52,9 +52,10 @@ uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --s
 ```
 
 `eval_policy.py` also prints the level-lives counts used in the Pac-Man results
-(`level 1 cleared`, `level 2 with 2+ lives`, `clean level 1`, `level 2 cleared`)
-and accepts `--workers N` to evaluate seeds in parallel. For the 100-game tests use
-`--sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps 30000 --workers 26`.
+(`level 1 cleared`, `level 2 with 2+ lives`, `clean level 1`, `level 2 cleared`),
+level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
+100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
+--max-steps 30000 --workers 26`.
 
 `scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
 champion/candidate gate after each one: the candidate replaces
@@ -156,6 +157,7 @@ Dots count level 1 only, at most 244 a game.
 | the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
 | **best so far**: maze view, copied the planner, three correction rounds | 6,280 ± 213 | 243.1 | 88 of 100 |
 | that agent, 2.0M steps of PPO | 6,169 ± 182 | 243.6 | 93 of 100 |
+| second PPO run, 10M steps with practice starts | 6,813 ± 213 | 242.4 | 97 of 100 |
 
 "Best" here goes by the lives an agent keeps, which this table does not show. Games out
 of 100 on seeds 70000-70099, same settings:
@@ -166,6 +168,7 @@ of 100 on seeds 70000-70099, same settings:
 | maze view, copied the planner | 30 | 69 | 2 | 4 | 4,622 ± 140 |
 | **after three correction rounds** | 63 | 96 | 17 | 38 | 6,803 ± 211 |
 | that agent, 2.0M steps of PPO | 47 | 90 | 6 | 23 | 6,084 ± 181 |
+| second PPO run, 10M steps with practice starts | 64 | 95 | 15 | 32 | 6,495 ± 198 |
 
 Headline metric: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
@@ -177,7 +180,9 @@ file name). Three of them promote a checkpoint on the gate's 20 games, a gain th
 100-game tests below did not show. The furthest any agent has got in these 100-game
 tests is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
 locally and gitignored; gate comparisons are tracked in `reports/`. The best local
-maze-view checkpoint is `checkpoints/pacman_best_maze.pt` (a copy of `maze3`).
+maze-view checkpoint is `checkpoints/pacman_best_maze.pt` (a copy of `maze3`); the
+second PPO run's best is `checkpoints/ppo_maze_practice/step_9996288.pt` (also copied
+to `checkpoints/pacman_best_rl.pt`).
 
 How the champion was trained, each stage continuing from the one before. Reward
 changes are made in a copy of `games/pacman.toml`. All stages use `--gamma 0.995
@@ -199,7 +204,7 @@ best checkpoint. A second run from the champion, at 1.5e-5, passed the gate twic
 was stopped at 1.0M steps. With 100 games each, its 14 and 11 clears are not clearly
 better than the champion's 9.
 
-### What was tried (to December 20, 2026)
+### What was tried (to December 21, 2026)
 
 Pac-Man training is paused here. In order:
 
@@ -285,9 +290,18 @@ Pac-Man training is paused here. In order:
   test. The next best there (59, at 4.5M steps) got 53 on the test. Its average score in
   training games rose from about 4,300 in the first million steps to about 5,800 in the
   last, but those games sample moves and the tests play greedily. This is one run at one setting.
-- **Second PPO run (started December 21).** From `maze3` with `--practice-prob 0.75`,
-  10M steps at learning rate 5e-5, same reward. Bar set beforehand: 75 of 100 on the
-  practice seeds 90000-90099 and 70 of 100 on the test seeds 70000-70099. Results below.
+- **Second PPO run (December 21).** From `maze3` with `--practice-prob 0.75`, 10M
+  steps at learning rate 5e-5, same reward. Bar set beforehand: 75 of 100 on the
+  practice seeds 90000-90099 and 70 of 100 on the test seeds 70000-70099. On the
+  practice seeds its ten checkpoints reached level 2 with two or more lives 49 to 70
+  times; the best was the final 10M checkpoint with 70 (98 level 1 clears, 16 clean,
+  38 level 2 clears, score 7,017 ± 229). It got 64/100 on 70000-70099 (95 level 1
+  clears, 15 clean, 32 level 2 clears, score 6,495 ± 198) and 70/100 on 30000-30099
+  (97 clears, 11 clean, 33 level 2 clears, score 6,813 ± 213). So it missed both bars.
+  It edges `maze3` on lives on both test sets (64 against 63, 70 against 61), but on
+  the 70000 test it clears level 2 less often (32 against 38) and scores less. Its
+  training-game score, with 75% practice starts, rose from about 4,500 in the first
+  million steps to about 6,900 in the last. This is one run at one setting.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
@@ -327,6 +341,9 @@ uv run python scripts/train_ppo.py --game data/pacman_near.toml --obs-mode maze 
     --resume checkpoints/teach/maze3.pt --num-envs 24 --num-steps 256 \
     --total-timesteps 5000000 --learning-rate 5e-5 --gamma 0.995 \
     --num-minibatches 8 --checkpoint-every 500000 --run-name ppo_maze
+
+# Second PPO run: same command with --practice-prob 0.75 --total-timesteps 10000000
+# --checkpoint-every 1000000 --run-name ppo_maze_practice.
 
 # 100-game evaluation on the practice seeds (selection) and test seeds.
 uv run python scripts/eval_policy.py --policy checkpoints/teach/maze3.pt \
