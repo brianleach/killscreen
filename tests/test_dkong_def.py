@@ -13,8 +13,18 @@ def test_dkong_definition_loads():
     game = load_game(DKONG_TOML)
     assert game.mame_set == "dkong"
     assert game.screen_rotation == 270
-    assert game.action_names() == ["noop", "left", "right", "up", "down", "jump"]
+    assert game.action_names() == [
+        "noop",
+        "left",
+        "right",
+        "up",
+        "down",
+        "jump",
+        "jump_left",
+        "jump_right",
+    ]
     assert game.action_input_string("jump") == "jump"
+    assert game.action_input_string("jump_right") == "right+jump"
     assert game.start.ready_frames == 1020
     assert game.done[0].field == "lives"
     assert game.text is None

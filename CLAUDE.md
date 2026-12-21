@@ -239,6 +239,23 @@ Verified API details (0.289):
 - Unshaped baseline definition lives at `data/dkong_unshaped.toml` (score
   only: potential_scale 0, no death/level bonuses), gitignored, regenerated
   from `games/dkong.toml` by zeroing the reward extras.
+- Combined jump actions: `games/dkong.toml` now has `jump_left` and `jump_right`
+  (direction+jump). Research notes live in `arcade-autopsy/docs/games/donkey-kong`
+  and its `donkey-kong-*.md` articles: jump is 42 frames / 21 px with no air
+  control, landing pause 4 frames, fall >= 15 px kills; ladders need `up` at the
+  right X; on level 1 the bottom ladder near x=99 is broken and x=201-203 is full;
+  first barrel is always wild and lights the oil, second/third never wild, then
+  1/16; holding toward a barrel steers it down a ladder; RNG is old_random +
+  frame_counter + idle_loop_count, so DK recordings desync on different MAME
+  timing; kill screen is level 22.
+- MARP DK recordings downloaded to `data/recordings/{zip,inp}` (gitignored) replay
+  their inputs on MAME 0.289 but desync and die early, so they are route/timing
+  references, not exact state-action examples. A self-recorded DK clip replays.
+- `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
+  shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
+  climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
+  checkpoints scored 220 ± 39 / 250 ± 49 under the same settings. Greedy gate
+  still ties at 0. Combined actions alone are not enough.
 - Scripts accept `--game` as a name (`dkong`) or a TOML path.
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported

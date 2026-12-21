@@ -57,6 +57,16 @@ inputs = ["down"]
 name = "jump"
 inputs = ["jump"]
 
+# Jumping keeps Mario moving sideways, which is needed to jump barrels while
+# crossing a girder. Single-input actions cannot hold a direction and jump.
+[[actions]]
+name = "jump_left"
+inputs = ["left", "jump"]
+
+[[actions]]
+name = "jump_right"
+inputs = ["right", "jump"]
+
 [ram]
 # Score P1: 3 bytes packed BCD, little-endian. Points are multiples of 100,
 # so the low byte is always 0x00. Barrel jump = 100, fireball jump = 100.
