@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from killscreen.env import resolve_game  # noqa: E402
+from killscreen.features import dkong_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -172,6 +173,41 @@ def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
     assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == ("maze", [6], 0)
     assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == 3
     assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
+
+
+def _dkong_examples(folder, game):
+    for name in ("a", "b"):
+        (folder / name).mkdir(parents=True)
+        keys = game.state_keys()
+        state = dict.fromkeys(keys, 0) | {
+            "mode": 3,
+            "step": 0x0C,
+            "mario_alive": 1,
+            "mario_y": 240,
+            "lives": 3,
+        }
+        states = [state, state | {"score": 10}, state | {"score": 20}]
+        np.save(folder / name / "keys.npy", np.array(keys))
+        np.save(folder / name / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+        np.save(
+            folder / name / "dkong.npy",
+            np.zeros((2, dkong_feature_count(game)), dtype=np.float32),
+        )
+        np.save(folder / name / "actions.npy", np.array([1, 2]))
+
+
+def test_dkong_examples_train_a_dkong_policy(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    _dkong_examples(tmp_path / "games", resolve_game("dkong"))
+    _pretrain(monkeypatch, tmp_path, None, updates=10)
+    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    _, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == (
+        "dkong",
+        [dkong_feature_count(resolve_game("dkong"))],
+        0,
+    )
 
 
 def test_scored_only_leaves_out_the_steps_the_planner_did_not_score(tmp_path, monkeypatch, capsys):

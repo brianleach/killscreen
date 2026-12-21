@@ -36,7 +36,17 @@ def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
     for i in range(len(returns) - 1, -1, -1):
         total = compute_reward(states[i], states[i + 1], game.reward) + gamma * total
         returns[i] = total
-    live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
+    if "level_substate" in states[0]:
+        live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
+    elif "mode" in states[0] and "step" in states[0]:
+        live = np.array(
+            [
+                s["mode"] == 3 and s["step"] == 0x0C and s.get("mario_alive", 1) == 1
+                for s in states[:-1]
+            ]
+        )
+    else:
+        live = np.ones(len(states) - 1, dtype=bool)
     level = np.array([s["level"] for s in states[:-1]])
     rows.setdefault("scores", np.full((len(returns), len(game.actions)), np.nan, np.float32))
     return {**rows, "returns": returns, "live": live, "level": level}
@@ -109,13 +119,16 @@ def main() -> None:
     first = np.concatenate(
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
-    from_maze = "maze" in games[0]
-    if any(("maze" in g) != from_maze for g in games):
-        raise SystemExit("examples mix maze-view games and frame games: train on one kind")
+    feature_kind = next((k for k in ("maze", "dkong") if k in games[0]), None)
+    if any(next((k for k in ("maze", "dkong") if k in g), None) != feature_kind for g in games):
+        if feature_kind == "maze":
+            raise SystemExit("examples mix maze-view games and frame games: train on one kind")
+        raise SystemExit("examples mix dkong-view games and frame games: train on one kind")
     columns = ("actions", "scores", "returns", "live", "level")
+    obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
-        for name in (*columns, *(("maze",) if from_maze else ("frames", "ram")))
+        for name in (*columns, *obs_keys)
     }
     test, first = torch.from_numpy(test).to(device), torch.from_numpy(first).to(device)
     data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
@@ -129,15 +142,17 @@ def main() -> None:
 
     meta = {
         "game": args.game,
-        "obs_mode": "maze" if from_maze else "pixels+ram",
+        "obs_mode": feature_kind or "pixels+ram",
         "frame_skip": 4,
         "stack_frames": STACK,
-        "obs_size": [84, 84] if from_maze else list(data["frames"].shape[1:]),
-        "downscale": "area" if from_maze else examples_downscale(games),
-        "ram_dim": 0 if from_maze else data["ram"].shape[1],
+        "obs_size": [84, 84] if feature_kind else list(data["frames"].shape[1:]),
+        "downscale": "area" if feature_kind else examples_downscale(games),
+        "ram_dim": 0 if feature_kind else data["ram"].shape[1],
         "n_actions": len(game.actions),
     }
-    meta["obs_shape"] = [data["maze"].shape[1]] if from_maze else [STACK, *meta["obs_size"]]
+    meta["obs_shape"] = (
+        [data[feature_kind].shape[1]] if feature_kind else [STACK, *meta["obs_size"]]
+    )
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
@@ -150,8 +165,8 @@ def main() -> None:
     )
 
     def batch(rows: torch.Tensor) -> torch.Tensor | dict[str, torch.Tensor]:
-        if from_maze:
-            return data["maze"][rows]
+        if feature_kind:
+            return data[feature_kind][rows]
         return {"pixels": data["frames"][stack_index(rows, first)], "ram": data["ram"][rows]}
 
     def report(update: int) -> None:
