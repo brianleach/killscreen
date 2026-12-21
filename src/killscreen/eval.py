@@ -91,6 +91,12 @@ def run_episode(
     lives = info.get("lives")
     lives_by_level = {prev_level: int(lives) if lives is not None else None}
     dots_by_level = {prev_level: 0}
+    state = getattr(env, "last_state", None)
+    start_y = state.get("mario_y") if isinstance(state, dict) else None
+    prev_screen = state.get("screen") if isinstance(state, dict) else None
+    max_height = 0
+    ladder_steps = 0
+    screens_cleared = 0
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -129,6 +135,18 @@ def run_episode(
                 lives_by_level[level] = int(lives) if lives is not None else None
                 dots_by_level[level] = 0
             dots_by_level[level] = dots_by_level.get(level, 0) + dots_delta
+            state = getattr(env, "last_state", None)
+            if isinstance(state, dict):
+                if start_y is not None and "mario_y" in state:
+                    if state.get("mario_alive", 1) and not state.get("mario_jumping", 0):
+                        max_height = max(max_height, start_y - state["mario_y"])
+                    if state.get("mario_on_ladder", 0):
+                        ladder_steps += 1
+                if "screen" in state:
+                    screen = state["screen"]
+                    if prev_screen is not None and screen != prev_screen:
+                        screens_cleared += 1
+                    prev_screen = screen
             if writer is not None:
                 writer.write(env.render())
             if terminated or truncated:
@@ -149,6 +167,9 @@ def run_episode(
         "terminated": bool(terminated),
         "lives_by_level": lives_by_level,
         "dots_by_level": dots_by_level,
+        "max_height": int(max_height),
+        "ladder_steps": int(ladder_steps),
+        "screens_cleared": int(screens_cleared),
     }
 
 
@@ -200,6 +221,12 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
             ]
         )
     )
+    out["mean_max_height"] = float(np.mean([e.get("max_height", 0) for e in episodes]))
+    out["mean_ladder_steps"] = float(np.mean([e.get("ladder_steps", 0) for e in episodes]))
+    out["episodes_with_ladder"] = int(
+        sum(1 for e in episodes if e.get("ladder_steps", 0) > 0)
+    )
+    out["mean_screens_cleared"] = float(np.mean([e.get("screens_cleared", 0) for e in episodes]))
     return out
 
 

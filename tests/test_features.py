@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from killscreen.env import KillscreenEnv, resolve_game
-from killscreen.features import MazeView, feature_count, heading
+from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count, heading
 
 GAME = resolve_game("pacman")
 TEXT = GAME.text
@@ -118,3 +118,69 @@ def test_env_gives_the_maze_view_and_starts_each_game_afresh():
         assert env.render() is None
     finally:
         env.close()
+
+def _dkong_state():
+    game = resolve_game("dkong")
+    state = dict.fromkeys(game.state_keys(), 0)
+    state.update(
+        mario_x=100,
+        mario_y=200,
+        mario_alive=1,
+        mario_on_ladder=0,
+        mario_jumping=0,
+        mario_jump_frames=0,
+        mario_past_apex=0,
+        mario_hammer=0,
+        lives=3,
+        level=1,
+        screen=1,
+        bonus_start=50,
+        bonus_left=40,
+        difficulty=1,
+        oil_lit=1,
+        score=300,
+        mode=3,
+        barrel_0_status=1,
+        barrel_0_x=120,
+        barrel_0_y=180,
+        ladder_pos_0_x=203,
+        ladder_y0_0_y=219,
+        ladder_y1_0_y=243,
+    )
+    return game, state
+
+
+def test_dkong_view_packs_mario_barrels_and_ladders():
+    game, state = _dkong_state()
+    seen = DkongView(game).observe(state)
+    assert len(seen) == dkong_feature_count(game) == 160
+    assert seen[0] == pytest.approx(100 / 256)
+    assert seen[1] == pytest.approx(200 / 256)
+    barrel = 16
+    assert seen[barrel : barrel + 4].tolist() == pytest.approx(
+        [1.0, 0.5, 20 / 256, -20 / 256]
+    )
+    ladder = 16 + 40 + 20
+    assert seen[ladder : ladder + 4].tolist() == pytest.approx(
+        [1.0, 103 / 256, 19 / 256, 43 / 256]
+    )
+
+
+def test_dkong_view_needs_dkong_fields():
+    with pytest.raises(ValueError, match=r"no mario_x field"):
+        KillscreenEnv("pacman", obs_mode="dkong")
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_env_gives_the_dkong_view():
+    env = KillscreenEnv("dkong", obs_mode="dkong", start_delay_max_frames=0)
+    try:
+        obs, _ = env.reset(seed=4)
+        assert env.observation_space.contains(obs)
+        assert obs.shape == (dkong_feature_count(env.game),)
+        moved = env.step(2)[0]
+        assert env.observation_space.contains(moved)
+        assert not np.array_equal(obs, moved)
+    finally:
+        env.close()
+

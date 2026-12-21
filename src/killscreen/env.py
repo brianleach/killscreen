@@ -10,7 +10,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from killscreen.features import MazeView, feature_count
+from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
@@ -97,8 +97,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        if obs_mode not in ("pixels", "pixels+ram", "maze", "text"):
-            raise ValueError("obs_mode must be 'pixels', 'pixels+ram', 'maze' or 'text'")
+        if obs_mode not in ("pixels", "pixels+ram", "maze", "dkong", "text"):
+            raise ValueError("obs_mode must be 'pixels', 'pixels+ram', 'maze', 'dkong' or 'text'")
         if downscale not in ("area", "nearest"):
             raise ValueError("downscale must be 'area' or 'nearest'")
         if obs_mode == "text" and render_mode is not None:
@@ -118,6 +118,8 @@ class KillscreenEnv(gym.Env):
         self.game = resolve_game(game)
         if (obs_mode in ("text", "maze") or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
+        if obs_mode == "dkong" and "mario_x" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
         if practice_prob > 0 and self.game.practice is None:
@@ -133,6 +135,7 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
+        self._dkong_view: DkongView | None = None
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -202,6 +205,10 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
             )
+        elif self.obs_mode == "dkong":
+            self.observation_space = spaces.Box(
+                -np.inf, np.inf, shape=(dkong_feature_count(self.game),), dtype=np.float32
+            )
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
@@ -244,6 +251,8 @@ class KillscreenEnv(gym.Env):
             return self._text_obs
         if self.obs_mode == "maze":
             return self._maze_obs
+        if self.obs_mode == "dkong":
+            return self._dkong_obs
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
@@ -337,6 +346,11 @@ class KillscreenEnv(gym.Env):
                 self._maze_view = MazeView(self.game, vram)
             self._maze_view.forget()
             self._maze_obs = self._maze_view.observe(state, vram)
+        elif self.obs_mode == "dkong":
+            self._last_frame = pixels
+            if self._dkong_view is None:
+                self._dkong_view = DkongView(self.game)
+            self._dkong_obs = self._dkong_view.observe(state)
         else:
             assert pixels is not None
             self._last_frame = pixels
@@ -370,6 +384,10 @@ class KillscreenEnv(gym.Env):
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
             self._maze_obs = self._maze_view.observe(state, vram)
+        elif self.obs_mode == "dkong":
+            assert self._dkong_view is not None
+            self._last_frame = pixels
+            self._dkong_obs = self._dkong_view.observe(state)
         else:
             assert pixels is not None
             self._last_frame = pixels

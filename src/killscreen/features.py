@@ -179,3 +179,76 @@ class MazeView:
                     room.append(int(ahead))
                     queue.append(ahead)
         return room
+
+def _record_count(game: GameDef, prefix: str) -> int:
+    indices = set()
+    head = prefix + "_"
+    for key in game.ram:
+        if not key.startswith(head):
+            continue
+        index = key[len(head) :].split("_", 1)[0]
+        if index.isdigit():
+            indices.add(int(index))
+    return max(indices) + 1 if indices else 0
+
+
+def dkong_feature_count(game: GameDef) -> int:
+    return 16 + 4 * (
+        _record_count(game, "barrel")
+        + _record_count(game, "fireball")
+        + _record_count(game, "ladder_pos")
+    )
+
+
+class DkongView:
+    """Compact Donkey Kong observation from RAM: Mario, barrels, fireballs, ladders."""
+
+    def __init__(self, game: GameDef) -> None:
+        self.barrels = _record_count(game, "barrel")
+        self.fireballs = _record_count(game, "fireball")
+        self.ladders = _record_count(game, "ladder_pos")
+
+    def observe(self, state: dict[str, int]) -> np.ndarray:
+        mx = float(state["mario_x"])
+        my = float(state["mario_y"])
+        bonus_start = max(1, state["bonus_start"])
+        values = [
+            mx / 256.0,
+            my / 256.0,
+            float(state["mario_on_ladder"]),
+            float(state["mario_jumping"]),
+            min(state.get("mario_jump_frames", 0), 64) / 64.0,
+            float(state["mario_past_apex"]),
+            float(state["mario_hammer"]),
+            float(state["mario_alive"]),
+            min(state["lives"], 6) / 6.0,
+            min(state["level"], 10) / 10.0,
+            min(state["screen"], 4) / 4.0,
+            min(max(state["bonus_left"], 0), bonus_start) / bonus_start,
+            min(state["difficulty"], 5) / 5.0,
+            float(state.get("oil_lit", 0)),
+            min(max(state["score"], 0), 100000) / 100000.0,
+            min(state["mode"], 3) / 3.0,
+        ]
+        for prefix, count in (
+            ("barrel", self.barrels),
+            ("fireball", self.fireballs),
+        ):
+            for i in range(count):
+                status = state[f"{prefix}_{i}_status"]
+                if status:
+                    x = float(state[f"{prefix}_{i}_x"])
+                    y = float(state[f"{prefix}_{i}_y"])
+                    values += [1.0, min(status, 2) / 2.0, (x - mx) / 256.0, (y - my) / 256.0]
+                else:
+                    values += [0.0, 0.0, 0.0, 0.0]
+        for i in range(self.ladders):
+            x = state[f"ladder_pos_{i}_x"]
+            if x:
+                y0 = float(state[f"ladder_y0_{i}_y"])
+                y1 = float(state[f"ladder_y1_{i}_y"])
+                values += [1.0, (x - mx) / 256.0, (y0 - my) / 256.0, (y1 - my) / 256.0]
+            else:
+                values += [0.0, 0.0, 0.0, 0.0]
+        return np.array(values, dtype=np.float32)
+
