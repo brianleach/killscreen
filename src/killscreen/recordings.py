@@ -62,6 +62,7 @@ def read_recording(
     bridge = MameBridge(
         recorded_set(inp),
         inputs=env.game.inputs,
+        blank_roms=env.game.blank_roms,
         mame_args=["-input_directory", str(inp.parent), "-playback", inp.name]
         + ["-exit_after_playback"],
     )
