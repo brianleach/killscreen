@@ -138,6 +138,20 @@ def test_run_episode_records_lives_and_dots_by_level():
     assert result["highest_level"] == 2 and result["terminated"] is True
 
 
+def test_run_episode_counts_no_lives_for_a_game_without_them():
+    class Env(_LevelEnv):
+        def reset(self, *, seed=None):
+            return 0, super().reset()[1] | {"lives": None}
+
+        def step(self, action):
+            obs, reward, done, cut, info = super().step(action)
+            return obs, reward, done, cut, info | {"lives": None}
+
+    result = run_episode(Env(), lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["lives_by_level"] == {1: None, 2: None}
+    assert result["lives_lost_by_level"] == {1: 0, 2: 0}
+
+
 def test_run_episode_counts_every_lost_life_and_no_extra_one():
     levels, lives = [1, 1, 1, 1, 2, 2, 2], [3, 2, 3, 2, 2, 3, 2]
 
