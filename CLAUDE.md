@@ -55,10 +55,15 @@ only advance when Python sends `STEP`. Replies are a text header line plus raw
 on open and reads time out instead of hanging on EOF.
 
 Launch: `mame <set> -rompath $KILLSCREEN_ROM_PATH -video none -sound none
--nothrottle -skip_gameinfo -frameskip 0 -noplugins -autoboot_script
+-samplerate 1000 -nothrottle -skip_gameinfo -frameskip 0 -noplugins -autoboot_script
 mame/killscreen_bridge.lua -autoboot_delay 1` with `SDL_VIDEODRIVER=dummy` and
 `SDL_AUDIODRIVER=dummy`. Bridge config (FIFO paths, input field map) is written
 to a temp Lua file and passed via `KILLSCREEN_BRIDGE_CONFIG`.
+
+MAME mixes sound even with `-sound none`, so `-samplerate 1000` saves time. RAM states
+match the default rate over 1,011 Donkey Kong and 1,646 Pac-Man steps. With the
+`dkong` view also no longer fetching the screen, a Donkey Kong env step went from about
+3.8 to 1.7 ms; a Pac-Man `maze` step barely changed (1.20 to 1.16 ms).
 
 Verified API details (0.289):
 - `emu.wait_next_frame()` works inside the `-autoboot_script` coroutine.

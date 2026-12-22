@@ -184,3 +184,22 @@ def test_env_gives_the_dkong_view():
         assert not np.array_equal(obs, moved)
     finally:
         env.close()
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+@pytest.mark.parametrize("render_mode", [None, "rgb_array"])
+def test_the_dkong_view_fetches_the_screen_only_to_render_it(render_mode):
+    env = KillscreenEnv("dkong", obs_mode="dkong", render_mode=render_mode)
+    try:
+        env.reset(seed=4)
+        fetched = []
+        step = env._bridge.step
+        env._bridge.step = lambda *args, **kw: fetched.append(step(*args, **kw)) or fetched[-1]
+        env.step(2)
+        [(_, pixels, _)] = fetched
+        if render_mode is None:
+            assert pixels is None and env.render() is None
+        else:
+            assert env.render().shape == (256, 224, 3) and env.render().any()
+    finally:
+        env.close()
