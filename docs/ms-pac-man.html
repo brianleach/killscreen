@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ms. Pac-Man - Killscreen</title>
+<meta name="claude:search" content="Ms. Pac-Man status for Killscreen. No agent is trained on it. Shows how the best Pac-Man agent does on it, screenshots of the four mazes, what is read from memory and how the game behaves. Blue arcade styling.">
+<meta name="description" content="Ms. Pac-Man in Killscreen: no agent is trained on it yet, but the best Pac-Man agent cleared level 1 in 20 of 20 games and level 2 in 10.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <a href="pac-man.html">Pac-Man</a>
+    <a href="donkey-kong.html">Donkey Kong</a>
+    <a href="qbert.html">Q*bert</a>
+    <a href="burgertime.html">BurgerTime</a>
+    <a href="donkey-kong-jr.html">Donkey Kong Jr.</a>
+    <a href="frogger.html">Frogger</a>
+    <a href="centipede.html">Centipede</a>
+    <a href="ms-pac-man.html" aria-current="page">Ms. Pac-Man</a>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>Ms. Pac-Man</h1>
+    <p>Ms. Pac-Man is set up to play, and no agent has been trained on it. The best Pac-Man agent, which never saw this game, cleared level 1 in 20 of 20 games.</p>
+    <p class="note">As of Dec 22, 2026.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What it looks like</h2>
+  <ul class="shots">
+    <li><img width="224" height="288" alt="Ms. Pac-Man screenshot: level 1 in the pink maze, with blue ghosts, a ghost's eyes and a cherry" src="img/ms-pac-man-maze-1.png"><b>Maze 1, level 1</b><span>Played from the start of the game.</span></li>
+    <li><img width="224" height="288" alt="Ms. Pac-Man screenshot: level 3 in the light blue maze, with four ghosts and an orange" src="img/ms-pac-man-maze-2.png"><b>Maze 2, level 3</b><span>The fruit walks through the maze.</span></li>
+    <li><img width="224" height="288" alt="Ms. Pac-Man screenshot: level 6 in the brown maze, with flashing ghosts and a pear" src="img/ms-pac-man-maze-3.png"><b>Maze 3, level 6</b><span>The ghosts flash before they turn back.</span></li>
+    <li><img width="224" height="288" alt="Ms. Pac-Man screenshot: level 10 in the dark blue maze, with blue ghosts and a strawberry" src="img/ms-pac-man-maze-4.png"><b>Maze 4, level 10</b><span>From level 14 on, mazes 3 and 4 take turns.</span></li>
+  </ul>
+  <p class="note">In all four screens the Pac-Man agent is playing. It did not get to levels 3, 6 and 10 by itself: the game was put there by writing to its memory.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>A Pac-Man agent plays it</h2>
+    <p>This agent copied our Pac-Man planner and never trained on Ms. Pac-Man. It sees the maze through the same view: how far the dots and ghosts are along the corridors.</p>
+    <p>Over 20 games it scored 6,504 ± 428. It cleared level 2 in 10 of them, and one game reached level 5. Seeds 63000-63019, with repeated moves and a random start delay on.</p>
+  </div>
+  <div>
+    <p class="big">20 of 20</p>
+    <p>Games in which the Pac-Man agent cleared level 1, 14 of them with two or more lives left.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in two">
+  <div>
+    <h2>What is set up</h2>
+    <p>The game definition lives in <code>games/mspacman.toml</code>. It is Pac-Man's, with every address checked again on this game, plus the fruit and the directions of the player and the ghosts.</p>
+    <p>An agent can use every Pac-Man view: the screen, the screen plus memory values, the maze view and the text view. As a baseline, random play scores 653 ± 52 over 20 games and never clears a level.</p>
+    <p>Not done: the maze view does not show the fruit, and the reward weights are Pac-Man's, untested here.</p>
+  </div>
+  <div>
+    <h2>A kill screen of sorts</h2>
+    <p>In MAME the machine restarts itself some time after level 133, at a level that varied between runs. We reached this by writing to its memory, not by playing.</p>
+    <p>The episode ends there. Its last step already reads nonsense from memory, so its score and reward are wrong.</p>
+  </div>
+</div></section>
+
+<section class="band soft"><div class="in">
+  <h2>How the game behaves</h2>
+  <div class="two log">
+    <p><b>Four mazes</b> They have 224, 244, 242 and 238 dots. The maze view follows the game from one to the next.</p>
+    <p><b>Less predictable ghosts</b> Two of them wander at random at the start of each life. Starting one frame later changes their paths.</p>
+    <p><b>The fruit walks</b> It comes twice a level through a side tunnel. From level 8 its kind varies too.</p>
+    <p><b>Games do not always repeat</b> The same seed played again after a reset often gives another game. In a new process the same seeds in the same order repeat exactly.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>
