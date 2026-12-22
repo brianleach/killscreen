@@ -9,7 +9,8 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
-Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/)
+Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/),
+with a page for each game. The site is plain HTML in `docs/`.
 
 The name comes from the kill screen: the point where the original games break
 (level 256 in Pac-Man, level 22 in Donkey Kong). The benchmark question is "how
@@ -42,7 +43,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 224 tests; some need the ROMs or torch
+uv run pytest                          # 389 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -709,6 +710,8 @@ round.
    state (see `tests/test_pacman_def.py`), and a text render test.
 6. Run `scripts/smoke_random.py`-style checks, then `scripts/train_ppo.py
    --game <name>`.
+7. Add the game to the results site: a page in `docs/`, a card on `docs/index.html` and a
+   link in the navigation of every page (see "Results site" in `CLAUDE.md`).
 
 Everything game-specific should be data in the TOML. If the format or core
 falls short, fix the format instead of special-casing the game.
