@@ -29,15 +29,15 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong</h1>
-    <p>Donkey Kong is the second game. It breaks at level 22. Our best agent clears the first screen in 79 of 100 test games. With a second net for the <a href="#rivets">rivet screen</a> it finished level 1 in 49 of 100 test games, one short of the mark of 50.</p>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best agent clears the first screen in 79 of 100 test games. With a second net for the <a href="#rivets">rivet screen</a> it finished level 1 in 49 of 100 test games, one short of the mark of 50.</p>
     <p class="note">Results as of Dec 22, 2026. Donkey Kong is in progress.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>Donkey Kong: the first screen falls in 79 of 100 games</h2>
-  <p>Donkey Kong is the second game in Killscreen. Its kill screen is level 22, where a one-byte bonus calculation overflows. The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>The best agent copied a look-ahead planner, then improved with PPO. In a final test on 100 games it had never played, it cleared the first screen in 79: 59 with two or more lives left, and 37 without losing one. The mark set before training was 60. Level 1 also has a rivet screen, which a second net plays. Together they cleared level 1 in 49 of 100 new games, one short of the mark of 50 set beforehand.</p>
+  <h2>The first screen falls in 79 of 100 games</h2>
+  <p>The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
+  <p>The best agent copied a look-ahead planner, then improved with PPO. In a final test on 100 games it had never played, it cleared the first screen in 79: 59 with two or more lives left, and 37 without losing one. The mark set before training was 60. Level 1 also has a <a href="#rivets">rivet screen</a>, which a second net plays.</p>
   <table>
     <thead><tr><th>agent</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
     <tbody>

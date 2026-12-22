@@ -15,12 +15,13 @@ class Page(HTMLParser):
         super().__init__()
         self.ids: list[str] = []
         self.refs: list[str] = []
-        self.links: list[str] = []
         self.nav: list[str] = []
         self.current: list[str] = []
+        self.cards: list[str] = []
         self.images: list[dict] = []
         self.headings: list[int] = []
         self._in_games_nav = False
+        self._in_cards = False
         self.feed((DOCS / name).read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag, attrs):
@@ -30,8 +31,11 @@ class Page(HTMLParser):
         self.refs += [attrs[key] for key in ("href", "src") if key in attrs]
         if tag == "nav":
             self._in_games_nav = attrs.get("aria-label") == "Games"
+        elif tag == "ul":
+            self._in_cards = attrs.get("class") == "cards"
         elif tag == "a":
-            self.links.append(attrs["href"])
+            if self._in_cards:
+                self.cards.append(attrs["href"])
             if self._in_games_nav:
                 self.nav.append(attrs["href"])
                 if "aria-current" in attrs:
@@ -44,6 +48,8 @@ class Page(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "nav":
             self._in_games_nav = False
+        elif tag == "ul":
+            self._in_cards = False
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -78,8 +84,5 @@ def test_every_page_has_the_same_links_between_games(name):
 
 def test_home_page_has_a_card_for_every_game_and_keeps_the_old_anchors():
     home = Page("index.html")
-    outside_nav = home.links.copy()
-    for link in home.nav:
-        outside_nav.remove(link)
-    assert set(PAGES) - {"index.html"} <= set(outside_nav)
+    assert sorted(home.cards) == [name for name in PAGES if name != "index.html"]
     assert {"pac-man", "donkey-kong"} <= set(home.ids)

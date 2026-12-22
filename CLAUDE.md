@@ -458,9 +458,11 @@ Verified API details (0.289):
   PNG files in `docs/img/`. Keep the numbers in step with the README, on the home page's
   cards too.
 - To add a game: copy `qbert.html` to a new page and change its title, descriptions and
-  text; add one card to "The games" in `index.html`; add one link to the "Games" navigation.
-  There is no shared header file, so paste that same line into every page, with
-  `aria-current="page"` only on the page's own.
+  text; add one card to "The games" in `index.html` and name the game in that page's
+  `description`; add one link to the "Games" navigation. There is no shared header file, so
+  paste that same line into every page, with `aria-current="page"` only on the page's own.
+  Pictures in a `shots` list are shown 7:9 unless `style.css` has a rule for the game's
+  shape, as `.shots.qb` and `.shots.dk` do.
 - Links between pages are relative, because the site lives under `/killscreen/`. Keep the
   `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
 - `tests/test_site.py` checks links, anchors, pictures, alt text, heading order, the
