@@ -104,16 +104,24 @@ def test_it_waits_under_a_ladder_and_backs_down_one_with_a_barrel_on_it():
 class _Scripted:
     """An env whose bridge returns the given states."""
 
-    game, frame_skip, sticky_action_prob = GAME, 4, 0.0
+    game, frame_skip = GAME, 4
 
-    def __init__(self, state, played=()):
-        self.last_state = state
+    def __init__(self, state, played=(), sticky=0.0):
+        self.last_state, self.sticky_action_prob = state, sticky
+        self.held = []
         states = iter([None, *([s[key] for key in FIELDS] for s in played)])
+
+        def step(action, *args, **kw):
+            self.held.append(action)
+            return next(states, None), None, None
+
         self._bridge = SimpleNamespace(
-            step=lambda *args, **kw: (next(states, None), None, None),
-            save_state=lambda name: None,
-            load_state=lambda name: None,
+            step=step, save_state=lambda name: None, load_state=lambda name: None
         )
+
+
+def _inputs(*moves):
+    return [GAME.action_input_string(move) for move in moves]
 
 
 @pytest.mark.parametrize(
@@ -137,6 +145,39 @@ def test_a_try_that_lasts_is_worth_how_near_the_top_it_ends(monkeypatch):
     start, end = _state(100, 240), _state(110, 240)
     planner = DkongPlanner(_Scripted(start, [start, end]), seed=0)
     assert planner._play((0, []), "noop", start) == -route_cost(0, 110)
+
+
+@pytest.mark.parametrize(
+    ("sticky", "held"),
+    [(0.0, ("up", "jump", "left", "right")), (1.0, ("up", "up", "up", "up"))],
+    ids=["no sticky actions", "every action sticks"],
+)
+def test_a_try_plays_its_set_moves_then_walks_unless_the_last_action_sticks(
+    monkeypatch, sticky, held
+):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 3)
+    start = _state(100, 240)
+    env = _Scripted(start, [start] * 3, sticky=sticky)
+    DkongPlanner(env, seed=0)._play((0, ["jump", "left"]), "up", start)
+    # The first input is held for the frame the load runs.
+    assert env.held == _inputs(*held)
+
+
+def test_a_try_does_not_jump_a_barrel_it_saw_roll_away(monkeypatch):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 2)
+    start, later = _state(100, 240, barrel=(110, 238)), _state(100, 240, barrel=(120, 238))
+    env = _Scripted(start, [later, later])
+    DkongPlanner(env, seed=0)._play((26, []), "noop", start)
+    assert env.held == _inputs("noop", "jump_right", "right")
+
+
+def test_the_live_game_does_not_jump_a_barrel_it_saw_roll_away():
+    env = _Scripted(_state(100, 240, barrel=(110, 238)))
+    planner = DkongPlanner(env, seed=0)
+    planner._plan = lambda state, last: (26, [])
+    assert planner.choose(0) == GAME.action_names().index("jump_right")
+    env.last_state = _state(100, 240, barrel=(120, 238))
+    assert planner.choose(0) == GAME.action_names().index("right")
 
 
 def _planner_worth(state, worth):
@@ -252,10 +293,10 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
     script = [start, start | {"mario_alive": 0}, start | {"step": DYING}]
     script += [start | {"lives": 2}] * 2
     script += [start | {"lives": 2, "screen": 4}] * 3
-    forgotten = []
+    forgotten, held = [], []
 
     class Env:
-        game, _last_action = GAME, 0
+        game, _last_action = GAME, 4
 
         def __init__(self, game, obs_mode):
             assert obs_mode == "dkong"
@@ -283,7 +324,9 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
             pass
 
     planner = SimpleNamespace(
-        choose=lambda last: 2, forget=lambda: forgotten.append(1), scores={"right": 1.0}
+        choose=lambda last: held.append(last) or 2,
+        forget=lambda: forgotten.append(1),
+        scores={"right": 1.0},
     )
     module = _plan_games()
     monkeypatch.setattr(module, "KillscreenEnv", Env)
@@ -295,3 +338,4 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
     assert result["steps"] == 5
     assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 0, 0, 2, 2]
     assert len(forgotten) == 2
+    assert held == [4, 4, 4]
