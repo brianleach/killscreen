@@ -105,7 +105,9 @@ BASE = FIXTURE.read_text()
         ('op = "=="', 'op = "=>"', "op must be"),
         ('value = 0', 'value = "zero"', "value must be"),
         ('encoding = "bcd"', 'encoding = "bcd", mask = 1', "mask does not work with bcd"),
-        ("size = 3, encoding", "size = 3, mask = 0, encoding", "mask"),
+        ("address = 0x110 }", "address = 0x110, mask = 0 }", "mask must be a positive"),
+        ("address = 0x110 }", "address = 0x110, mask = 256 }", "mask must be a positive"),
+        ("address = 0x110 }", 'address = 0x110, mask = "1" }', "mask must be a positive"),
     ],
 )
 def test_rejects_invalid_definitions(tmp_path, old, new, match):
@@ -148,6 +150,15 @@ def test_loads_blank_roms(tmp_path):
 def test_rejects_invalid_blank_roms(tmp_path, section, match):
     with pytest.raises(GameDefError, match=match):
         load_game(_write(tmp_path, BASE + "\n[[blank_roms]]\n" + section + "\n"))
+
+
+@pytest.mark.parametrize(
+    ("value", "match"),
+    [("3", "must be an array"), ("[3]", "must be a table with exactly")],
+)
+def test_rejects_blank_roms_that_are_not_tables(tmp_path, value, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, f"blank_roms = {value}\n" + BASE))
 
 
 def test_rejects_duplicate_actions(tmp_path):

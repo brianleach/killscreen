@@ -193,9 +193,9 @@ class GameDef:
     start: StartSpec
     reward: RewardSpec
     done: tuple[DoneCondition, ...]
+    blank_roms: tuple[BlankRom, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
-    blank_roms: tuple[BlankRom, ...] = ()
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -517,9 +517,9 @@ def load_game(path: str | Path) -> GameDef:
         start=start,
         reward=reward,
         done=tuple(done),
+        blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
         text=text,
         practice=practice,
-        blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
     )
 
 
