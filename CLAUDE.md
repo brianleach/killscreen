@@ -55,10 +55,15 @@ only advance when Python sends `STEP`. Replies are a text header line plus raw
 on open and reads time out instead of hanging on EOF.
 
 Launch: `mame <set> -rompath $KILLSCREEN_ROM_PATH -video none -sound none
--nothrottle -skip_gameinfo -frameskip 0 -noplugins -autoboot_script
+-samplerate 1000 -nothrottle -skip_gameinfo -frameskip 0 -noplugins -autoboot_script
 mame/killscreen_bridge.lua -autoboot_delay 1` with `SDL_VIDEODRIVER=dummy` and
 `SDL_AUDIODRIVER=dummy`. Bridge config (FIFO paths, input field map) is written
 to a temp Lua file and passed via `KILLSCREEN_BRIDGE_CONFIG`.
+
+MAME mixes sound even with `-sound none`, so `-samplerate 1000` saves time. RAM states
+match the default rate over 1,011 Donkey Kong and 1,646 Pac-Man steps. With the
+`dkong` view also no longer fetching the screen, a Donkey Kong env step went from about
+3.8 to 1.7 ms; a Pac-Man `maze` step barely changed (1.20 to 1.16 ms).
 
 Verified API details (0.289):
 - `emu.wait_next_frame()` works inside the `-autoboot_script` coroutine.
@@ -162,8 +167,9 @@ Verified API details (0.289):
   frames and RAM; `pretrain.py` reads either layout, one per run, and saves a maze or a
   `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
   sticky action or `--policy` played, and `scores` is NaN except on planned steps.
-  `--policy` takes maze checkpoints only. Keep its seeds apart from the test seeds:
-  10000-10019, 30000-30099 and 70000-70099, and from 90000-90099, which picks checkpoints.
+  `--policy` takes only checkpoints that play from the view being recorded. Keep its
+  seeds apart from the test seeds: 10000-10019, 30000-30099 and 70000-70099, and from
+  90000-90099, which picks checkpoints.
 
 ## Training and gate conventions (milestone 4)
 
@@ -273,6 +279,28 @@ Verified API details (0.289):
   never showed the way past it. The route now uses the
   full ladder at x=203; with it the teacher cleared the first screen in 2 of 12 games
   (seeds 80000-80011). The examples and checkpoints have not been remade.
+- `killscreen.dkong_planner` plans the barrel screen (`screen == 1`, any other raises)
+  with `save_state` / `load_state`, holding the env's last action before every load as
+  the Pac-Man planner does. Every 5 steps it tries what is left of its plan, two plain
+  walks to the top and 14 random plans for 40 steps, replays the best 4 three more times
+  and follows the best. Girder heights and full ladders are constants in the module; a
+  broken ladder counts as a dead end. Each planning step leaves the live game exactly
+  one frame on. It plays about 2.6 env steps/s per process with 6 running.
+- `plan_games.py --game dkong` records its games as
+  `{dkong,actions,scores,states,keys}.npy` and stops each at the first screen clear.
+  Events are `["died", level, bonus_left, step]` and `["cleared", level, lives, step]`;
+  deaths come from the lives counter, as a bonus-timer death does not show in
+  `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
+  clear up to 400), while `pretrain.py --score-temperature` defaults to a gap in dots.
+- On seeds 100000-100011 (sticky 0.25, start delay 0-30) the planner cleared the first
+  screen in 12 of 12 games, 8 without losing a life, in 375-803 steps. Those seeds were
+  also used to choose its settings. Before that, `walk` turned back on the last two
+  steps of every full ladder but the top one, so only a plan's set `up` moves got Mario
+  off a ladder. The prototype with that fault cleared 9 of 12 on the same seeds (13
+  lives lost against 4, twice the steps), and the repo planner played its first 6 games
+  step for step. Games in `data/dkong_plans/first` (seeds 110000-110159) were recorded
+  with the fault: their move is the plain walk's on about 60% of live steps, against 81%
+  in the 12 games above.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
@@ -295,7 +323,7 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze view, planner, distill, eval, PPO)
+  maze view, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)

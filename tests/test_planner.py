@@ -198,7 +198,8 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     assert rows["scores"].shape == (12, 5)
 
 
-def test_plan_games_refuses_a_policy_that_does_not_play_from_the_maze_view(tmp_path):
+@pytest.mark.parametrize("view", ["maze", "dkong"])
+def test_plan_games_refuses_a_policy_that_does_not_play_from_the_planned_view(tmp_path, view):
     import importlib.util
 
     pytest.importorskip("torch")
@@ -211,5 +212,5 @@ def test_plan_games_refuses_a_policy_that_does_not_play_from_the_maze_view(tmp_p
     meta = {"obs_mode": "pixels", "obs_shape": [4, 84, 84], "n_actions": 5, "downscale": "area"}
     model = ActorCritic(_space_from_meta(meta), 5)
     save_checkpoint(str(tmp_path / "pixels.pt"), model, PPOConfig(), meta=meta)
-    with pytest.raises(ValueError, match="not the maze view"):
-        plan_games.load_policy(tmp_path / "pixels.pt")
+    with pytest.raises(ValueError, match=f"not the {view} view"):
+        plan_games.load_policy(tmp_path / "pixels.pt", view)

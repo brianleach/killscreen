@@ -145,6 +145,9 @@ class MameBridge:
                     "none",
                     "-sound",
                     "none",
+                    # MAME mixes the sound even with none played: a low rate saves the time.
+                    "-samplerate",
+                    "1000",
                     "-nothrottle",
                     "-skip_gameinfo",
                     "-frameskip",
