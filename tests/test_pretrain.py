@@ -7,7 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from killscreen.env import resolve_game  # noqa: E402
-from killscreen.features import dkong_feature_count  # noqa: E402
+from killscreen.features import DkongView, dkong_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -105,11 +105,11 @@ PIXELS = {"obs_mode": "pixels+ram", "obs_shape": [4, 84, 84], "ram_dim": 3}
 MAZE = {"obs_mode": "maze", "obs_shape": [6], "ram_dim": 0}
 
 
-def _checkpoint(path, downscale, kind=PIXELS):
+def _checkpoint(path, downscale, kind=PIXELS, n_actions=5):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
-    meta = kind | {"n_actions": 5, "downscale": downscale}
-    model = ActorCritic(_space_from_meta(meta), 5)
+    meta = kind | {"n_actions": n_actions, "downscale": downscale}
+    model = ActorCritic(_space_from_meta(meta), n_actions)
     save_checkpoint(str(path), model, PPOConfig(), meta=meta)
     return model
 
@@ -175,40 +175,129 @@ def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
     assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
 
 
-def _dkong_examples(folder, game):
-    for name in ("a", "b"):
-        (folder / name).mkdir(parents=True)
-        keys = game.state_keys()
-        state = dict.fromkeys(keys, 0) | {
-            "mode": 3,
-            "step": 0x0C,
-            "mario_alive": 1,
-            "mario_y": 240,
-            "lives": 3,
-        }
-        dying = state | {"step": 0x0D, "mario_alive": 0}
-        states = [state, state | {"score": 10}, dying, dying]
-        np.save(folder / name / "keys.npy", np.array(keys))
-        np.save(folder / name / "states.npy", np.array([[s[k] for k in keys] for s in states]))
-        np.save(
-            folder / name / "dkong.npy",
-            np.zeros((3, dkong_feature_count(game)), dtype=np.float32),
-        )
-        np.save(folder / name / "actions.npy", np.array([1, 2, 0]))
+DKONG = resolve_game("dkong")
 
 
-def test_dkong_examples_train_a_dkong_policy(tmp_path, monkeypatch, capsys):
+def _dkong_game(folder, changes, actions):
+    """A recorded barrel screen: the last state with each entry's fields changed."""
+    folder.mkdir(parents=True)
+    keys = DKONG.state_keys()
+    state = dict.fromkeys(keys, 0)
+    state |= {"step": 0x0C, "mario_alive": 1, "mario_x": 100, "mario_y": 240}
+    state |= {"lives": 3, "level": 1, "screen": 1}
+    states = []
+    for change in changes:
+        state = state | change
+        states.append(state)
+    np.save(folder / "keys.npy", np.array(keys))
+    np.save(folder / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+    np.save(folder / "actions.npy", np.array(actions))
+    # Recordings made before the view changed hold another one.
+    np.save(folder / "dkong.npy", np.zeros((len(actions), 160), dtype=np.float32))
+    return states
+
+
+GAME = [
+    {},
+    {"mario_x": 112},
+    {"mario_x": 124, "mario_jumping": 1},
+    {"step": 0x0D, "mario_alive": 0, "mario_jumping": 0},
+    {"step": 0x0C, "mario_alive": 1, "mario_x": 63, "lives": 2},
+    {"mario_x": 75},
+    {"screen": 4},
+    {"mario_x": 99},
+]
+
+
+def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
+    states = _dkong_game(tmp_path / "a", GAME, [2] * 7)
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5)
+    view = DkongView()
+    assert np.array_equal(rows["dkong"], [view.observe(s) for s in states[:-1]])
+    first_life = [0.2 + 0.5 * (0.2 + 0.25 * -5), 0.2 + 0.25 * -5, 0.5 * -5, -5]
+    # Nothing earned after the clear counts, nor anything of the second life in the first.
+    assert np.allclose(rows["returns"][:6], [*first_life, 0.2 + 0.5 * 10, 10])
+    assert rows["live"].tolist() == [True, True, True, False, True, True, False]
+    assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 1, 1, 1, 1])
+
+
+def test_dkong_recordings_with_frames_keep_the_game_reward(tmp_path):
+    _dkong_game(tmp_path / "a", [{"mode": 3}, {"score": 100}], [2])
+    np.save(tmp_path / "a" / "frames.npy", np.zeros((1, 84, 84), dtype=np.uint8))
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5)
+    assert rows["returns"].tolist() == [100 * DKONG.reward.score_scale]
+
+
+def test_dkong_examples_from_several_folders_train_a_dkong_policy(tmp_path, monkeypatch, capsys):
     from killscreen.ppo import load_checkpoint
 
-    _dkong_examples(tmp_path / "games", resolve_game("dkong"))
-    _pretrain(monkeypatch, tmp_path, None, updates=10)
-    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    _dkong_game(tmp_path / "games" / "b", GAME, [2] * 7)
+    _dkong_game(tmp_path / "more" / "a", GAME, [2] * 7)
+    extra = ["--game", "dkong", "--examples", str(tmp_path / "games"), str(tmp_path / "more")]
+    _pretrain(monkeypatch, tmp_path, None, updates=10, extra=extra)
+    assert "2 games, 5 training steps, 5 test steps" in capsys.readouterr().out
     _, meta = load_checkpoint(str(tmp_path / "out.pt"))
-    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == (
-        "dkong",
-        [dkong_feature_count(resolve_game("dkong"))],
-        0,
-    )
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("dkong", [dkong_feature_count()])
+    assert (meta["n_actions"], meta["ram_dim"]) == (8, 0)
+
+
+def _train_dkong(monkeypatch, tmp_path, updates=200):
+    """Trains on game a from a saved start; returns the starting and the saved weights."""
+    from killscreen.ppo import load_checkpoint
+
+    kind = {"obs_mode": "dkong", "obs_shape": [dkong_feature_count()], "ram_dim": 0}
+    start = _checkpoint(tmp_path / "start.pt", "area", kind, n_actions=8).state_dict()
+    extra = ["--game", "dkong"]
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=updates, extra=extra)
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    return start, saved
+
+
+def test_the_actor_and_critic_kept_are_each_the_best_on_the_held_out_games(tmp_path, monkeypatch):
+    # The games earn the same, but the held-out player always moved the other way, so
+    # training helps the critic there and only hurts the actor.
+    _dkong_game(tmp_path / "games" / "a", GAME, [2] * 7)
+    _dkong_game(tmp_path / "games" / "b", GAME, [1] * 7)
+    start, saved = _train_dkong(monkeypatch, tmp_path)
+    for name, weights in saved.state_dict().items():
+        assert torch.equal(weights, start[name]) == name.startswith("actor")
+
+
+def test_the_dkong_actor_copies_the_action_and_counts_jumping_rows_less(tmp_path, monkeypatch):
+    from killscreen.ppo import greedy_action
+
+    # Two rows Mario spends in the air against one on the ground, all looking alike.
+    still = [{"mario_jumping": 1, "bonus_left": 0}, {}, {"mario_jumping": 0}, {}]
+    for name in ("a", "b"):
+        _dkong_game(tmp_path / "games" / name, still, [1, 1, 2])
+        # The planner thought more of another move than of the one it settled on.
+        scores = np.full((3, 8), np.nan, dtype=np.float32)
+        scores[:, [2, 3]] = 0.0, 50.0
+        np.save(tmp_path / "games" / name / "scores.npy", scores)
+    monkeypatch.setattr(pretrain.DkongView, "observe", lambda self, state: np.ones(111, np.float32))
+    _, saved = _train_dkong(monkeypatch, tmp_path)
+    assert greedy_action(saved, np.ones(111, dtype=np.float32)) == 2
+
+
+def test_maze_training_saves_the_last_weights_however_the_held_out_games_did(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    # The held-out player moved as the other one never did, so training only hurts there.
+    np.save(tmp_path / "games" / "b" / "actions.npy", np.array([0, 0]))
+    np.save(tmp_path / "games" / "b" / "scores.npy", np.full((2, 5), np.nan, dtype=np.float32))
+    _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    step, after_update = torch.optim.AdamW.step, []
+
+    def spy(self):
+        step(self)
+        after_update[:] = [weights.detach().clone() for weights in self.param_groups[0]["params"]]
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", spy)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=200)
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    for kept, last in zip(saved.parameters(), after_update, strict=True):
+        assert torch.equal(kept, last)
 
 
 def test_scored_only_leaves_out_the_steps_the_planner_did_not_score(tmp_path, monkeypatch, capsys):

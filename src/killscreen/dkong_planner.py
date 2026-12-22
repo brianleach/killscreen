@@ -8,10 +8,16 @@ then the shortest walk to the top, jumping barrels that come within `reach` pixe
 from __future__ import annotations
 
 import random
-from functools import cache
 
-import numpy as np
-
+from killscreen.dkong_route import (
+    LADDERS,
+    PLAYING,
+    State,
+    best_ladder,
+    distance_left,
+    girder_at,
+    ground,
+)
 from killscreen.env import KillscreenEnv
 
 ROOT = "planner"
@@ -19,19 +25,6 @@ HORIZON = 40
 REPLAN_EVERY = 5
 KEEP = 4
 RETRIES = 3
-
-# Mario's y while standing on each girder, as (x, y) points, bottom girder first.
-GIRDERS = (
-    ((48, 240), (112, 240), (203, 235)),
-    ((51, 202), (115, 206), (203, 211)),
-    ((51, 178), (131, 173), (203, 169)),
-    ((51, 136), (131, 141), (203, 145)),
-    ((51, 112), (91, 110), (203, 103)),
-    ((51, 76), (147, 76), (203, 79)),
-)
-# x of the full ladders up from each girder. Broken ladders are left out.
-LADDERS = ((203,), (51, 115), (131, 203), (51, 91), (203,), (147,))
-TOP_Y = 48
 
 WALK = "walk"
 MOVES = (WALK, WALK, WALK, "noop", "left", "right", "jump_left", "jump_right", "jump")
@@ -43,53 +36,9 @@ BARRELS = tuple(tuple(f"barrel_{i}_{part}" for part in ("status", "x", "y")) for
 # The one-byte fields a try needs. Reading the whole state every step is slower.
 FIELDS = ("mario_alive", "mario_x", "mario_y", "mario_on_ladder", "mario_jumping")
 FIELDS += ("step", "lives", "screen", *(key for barrel in BARRELS for key in barrel))
-PLAYING, DYING = 0x0C, 0x0D
+DYING = 0x0D
 
-State = dict[str, int]
 Plan = tuple[int, list[str]]
-
-
-def ground(girder: int, x: int) -> float:
-    if girder == len(GIRDERS):
-        return TOP_Y
-    xs, ys = zip(*GIRDERS[girder], strict=True)
-    return float(np.interp(x, xs, ys))
-
-
-def girder_at(x: int, y: int) -> int:
-    for girder in reversed(range(len(GIRDERS))):
-        if ground(girder, x) >= y - 4:
-            return girder
-    return 0
-
-
-def _cost_by(ladder: int, girder: int, x: int) -> float:
-    top = ground(girder + 1, ladder)
-    return abs(x - ladder) + ground(girder, ladder) - top + route_cost(girder + 1, ladder)
-
-
-@cache
-def best_ladder(girder: int, x: int) -> int:
-    return min(LADDERS[girder], key=lambda ladder: _cost_by(ladder, girder, x))
-
-
-@cache
-def route_cost(girder: int, x: int) -> float:
-    """Pixels to walk and climb to the top from a spot on a girder."""
-    if girder == len(GIRDERS):
-        return 0.0
-    return _cost_by(best_ladder(girder, x), girder, x)
-
-
-def distance_left(state: State) -> float:
-    x, y = state["mario_x"], state["mario_y"]
-    girder = girder_at(x, y)
-    if not state["mario_on_ladder"]:
-        return route_cost(girder, x)
-    ladder = min(LADDERS[girder], key=lambda ladder: abs(ladder - x))
-    if abs(ladder - x) > 4:  # a broken ladder: he has to come back down first
-        return route_cost(girder, x) + max(0.0, ground(girder, x) - y)
-    return max(0.0, y - ground(girder + 1, ladder)) + route_cost(girder + 1, ladder)
 
 
 def walk(state: State, before: State | None, reach: int) -> str:

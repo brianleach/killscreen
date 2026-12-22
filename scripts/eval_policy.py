@@ -109,13 +109,9 @@ def main() -> None:
             raise SystemExit("--video needs --workers 1")
         chunks = [seeds[i :: args.workers] for i in range(args.workers)]
         jobs = [
-            (args.policy, chunk, args.game, env_kwargs, args.max_steps)
-            for chunk in chunks
-            if chunk
+            (args.policy, chunk, args.game, env_kwargs, args.max_steps) for chunk in chunks if chunk
         ]
-        with ProcessPoolExecutor(
-            max_workers=args.workers, mp_context=get_context("spawn")
-        ) as pool:
+        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
             episodes = [episode for group in pool.map(_eval_seeds, jobs) for episode in group]
         episodes.sort(key=lambda e: e["seed"])
         summary = summarize(episodes)
@@ -163,6 +159,11 @@ def main() -> None:
             f"ladder steps mean {summary['mean_ladder_steps']:.1f}  "
             f"games with ladder {summary['episodes_with_ladder']}/{len(seeds)}  "
             f"screens cleared mean {summary['mean_screens_cleared']:.2f}"
+        )
+        print(
+            f"first screen cleared {summary['first_screen_clears']}/{len(seeds)}  "
+            f"with 2+ lives {summary['first_screen_two_plus_lives']}  "
+            f"clean {summary['first_screen_clean']}"
         )
     print(
         f"return         mean {summary['mean_return']:.1f}  "

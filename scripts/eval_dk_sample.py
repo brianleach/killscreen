@@ -5,7 +5,7 @@ checkpoints trained without the teacher. It reports score, true height (jumps
 excluded), steps spent on a ladder, screens cleared and level.
 
 Usage: KILLSCREEN_ROM_PATH=... uv run python scripts/eval_dk_sample.py \
-    checkpoints/dkong_view/step_1196032.pt --seeds 10000-10019
+    checkpoints/ppo_dkong_route/step_5996544.pt --seeds 10000-10019
 """
 
 from __future__ import annotations

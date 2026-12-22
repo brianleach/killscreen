@@ -65,8 +65,8 @@ class KillscreenEnv(gym.Env):
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
     With obs_mode="maze" it is a float32 vector of corridor distances to dots and
     ghosts (killscreen.features), and no screen is read unless it is rendered.
-    obs_mode="dkong" is a float32 vector of Mario, barrels, fireballs and ladders,
-    and reads no screen either.
+    obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
+    screen and the barrels and fireballs near it, and reads no screen either.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -137,7 +137,7 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
-        self._dkong_view: DkongView | None = None
+        self._dkong_view = DkongView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -209,7 +209,7 @@ class KillscreenEnv(gym.Env):
             )
         elif self.obs_mode == "dkong":
             self.observation_space = spaces.Box(
-                -np.inf, np.inf, shape=(dkong_feature_count(self.game),), dtype=np.float32
+                -np.inf, np.inf, shape=(dkong_feature_count(),), dtype=np.float32
             )
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
@@ -287,9 +287,7 @@ class KillscreenEnv(gym.Env):
         return {
             "score": state.get("score"),
             "level": state.get("level"),
-            "level_display": state["level"] + self.game.level_offset
-            if "level" in state
-            else None,
+            "level_display": state["level"] + self.game.level_offset if "level" in state else None,
             "lives": state.get("lives"),
             "dots_eaten": state.get("dots_eaten"),
             "dots_remaining": state.get("dots_remaining"),
@@ -347,8 +345,7 @@ class KillscreenEnv(gym.Env):
             self._maze_obs = self._maze_view.observe(state, vram)
         elif self.obs_mode == "dkong":
             self._last_frame = pixels
-            if self._dkong_view is None:
-                self._dkong_view = DkongView(self.game)
+            self._dkong_view.forget()
             self._dkong_obs = self._dkong_view.observe(state)
         else:
             assert pixels is not None
@@ -384,7 +381,6 @@ class KillscreenEnv(gym.Env):
             self._last_frame = pixels
             self._maze_obs = self._maze_view.observe(state, vram)
         elif self.obs_mode == "dkong":
-            assert self._dkong_view is not None
             self._last_frame = pixels
             self._dkong_obs = self._dkong_view.observe(state)
         else:

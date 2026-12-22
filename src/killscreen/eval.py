@@ -14,7 +14,13 @@ from killscreen.env import KillscreenEnv
 
 PolicyFn = Callable[[Any, dict], int]
 
-GATE_METRICS = ("mean_highest_level", "mean_score", "mean_dots_eaten", "mean_ghosts_eaten")
+GATE_METRICS = (
+    "mean_highest_level",
+    "mean_screens_cleared",
+    "mean_score",
+    "mean_dots_eaten",
+    "mean_ghosts_eaten",
+)
 
 
 def random_policy(n_actions: int, seed: int = 0) -> PolicyFn:
@@ -97,6 +103,7 @@ def run_episode(
     max_height = 0
     ladder_steps = 0
     screens_cleared = 0
+    first_screen_lives = None
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -146,6 +153,8 @@ def run_episode(
                     screen = state["screen"]
                     if prev_screen is not None and screen != prev_screen:
                         screens_cleared += 1
+                        if screens_cleared == 1:
+                            first_screen_lives = state["lives"]
                     prev_screen = screen
             if writer is not None:
                 writer.write(env.render())
@@ -170,6 +179,7 @@ def run_episode(
         "max_height": int(max_height),
         "ladder_steps": int(ladder_steps),
         "screens_cleared": int(screens_cleared),
+        "first_screen_lives": first_screen_lives,
     }
 
 
@@ -196,6 +206,18 @@ def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def first_screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Outcomes of a game's first screen, counting lives when it is cleared."""
+    cleared = [e for e in episodes if e.get("first_screen_lives") is not None]
+    return {
+        "first_screen_clears": len(cleared),
+        "first_screen_two_plus_lives": sum(e["first_screen_lives"] >= 2 for e in cleared),
+        "first_screen_clean": sum(
+            e["first_screen_lives"] >= next(iter(e["lives_by_level"].values())) for e in cleared
+        ),
+    }
+
+
 def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {"episodes": list(episodes)}
     for key in (
@@ -213,6 +235,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"min_{key}"] = float(vals.min())
         out[f"max_{key}"] = float(vals.max())
     out.update(headline_metrics(episodes))
+    out.update(first_screen_metrics(episodes))
     out["mean_level1_dots"] = float(
         np.mean(
             [
@@ -223,9 +246,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     )
     out["mean_max_height"] = float(np.mean([e.get("max_height", 0) for e in episodes]))
     out["mean_ladder_steps"] = float(np.mean([e.get("ladder_steps", 0) for e in episodes]))
-    out["episodes_with_ladder"] = int(
-        sum(1 for e in episodes if e.get("ladder_steps", 0) > 0)
-    )
+    out["episodes_with_ladder"] = int(sum(1 for e in episodes if e.get("ladder_steps", 0) > 0))
     out["mean_screens_cleared"] = float(np.mean([e.get("screens_cleared", 0) for e in episodes]))
     return out
 
@@ -326,6 +347,7 @@ def gate_report(
     ]
     for metric in (
         "mean_highest_level",
+        "mean_screens_cleared",
         "mean_score",
         "mean_dots_eaten",
         "mean_ghosts_eaten",
