@@ -73,6 +73,8 @@ def test_a_barrel_coming_close_is_jumped():
     near = _state(100, 240, barrel=(120, 238))
     assert walk(near, _state(100, 240, barrel=(125, 238)), 26) == "jump_right"
     assert walk(near, None, 26) == "jump_right"
+    # An empty slot keeps the x of the barrel that last used it.
+    assert walk(near, _state(100, 240, barrel_4_x=105), 26) == "jump_right"
     assert walk(_state(100, 240, barrel=(80, 238)), None, 26) == "jump_left"
 
 
