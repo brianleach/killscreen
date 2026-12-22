@@ -41,7 +41,7 @@ def _field_max(field: FieldSpec) -> float:
     if field.encoding == "bcd":
         value = 10 ** (2 * field.size) - 1
     else:
-        value = 2 ** (8 * field.size) - 1
+        value = field.decode([0xFF] * field.size) if field.mask else 2 ** (8 * field.size) - 1
     if field.complement is not None:
         value = max(value, field.complement)
     return float(value)
@@ -144,7 +144,9 @@ class KillscreenEnv(gym.Env):
         self.max_episode_steps = max_episode_steps
         self.render_mode = render_mode
 
-        self._bridge = MameBridge(self.game.mame_set, inputs=self.game.inputs)
+        self._bridge = MameBridge(
+            self.game.mame_set, inputs=self.game.inputs, blank_roms=self.game.blank_roms
+        )
         self._bridge.start()
         try:
             self._init_spaces()
