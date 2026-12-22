@@ -65,6 +65,8 @@ class KillscreenEnv(gym.Env):
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
     With obs_mode="maze" it is a float32 vector of corridor distances to dots and
     ghosts (killscreen.features), and no screen is read unless it is rendered.
+    obs_mode="dkong" is a float32 vector of Mario, barrels, fireballs and ladders,
+    and reads no screen either.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -261,18 +263,15 @@ class KillscreenEnv(gym.Env):
     def _bridge_step(
         self, action_str: str, frames: int
     ) -> tuple[list[int], np.ndarray | None, bytes | None]:
-        if self._range_read is not None:
-            values, pixels, vram = self._bridge.step(
-                action_str,
-                frames,
-                reads=self._reads,
-                range_read=self._range_read,
-                pixels=self._reads_screen,
-            )
-            self._last_vram = vram
-            return values, pixels, vram
-        values, pixels, _ = self._bridge.step(action_str, frames, reads=self._reads)
-        return values, pixels, None
+        values, pixels, vram = self._bridge.step(
+            action_str,
+            frames,
+            reads=self._reads,
+            range_read=self._range_read,
+            pixels=self._reads_screen,
+        )
+        self._last_vram = vram
+        return values, pixels, vram
 
     def _decode(self, values: list[int], vram: bytes | None) -> dict[str, int]:
         state = self.game.decode_state(values)

@@ -1,0 +1,347 @@
+import importlib.util
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from killscreen import dkong_planner
+from killscreen.dkong_planner import (
+    DYING,
+    FIELDS,
+    PLAYING,
+    DkongPlanner,
+    best_ladder,
+    distance_left,
+    girder_at,
+    route_cost,
+    walk,
+)
+from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.features import dkong_feature_count
+
+GAME = resolve_game("dkong")
+needs_rom = pytest.mark.skipif(
+    not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set"
+)
+
+
+def _state(x, y, barrel=None, **fields):
+    state = dict.fromkeys(GAME.state_keys(), 0)
+    state |= {"mario_alive": 1, "step": PLAYING, "lives": 3, "level": 1, "screen": 1}
+    state |= {"mario_x": x, "mario_y": y} | fields
+    if barrel:
+        state |= {"barrel_4_status": 1, "barrel_4_x": barrel[0], "barrel_4_y": barrel[1]}
+    return state
+
+
+def test_route_cost_is_the_walk_and_climb_left():
+    assert route_cost(5, 140) == 7 + 76 - 48
+    assert route_cost(4, 203) == (103 - 79) + route_cost(5, 203)
+    assert distance_left(_state(100, 240)) == 103 + distance_left(_state(203, 235))
+
+
+def test_the_nearer_ladder_is_not_taken_when_it_leads_the_long_way_round():
+    assert best_ladder(2, 160) == 131
+    assert best_ladder(3, 75) == 91
+
+
+def test_girder_is_the_highest_one_at_or_below_mario():
+    assert girder_at(203, 235) == 0
+    assert girder_at(203, 211) == 1
+    assert girder_at(100, 60) == 5
+    assert girder_at(100, 250) == 0
+
+
+def test_a_spot_on_a_broken_ladder_is_worth_less_than_walking_on_to_the_full_one():
+    # The ladder at x=107 is broken; the full one is at x=203.
+    on_broken = distance_left(_state(107, 95, mario_on_ladder=1))
+    assert on_broken > distance_left(_state(107, 110)) > distance_left(_state(120, 109))
+    assert distance_left(_state(203, 90, mario_on_ladder=1)) < distance_left(_state(203, 103))
+    assert walk(_state(107, 95, mario_on_ladder=1), None, 0) == "down"
+    assert walk(_state(203, 90, mario_on_ladder=1), None, 0) == "up"
+
+
+def test_walk_climbs_a_full_ladder_to_its_last_step():
+    assert girder_at(203, 215) == 1
+    for y in (233, 217, 215, 213):
+        assert walk(_state(203, y, mario_on_ladder=1), None, 0) == "up"
+
+
+def test_walk_goes_to_the_ladder_and_climbs_it():
+    assert walk(_state(100, 240), None, 26) == "right"
+    assert walk(_state(202, 235), None, 26) == "up"
+    assert walk(_state(150, 76), None, 26) == "left"
+
+
+def test_a_barrel_coming_close_is_jumped():
+    near = _state(100, 240, barrel=(120, 238))
+    assert walk(near, _state(100, 240, barrel=(125, 238)), 26) == "jump_right"
+    assert walk(near, None, 26) == "jump_right"
+    # An empty slot keeps the x of the barrel that last used it.
+    assert walk(near, _state(100, 240, barrel_4_x=105), 26) == "jump_right"
+    assert walk(_state(100, 240, barrel=(80, 238)), None, 26) == "jump_left"
+
+
+@pytest.mark.parametrize(
+    ("state", "before", "reach"),
+    [
+        (_state(100, 240, barrel=(120, 238)), None, 0),
+        (_state(100, 240, barrel=(120, 238)), None, 19),
+        (_state(100, 240, barrel=(120, 238)), _state(100, 240, barrel=(115, 238)), 26),
+        (_state(100, 240, barrel=(120, 220)), None, 26),
+        (_state(100, 240, barrel=(120, 238), mario_jumping=1), None, 26),
+    ],
+    ids=["not looking", "out of reach", "rolling away", "on another girder", "in the air"],
+)
+def test_other_barrels_are_not_jumped(state, before, reach):
+    assert walk(state, before, reach) == "right"
+
+
+def test_it_waits_under_a_ladder_and_backs_down_one_with_a_barrel_on_it():
+    assert walk(_state(203, 235, barrel=(203, 200)), None, 26) == "noop"
+    assert walk(_state(203, 235, barrel=(203, 200)), None, 0) == "up"
+    assert walk(_state(203, 235, barrel=(203, 170)), None, 26) == "up"
+    assert walk(_state(203, 225, barrel=(203, 200), mario_on_ladder=1), None, 26) == "down"
+    assert walk(_state(203, 225, barrel=(203, 230), mario_on_ladder=1), None, 26) == "up"
+
+
+class _Scripted:
+    """An env whose bridge returns the given states."""
+
+    game, frame_skip = GAME, 4
+
+    def __init__(self, state, played=(), sticky=0.0):
+        self.last_state, self.sticky_action_prob = state, sticky
+        self.held = []
+        states = iter([None, *([s[key] for key in FIELDS] for s in played)])
+
+        def step(action, *args, **kw):
+            self.held.append(action)
+            return next(states, None), None, None
+
+        self._bridge = SimpleNamespace(
+            step=step, save_state=lambda name: None, load_state=lambda name: None
+        )
+
+
+def _inputs(*moves):
+    return [GAME.action_input_string(move) for move in moves]
+
+
+@pytest.mark.parametrize(
+    ("change", "value"),
+    [
+        ({"screen": 4}, 399),
+        ({"step": 0x16}, 399),
+        ({"mario_alive": 0}, -299 - route_cost(0, 100)),
+        ({"step": DYING}, -299 - route_cost(0, 100)),
+        ({"lives": 2}, -299 - route_cost(0, 100)),
+    ],
+)
+def test_a_try_ends_when_mario_dies_or_the_screen_is_cleared(change, value):
+    start = _state(100, 240)
+    planner = DkongPlanner(_Scripted(start, [start, start | change]), seed=0)
+    assert planner._play((0, []), "noop", start) == value
+
+
+def test_a_try_that_lasts_is_worth_how_near_the_top_it_ends(monkeypatch):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 2)
+    start, end = _state(100, 240), _state(110, 240)
+    planner = DkongPlanner(_Scripted(start, [start, end]), seed=0)
+    assert planner._play((0, []), "noop", start) == -route_cost(0, 110)
+
+
+@pytest.mark.parametrize(
+    ("sticky", "held"),
+    [(0.0, ("up", "jump", "left", "right")), (1.0, ("up", "up", "up", "up"))],
+    ids=["no sticky actions", "every action sticks"],
+)
+def test_a_try_plays_its_set_moves_then_walks_unless_the_last_action_sticks(
+    monkeypatch, sticky, held
+):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 3)
+    start = _state(100, 240)
+    env = _Scripted(start, [start] * 3, sticky=sticky)
+    DkongPlanner(env, seed=0)._play((0, ["jump", "left"]), "up", start)
+    # The first input is held for the frame the load runs.
+    assert env.held == _inputs(*held)
+
+
+def test_a_try_does_not_jump_a_barrel_it_saw_roll_away(monkeypatch):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 2)
+    start, later = _state(100, 240, barrel=(110, 238)), _state(100, 240, barrel=(120, 238))
+    env = _Scripted(start, [later, later])
+    DkongPlanner(env, seed=0)._play((26, []), "noop", start)
+    assert env.held == _inputs("noop", "jump_right", "right")
+
+
+def test_the_live_game_does_not_jump_a_barrel_it_saw_roll_away():
+    env = _Scripted(_state(100, 240, barrel=(110, 238)))
+    planner = DkongPlanner(env, seed=0)
+    planner._plan = lambda state, last: (26, [])
+    assert planner.choose(0) == GAME.action_names().index("jump_right")
+    env.last_state = _state(100, 240, barrel=(120, 238))
+    assert planner.choose(0) == GAME.action_names().index("right")
+
+
+def _planner_worth(state, worth):
+    """A planner whose tries are worth what `worth` says for their plan's first move."""
+    planner = DkongPlanner(_Scripted(state), seed=0)
+    drawn = iter([(0, [move]) for move in worth if move != "right"] + [(0, ["noop"])] * 14)
+    planner._draw = lambda: next(drawn)
+    # The plans that only walk are worth a little less the further off they jump barrels.
+    planner._play = lambda plan, last, start: worth[plan[1][0] if plan[1] else "right"] - plan[0]
+    return planner
+
+
+def test_scores_hold_the_best_replayed_plan_of_each_first_move():
+    # Three plans walk right, so of the rest only the best one is replayed.
+    worth = {"right": 5.0, "jump": 9.0, "left": -30.0, "noop": -40.0}
+    planner = _planner_worth(_state(100, 240), worth)
+    assert planner.choose(0) == GAME.action_names().index("jump")
+    assert planner.scores == {"right": 5.0, "jump": 9.0}
+    for _ in range(dkong_planner.REPLAN_EVERY - 1):
+        assert planner.choose(0) == GAME.action_names().index("right")
+        assert planner.scores is None
+    planner._plan = lambda state, last: (0, ["up"])
+    assert planner.choose(0) == GAME.action_names().index("up")
+
+
+def test_a_replay_can_overturn_the_first_try():
+    planner = DkongPlanner(_Scripted(_state(100, 240)), seed=0, plans=1)
+    planner._draw = lambda: (0, ["jump"])
+    jumps = iter([100.0, -300.0, -300.0, -300.0])
+    planner._play = lambda plan, last, start: next(jumps) if plan[1] else 0.0
+    assert planner.choose(0) == GAME.action_names().index("right")
+    assert planner.scores == {"jump": -200.0, "right": 0.0}
+
+
+def test_the_rest_of_the_plan_is_tried_again_until_it_is_forgotten():
+    planner = DkongPlanner(_Scripted(_state(100, 240)), seed=0)
+    planner.plan = (20, ["left"] * 3)
+    planner._play = lambda plan, last, start: 1.0 if plan == (20, ["left"] * 3) else 0.0
+    planner.choose(0)
+    assert planner.plan == (20, ["left"] * 2)
+    planner.forget()
+    assert (planner.plan, planner.age, planner.before) == ((0, []), 0, None)
+
+
+def test_other_screens_are_refused():
+    planner = DkongPlanner(_Scripted(_state(100, 240, screen=4)), seed=0)
+    with pytest.raises(ValueError, match="only knows the barrel screen, not 4"):
+        planner.choose(0)
+
+
+@needs_rom
+def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be():
+    planned = KillscreenEnv("dkong", obs_mode="dkong")
+    plain = KillscreenEnv("dkong", obs_mode="dkong", sticky_action_prob=0.0)
+    ram = (0x6000, 0xC00)
+    try:
+        planned.reset(seed=1)
+        plain.reset(seed=1)
+        planner = DkongPlanner(planned, seed=1, plans=2)
+        plans = 0
+        for _ in range(12):
+            held = planned.game.actions[planned._last_action].name
+            wanted = planner.choose(planned._last_action)
+            if planner.scores:
+                # The save and the last load leave the game one frame on.
+                plain._bridge.step(GAME.action_input_string(held), 1, pixels=False)
+                plans += 1
+            planned.step(wanted)
+            plain.step(planned._last_action)
+            assert planned.last_state == plain.last_state
+        assert plans == 3
+        assert planned.last_state["mario_x"] > 70
+        # The loop above compares the fields in the game file; this is all of work RAM.
+        planned_ram, plain_ram = (
+            env._bridge.step("noop", 1, range_read=ram, pixels=False)[2] for env in (planned, plain)
+        )
+        assert planned_ram == plain_ram
+    finally:
+        planned.close()
+        plain.close()
+
+
+def _plan_games():
+    path = Path(__file__).resolve().parents[1] / "scripts" / "plan_games.py"
+    spec = importlib.util.spec_from_file_location("plan_games", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@needs_rom
+def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
+    _plan_games().play(
+        3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0
+    )
+    rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
+    assert set(rows) == {"dkong", "actions", "scores", "states", "keys"}
+    assert rows["dkong"].shape == (7, dkong_feature_count(GAME))
+    assert rows["states"].shape == (8, len(GAME.state_keys()))
+    assert rows["keys"].tolist() == GAME.state_keys()
+    assert rows["scores"].shape == (7, len(GAME.actions))
+    planned = np.isfinite(rows["scores"]).any(axis=1)
+    assert planned.tolist() == [True, False, False, False, False, True, False]
+    taken = rows["scores"][np.arange(7), rows["actions"]]
+    assert (taken[planned] == np.nanmax(rows["scores"][planned], axis=1)).all()
+
+
+def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
+    tmp_path, monkeypatch
+):
+    start = _state(100, 240, bonus_left=1)
+    # The bonus timer takes a life with mario_alive still set.
+    script = [start, start | {"mario_alive": 0}, start | {"step": DYING}]
+    script += [start | {"lives": 2}] * 2
+    script += [start | {"lives": 2, "screen": 4}] * 3
+    forgotten, held = [], []
+
+    class Env:
+        game, _last_action = GAME, 4
+
+        def __init__(self, game, obs_mode):
+            assert obs_mode == "dkong"
+            self.at = 0
+
+        @property
+        def last_state(self):
+            return script[self.at]
+
+        def _info(self):
+            state = self.last_state
+            return {k: state[k] for k in ("lives", "level", "score")} | {
+                "level_display": state["level"],
+                "dots_remaining": None,
+            }
+
+        def reset(self, seed):
+            return np.zeros(3), self._info()
+
+        def step(self, action):
+            self.at += 1
+            return np.zeros(3), 0.0, False, False, self._info()
+
+        def close(self):
+            pass
+
+    planner = SimpleNamespace(
+        choose=lambda last: held.append(last) or 2,
+        forget=lambda: forgotten.append(1),
+        scores={"right": 1.0},
+    )
+    module = _plan_games()
+    monkeypatch.setattr(module, "KillscreenEnv", Env)
+    monkeypatch.setattr(module, "DkongPlanner", lambda env, seed: planner)
+    result = module.play(
+        5, game="dkong", out=tmp_path, max_steps=20, policy=None, policy_share=0.0
+    )
+    assert result["events"] == [["died", 1, 1, 2], ["cleared", 1, 2, 4]]
+    assert result["steps"] == 5
+    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 0, 0, 2, 2]
+    assert len(forgotten) == 2
+    assert held == [4, 4, 4]
