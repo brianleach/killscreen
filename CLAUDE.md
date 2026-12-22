@@ -381,7 +381,7 @@ Verified API details (0.289):
 
 - Final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
   the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
-  life there. The nets are `checkpoints/dkong_champion.pt` (barrels) and
+  life there. The nets are `checkpoints/dkong_route/ppo1/step_05996544.pt` (barrels) and
   `checkpoints/dkong_rivets/rivets_best.pt` (PPO step 5,999,616; 61 of 100 on 92000-92099 and
   115 of 200 on 92100-92299, both used to pick it). Do not use 30000-30099 again.
 - `killscreen.dkong_rivet_route` holds the map, the cost of the shortest way (in frames, over
@@ -390,7 +390,8 @@ Verified API details (0.289):
   the jump button before the next jump, as the game jumps only when it goes down.
 - `killscreen.dkong_rivet_planner` follows `dkong_planner`'s rules for saves and loads. It
   takes the plain walk without a search when four tries of it all live and gain over 96
-  frames. The prototype with the same moves cleared the screen in 42 of the 43 games that
+  frames, and no fireball is straight above or below Mario. Its `scores` are in frames left
+  (a death below -4000, a clear up to 4000), not the barrel planner's pixels. The prototype with the same moves cleared the screen in 42 of the 43 games that
   reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
   sees the game's random number.
 - `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 214 values) is zeros whenever Mario is not
@@ -405,7 +406,9 @@ Verified API details (0.289):
   net alone cannot play a full game.
 - `train_ppo.py --rivet-screen DIR --barrel-net CKPT --obs-mode rivets` starts from the states
   `save_arrivals.py` wrote to DIR (keep them under `data/`). Every checkpoint is saved alone and
-  as `step_N_joined.pt`, which the gate plays and may promote to `dkong_champion.pt`. An episode is
+  as `step_N_joined.pt`, which the gate plays and may promote to `dkong_champion.pt`. A joined
+  checkpoint cannot be a `--barrel-net` or `join_nets.py --barrels`, so `train_ppo.py` refuses
+  the champion file as `--barrel-net`; give it `dkong_route/ppo1/step_05996544.pt`. An episode is
   one life; the next reset plays on to the next life. The prototype's critic-only first
   updates were not ported, and nothing has been trained with these commands yet.
 - The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That

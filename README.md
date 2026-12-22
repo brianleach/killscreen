@@ -502,7 +502,7 @@ differs in two ways: it has no warm-up in which only the critic learns, and each
 episode of its own.
 
 ```sh
-uv run python scripts/join_nets.py --barrels checkpoints/dkong_champion.pt \
+uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
     --rivets checkpoints/dkong_rivets/rivets_best.pt --out checkpoints/dkong_level1.pt
 uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level1.pt \
     --seeds 92000-92019 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
@@ -526,12 +526,17 @@ uv run python scripts/pretrain.py --game dkong --rivet-screen \
 uv run python scripts/save_arrivals.py --policy checkpoints/dkong_champion.pt \
     --seeds 130000-130159 --out data/dkong_plans/arrivals
 uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
-    --rivet-screen data/dkong_plans/arrivals --barrel-net checkpoints/dkong_champion.pt \
+    --rivet-screen data/dkong_plans/arrivals \
+    --barrel-net checkpoints/ppo_dkong_route/step_5996544.pt \
     --resume checkpoints/teach/dkong_rivets.pt --resume-logit-scale 2 \
     --num-envs 12 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
     --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
     --clip-coef 0.1 --run-name ppo_dkong_rivets
 ```
+
+The gate plays each checkpoint joined to the barrel net and may promote that joined checkpoint
+to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, so
+`--barrel-net` refuses the champion file: give it the barrel net's own checkpoint.
 
 The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
 

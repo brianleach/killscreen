@@ -99,6 +99,13 @@ def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, 
         run(*rivets, "--rivet-screen", str(tmp_path / "none"))
 
 
+def test_the_champion_is_refused_as_the_barrel_net(run, rivets, tmp_path):
+    champion = tmp_path / "CHECKPOINT_DIR" / "dkong_champion.pt"
+    _checkpoint(champion, dkong_feature_count())
+    with pytest.raises(SystemExit, match="which the gate may overwrite"):
+        run(*rivets, "--barrel-net", str(champion))
+
+
 def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(run, rivets, tmp_path, monkeypatch):
     monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
     played = []
