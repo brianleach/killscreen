@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from killscreen.env import KillscreenEnv
-from killscreen.game import BlankRom, load_game
+from killscreen.env import KillscreenEnv, _field_max
+from killscreen.game import BlankRom, FieldSpec, load_game
 
 QBERT_TOML = Path(__file__).resolve().parents[1] / "games" / "qbert.toml"
 
@@ -40,6 +40,13 @@ def test_qbert_enemy_kinds_leave_out_the_other_bits():
         48,
         48,
     ]
+
+
+def test_masked_fields_scale_to_the_bits_kept():
+    ram = load_game(QBERT_TOML).ram
+    assert _field_max(ram["enemy_3_kind"]) == 0x73
+    assert _field_max(ram["frozen"]) == 1
+    assert _field_max(FieldSpec(0, 1, mask=0x0C, complement=5)) == 5
 
 
 @pytest.fixture(scope="module")

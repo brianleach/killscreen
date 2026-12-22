@@ -83,13 +83,14 @@ level = { address = 0x0D1F }
 shown_level = { address = 0x3B7A }
 shown_round = { address = 0x3B79 }
 credits = { address = 0x0BBD }
-# Status bits, 0 in ordinary play; the fields below pick them out. No bit marks a death or a
-# cleared round: the game waits in a loop and only the timers stop.
+# Status bits; the fields below pick them out. No bit marks a death or a cleared round: the
+# game waits in a loop and only the timers stop.
 game_state = { address = 0x0D01 }
 attract = { address = 0x0D01, mask = 0x01 }
-# Nonzero while a purple ball turns into the snake Coily.
-coily_hatching = { address = 0x0D01, mask = 0x0C }
-# Enemies stand still and none arrive after a green ball, for freeze_timer frames.
+# 1 from the purple ball's arrival until it has hatched, 2 while Coily the snake is out.
+coily = { address = 0x0D01, mask = 0x0C }
+# Enemies stand still and none arrive after a green ball, for freeze_timer frames
+# (65535 when nothing is frozen).
 frozen = { address = 0x0D01, mask = 0x10 }
 freeze_timer = { address = 0x008A, size = 2 }
 on_disc = { address = 0x0D01, mask = 0x20 }
