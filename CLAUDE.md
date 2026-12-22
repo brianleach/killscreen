@@ -292,9 +292,15 @@ Verified API details (0.289):
   deaths come from the lives counter, as a bonus-timer death does not show in
   `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
   clear up to 400), while `pretrain.py --score-temperature` defaults to a gap in dots.
-- The prototype of this planner cleared the first screen in 9 of 12 games (seeds
-  100000-100011, sticky 0.25, start delay 0-30). The planner in the repo was run on
-  100000-100005 and played the same games: same steps, scores and deaths, 3 of 6 cleared.
+- On seeds 100000-100011 (sticky 0.25, start delay 0-30) the planner cleared the first
+  screen in 12 of 12 games, 8 without losing a life, in 375-803 steps. Those seeds were
+  also used to choose its settings. Before that, `walk` turned back on the last two
+  steps of every full ladder but the top one, so only a plan's set `up` moves got Mario
+  off a ladder. The prototype with that fault cleared 9 of 12 on the same seeds (13
+  lives lost against 4, twice the steps), and the repo planner played its first 6 games
+  step for step. Games in `data/dkong_plans/first` (seeds 110000-110159) were recorded
+  with the fault: their move is the plain walk's on about 60% of live steps, against 81%
+  in the 12 games above.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped

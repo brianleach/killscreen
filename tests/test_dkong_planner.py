@@ -63,6 +63,12 @@ def test_a_spot_on_a_broken_ladder_is_worth_less_than_walking_on_to_the_full_one
     assert walk(_state(203, 90, mario_on_ladder=1), None, 0) == "up"
 
 
+def test_walk_climbs_a_full_ladder_to_its_last_step():
+    assert girder_at(203, 215) == 1
+    for y in (233, 217, 215, 213):
+        assert walk(_state(203, y, mario_on_ladder=1), None, 0) == "up"
+
+
 def test_walk_goes_to_the_ladder_and_climbs_it():
     assert walk(_state(100, 240), None, 26) == "right"
     assert walk(_state(202, 235), None, 26) == "up"
