@@ -268,7 +268,7 @@ def _plan_games():
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
     _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
-    assert set(rows) == {"actions", "scores", "states", "keys"}
+    assert set(rows) == {"actions", "scores", "states", "keys", "held"}
     assert rows["states"].shape == (8, len(GAME.state_keys()))
     assert rows["keys"].tolist() == GAME.state_keys()
     assert rows["scores"].shape == (7, len(GAME.actions))
@@ -278,21 +278,16 @@ def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
     assert (taken[planned] == np.nanmax(rows["scores"][planned], axis=1)).all()
 
 
-def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
-    tmp_path, monkeypatch
-):
-    start = _state(100, 240, bonus_left=1)
-    # The bonus timer takes a life with mario_alive still set.
-    script = [start, start | {"mario_alive": 0}, start | {"step": DYING}]
-    script += [start | {"lives": 2}] * 2
-    script += [start | {"lives": 2, "screen": 4}] * 3
-    forgotten, held = [], []
+def _recorded(tmp_path, monkeypatch, script, **options):
+    """Records a game whose env goes through the states in `script`, with a barrel planner that
+    always wants to go right and a rivet planner that always wants to go left."""
+    log = SimpleNamespace(held=[], forgotten=[], played=[], modes=[])
 
     class Env:
         game, _last_action = GAME, 4
 
         def __init__(self, game, obs_mode):
-            assert obs_mode == "dkong"
+            log.modes.append(obs_mode)
             self.at = 0
 
         @property
@@ -311,22 +306,61 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
 
         def step(self, action):
             self.at += 1
-            return np.zeros(3), 0.0, False, False, self._info()
+            log.played.append(action)
+            return np.zeros(3), 0.0, self.at == len(script) - 1, False, self._info()
 
         def close(self):
             pass
 
-    planner = SimpleNamespace(
-        choose=lambda last: held.append(last) or 2,
-        forget=lambda: forgotten.append(1),
-        scores={"right": 1.0},
-    )
+    def planner(name, action):
+        return SimpleNamespace(
+            choose=lambda last: log.held.append(last) or action,
+            forget=lambda: log.forgotten.append(name),
+            scores={"right": 1.0},
+        )
+
     module = _plan_games()
     monkeypatch.setattr(module, "KillscreenEnv", Env)
-    monkeypatch.setattr(module, "DkongPlanner", lambda env, seed: planner)
-    result = module.play(5, game="dkong", out=tmp_path, max_steps=20, policy=None, policy_share=0.0)
-    assert result["events"] == [["died", 1, 1, 2], ["cleared", 1, 2, 4]]
-    assert result["steps"] == 5
-    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 0, 0, 2, 2]
-    assert len(forgotten) == 2
-    assert held == [4, 4, 4]
+    monkeypatch.setattr(module, "DkongPlanner", lambda env, seed: planner("barrels", 2))
+    monkeypatch.setattr(module, "RivetPlanner", lambda env, seed: planner("rivets", 1))
+    if "view" in options:
+        policy = (lambda obs: 5, options["view"])
+        monkeypatch.setattr(module, "load_policy", lambda path, views: policy)
+    settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
+    log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
+    return log
+
+
+RIVETS = {"screen": 4, "rivets_left": 8}
+
+
+def test_a_recorded_game_logs_lost_lives_and_stops_when_the_level_is_cleared(tmp_path, monkeypatch):
+    start = _state(100, 240, bonus_left=1)
+    # The bonus timer takes a life with mario_alive still set.
+    script = [start, start | {"mario_alive": 0}, start | {"step": DYING}]
+    script += [start | {"lives": 2}] * 2
+    rivets = start | {"lives": 2} | RIVETS
+    script += [rivets | {"step": 8}, rivets, rivets, rivets | {"level": 2}]
+    script += [rivets | {"level": 2}] * 3
+    log = _recorded(tmp_path, monkeypatch, script)
+    assert log.modes == ["dkong"]
+    assert log.result["events"] == [
+        ["died", 1, 1, 2],
+        ["cleared_barrels", 1, 2, 4],
+        ["cleared", 1, 2, 7],
+    ]
+    assert log.result["steps"] == 8
+    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 0, 0, 2, 2, 0, 1, 1]
+    assert np.load(tmp_path / "5" / "held.npy").tolist() == [4] * 8
+    assert log.forgotten == ["barrels", "barrels", "rivets"]
+    assert log.held == [4] * 5
+
+
+@pytest.mark.parametrize(("view", "on_rivets"), [("dkong", 1), ("dkong+rivets", 5)])
+def test_a_barrel_policy_leaves_the_rivets_to_the_planner(tmp_path, monkeypatch, view, on_rivets):
+    start = _state(100, 240)
+    script = [start, start, start | RIVETS, start | RIVETS]
+    log = _recorded(tmp_path, monkeypatch, script, view=view)
+    assert log.modes == [view]
+    assert log.played == [5, 5, on_rivets]
+    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 2, 1]

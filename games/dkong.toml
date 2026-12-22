@@ -95,6 +95,8 @@ oil_lit = { address = 0x6348 }
 # Bonus timer in hundreds: start value for the screen and current value.
 bonus_start = { address = 0x62B0 }
 bonus_left = { address = 0x62B1 }
+# Rivets still in place on the rivet screen.
+rivets_left = { address = 0x6290 }
 # Internal difficulty ramp, 1..5.
 difficulty = { address = 0x6380 }
 
@@ -113,6 +115,15 @@ base = 0x6400
 count = 5
 stride = 0x20
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# One flag per rivet, 1 while it is in place, from the top floor down and the left (x 75)
+# before the right (x 179). Leftovers of another screen may stand there off the rivet screen.
+[[ram_records]]
+name = "rivet"
+base = 0x6292
+count = 8
+stride = 1
+fields = { present = { offset = 0x00 } }
 
 # Ladder table loaded per screen at $6300: 21 slots, three parallel arrays
 # (X, Y endpoint 0, Y endpoint 1), one byte each. X == 0 means empty.

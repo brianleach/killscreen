@@ -96,6 +96,8 @@ def run_episode(
     prev_level = int(info["level_display"] or 0)
     lives = info.get("lives")
     lives_by_level = {prev_level: int(lives) if lives is not None else None}
+    prev_lives = lives
+    lives_lost_by_level = {prev_level: 0}
     dots_by_level = {prev_level: 0}
     state = getattr(env, "last_state", None)
     start_y = state.get("mario_y") if isinstance(state, dict) else None
@@ -136,9 +138,13 @@ def run_episode(
             level = int(info["level_display"] or 0)
             levels_cleared += max(0, level - prev_level)
             highest_level = max(highest_level, level)
+            lives = info.get("lives")
+            if lives is not None:
+                lives_lost_by_level[prev_level] += max(0, int(prev_lives) - int(lives))
+                prev_lives = lives
             prev_level = level
+            lives_lost_by_level.setdefault(level, 0)
             if level not in lives_by_level:
-                lives = info.get("lives")
                 lives_by_level[level] = int(lives) if lives is not None else None
                 dots_by_level[level] = 0
             dots_by_level[level] = dots_by_level.get(level, 0) + dots_delta
@@ -175,6 +181,7 @@ def run_episode(
         "steps": steps,
         "terminated": bool(terminated),
         "lives_by_level": lives_by_level,
+        "lives_lost_by_level": lives_lost_by_level,
         "dots_by_level": dots_by_level,
         "max_height": int(max_height),
         "ladder_steps": int(ladder_steps),
@@ -184,18 +191,16 @@ def run_episode(
 
 
 def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
-    """Level-1/level-2 outcomes, counting lives when each display level starts."""
+    """Level-1/level-2 outcomes. Lives are counted as those of the start less those lost on
+    level 1, so an extra life won there does not hide a lost one."""
     reached = two_plus = clean = level2_clears = 0
     for episode in episodes:
         by_level = {int(k): v for k, v in (episode.get("lives_by_level") or {}).items()}
-        start = by_level.get(1)
-        level2 = by_level.get(2)
-        if level2 is not None:
+        if by_level.get(2) is not None:
             reached += 1
-            if level2 >= 2:
-                two_plus += 1
-            if start is not None and level2 >= start:
-                clean += 1
+            lost = {int(k): v for k, v in episode["lives_lost_by_level"].items()}[1]
+            two_plus += by_level[1] - lost >= 2
+            clean += lost == 0
         if episode.get("highest_level", 0) >= 3:
             level2_clears += 1
     return {

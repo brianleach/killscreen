@@ -5,12 +5,16 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from killscreen.dkong_rivet_route import RivetScreen  # noqa: E402
+from killscreen.dkong_rivet_view import rivet_feature_count  # noqa: E402
 from killscreen.dkong_route import BarrelScreen  # noqa: E402
 from killscreen.features import dkong_feature_count  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
     _space_from_meta,
+    join_checkpoints,
+    load_checkpoint,
     save_checkpoint,
 )
 
@@ -38,11 +42,13 @@ def run(tmp_path, monkeypatch):
         monkeypatch.setattr(train_ppo, name, tmp_path / name)
     monkeypatch.setattr(train_ppo, "make_vector_env", lambda game, **kw: kw)
 
-    def main(*argv):
+    def main(*argv, during=None):
         given = {}
 
         def train(env_fn, config, **kw):
             given.update(kw, env=env_fn(), config=config)
+            if during:
+                during(**kw)
 
         monkeypatch.setattr(train_ppo, "train", train)
         monkeypatch.setattr("sys.argv", ["train_ppo.py", *argv])
@@ -58,6 +64,72 @@ DKONG = ("--game", "dkong", "--obs-mode", "dkong")
 def test_barrel_screen_wraps_the_training_envs(run):
     assert run(*DKONG, "--barrel-screen")["env"]["wrapper"] is BarrelScreen
     assert run(*DKONG)["env"]["wrapper"] is None
+
+
+@pytest.fixture
+def rivets(tmp_path):
+    """The arguments of a rivet-screen run with two saved arrivals."""
+    (tmp_path / "arrivals").mkdir()
+    for seed in (2, 1):
+        (tmp_path / "arrivals" / f"{seed}.sta").touch()
+    _checkpoint(tmp_path / "barrels.pt", dkong_feature_count())
+    argv = ["--game", "dkong", "--obs-mode", "rivets", "--barrel-net", str(tmp_path / "barrels.pt")]
+    return [*argv, "--rivet-screen", str(tmp_path / "arrivals")]
+
+
+def test_rivet_screen_wraps_the_training_envs(run, rivets, tmp_path):
+    wrapper = run(*rivets, "--partly-cleared", "0.25")["env"]["wrapper"]
+    assert wrapper.func is RivetScreen
+    arrivals = [tmp_path / "arrivals" / name for name in ("1.sta", "2.sta")]
+    assert wrapper.keywords == {"arrivals": arrivals, "partly": 0.25}
+
+
+def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, tmp_path):
+    for left_out in ("--obs-mode", "--barrel-net", "--rivet-screen"):
+        at = rivets.index(left_out)
+        with pytest.raises(SystemExit, match="go together"):
+            run(*rivets[:at], *rivets[at + 2 :])
+    with pytest.raises(SystemExit, match="not both"):
+        run(*rivets, "--barrel-screen")
+    _checkpoint(tmp_path / "barrels.pt", 9, "rivets")
+    with pytest.raises(SystemExit, match="plays from rivets, not dkong"):
+        run(*rivets)
+    (tmp_path / "none").mkdir()
+    with pytest.raises(SystemExit, match="no saved arrivals"):
+        run(*rivets, "--rivet-screen", str(tmp_path / "none"))
+
+
+def test_the_champion_is_refused_as_the_barrel_net(run, rivets, tmp_path):
+    champion = tmp_path / "CHECKPOINT_DIR" / "dkong_champion.pt"
+    _checkpoint(champion, dkong_feature_count())
+    with pytest.raises(SystemExit, match="which the gate may overwrite"):
+        run(*rivets, "--barrel-net", str(champion))
+
+
+def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(run, rivets, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
+    played = []
+
+    def evaluate(game, policy, seeds, **kw):
+        played.append(kw["obs_mode"])
+        metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
+        return {f"mean_{name}": 1.0 for name in metrics}
+
+    monkeypatch.setattr(train_ppo, "evaluate_policy", evaluate)
+    meta = {"obs_mode": "rivets", "obs_shape": [rivet_feature_count()]}
+    net = ActorCritic(_space_from_meta(meta), 8)
+
+    def reach_a_checkpoint(on_checkpoint, **kw):
+        on_checkpoint(500, net, PPOConfig())
+
+    run(*rivets, "--run-name", "r", during=reach_a_checkpoint)
+    assert played == ["dkong+rivets"]
+    folder = tmp_path / "CHECKPOINT_DIR"
+    assert load_checkpoint(str(folder / "r" / "step_0000500.pt"))[1]["obs_mode"] == "rivets"
+    champion, meta = load_checkpoint(str(folder / "dkong_champion.pt"))
+    assert meta["obs_mode"] == "dkong+rivets"
+    for name, weights in net.state_dict().items():
+        assert torch.equal(champion.nets["rivets"].state_dict()[name], weights)
 
 
 def test_barrel_screen_is_refused_for_other_games(run):
@@ -93,3 +165,13 @@ def test_a_champion_of_an_older_dkong_view_is_reported_before_training(run, tmp_
     for values, obs_mode in ((dkong_feature_count(), "dkong"), (108, "maze")):
         _checkpoint(champion, values, obs_mode)
         assert run(*DKONG)
+    _checkpoint(tmp_path / "rivets.pt", 9, "rivets")
+    for values in (160, dkong_feature_count()):
+        _checkpoint(tmp_path / "barrels.pt", values)
+        nets = {"dkong": str(tmp_path / "barrels.pt"), "rivets": str(tmp_path / "rivets.pt")}
+        join_checkpoints(nets, str(champion))
+        if values == 160:
+            with pytest.raises(SystemExit, match="older dkong view: move it away"):
+                run(*DKONG)
+        else:
+            assert run(*DKONG)

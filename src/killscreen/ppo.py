@@ -413,6 +413,65 @@ def train(
     return model
 
 
+class NetsByTurn(nn.Module):
+    """Several trained nets played as one, each from its own part of a Dict observation.
+
+    `obs["turn"]` says who picks the action: 1 for the first net, 2 for the second, and 0
+    for nobody, which gives action 0. A net reads only as many values as it was trained
+    with, so a view may gain values at its end.
+    """
+
+    def __init__(self, shapes: dict[str, list[int]], n_actions: int) -> None:
+        super().__init__()
+        self.shapes = shapes
+        self.nets = nn.ModuleDict(
+            {
+                name: ActorCritic(gym.spaces.Box(-np.inf, np.inf, tuple(shape)), n_actions)
+                for name, shape in shapes.items()
+            }
+        )
+        self.n_actions = n_actions
+
+    def actor(self, obs: dict[str, torch.Tensor]) -> torch.Tensor:
+        turn = obs["turn"][:, 0]
+        logits = nn.functional.one_hot(torch.zeros_like(turn).long(), self.n_actions).float()
+        for i, (name, net) in enumerate(self.nets.items(), start=1):
+            rows = turn == i
+            if rows.any():
+                logits[rows] = net.actor(obs[name][rows, : self.shapes[name][0]])
+        return logits
+
+
+def join_checkpoints(paths: dict[str, str], out: str) -> None:
+    """Save checkpoints of plain-vector nets as one that plays them by turn, in the order
+    given. `paths` maps each one's obs_mode to its file; the first gives the env settings."""
+    parts = {n: torch.load(p, map_location="cpu", weights_only=True) for n, p in paths.items()}
+    first = next(iter(parts.values()))["meta"]
+    for name, part in parts.items():
+        meta = part["meta"]
+        if meta["obs_mode"] != name:
+            raise ValueError(f"{paths[name]} plays from {meta['obs_mode']}, not {name}")
+        for key in ("game", "frame_skip", "n_actions"):
+            if meta[key] != first[key]:
+                raise ValueError(f"{paths[name]} has {key}={meta[key]}, the first {first[key]}")
+    torch.save(
+        {
+            "model_state_dict": {
+                f"nets.{name}.{key}": weights
+                for name, part in parts.items()
+                for key, weights in part["model_state_dict"].items()
+            },
+            "config": {name: part["config"] for name, part in parts.items()},
+            "meta": first
+            | {
+                "obs_mode": "+".join(parts),
+                "obs_shape": {name: part["meta"]["obs_shape"] for name, part in parts.items()},
+            },
+        },
+        out,
+    )
+
+
 def save_checkpoint(
     path: str,
     model: ActorCritic,
@@ -430,14 +489,17 @@ def save_checkpoint(
     )
 
 
-def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[str, Any]]:
+def load_checkpoint(
+    path: str, device: str = "cpu"
+) -> tuple[ActorCritic | NetsByTurn, dict[str, Any]]:
     ckpt = torch.load(path, map_location=device, weights_only=True)
     meta = ckpt.get("meta", {})
     # Checkpoints from before this setting were trained on nearest-pixel frames.
     meta.setdefault("downscale", "nearest")
-    obs_space = _space_from_meta(meta)
-    n_actions = meta["n_actions"]
-    model = ActorCritic(obs_space, n_actions).to(device)
+    if isinstance(meta["obs_shape"], dict):
+        model = NetsByTurn(meta["obs_shape"], meta["n_actions"]).to(device)
+    else:
+        model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     return model, meta
@@ -445,7 +507,7 @@ def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[s
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
-    if meta["obs_mode"] in ("maze", "dkong"):
+    if meta["obs_mode"] in ("maze", "dkong", "rivets"):
         return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)
@@ -457,7 +519,7 @@ def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     )
 
 
-def greedy_action(model: ActorCritic, obs: Any, device: str = "cpu") -> int:
+def greedy_action(model: ActorCritic | NetsByTurn, obs: Any, device: str = "cpu") -> int:
     with torch.no_grad():
         obs_t = _obs_to_tensor(obs, torch.device(device))
         logits = model.actor(
