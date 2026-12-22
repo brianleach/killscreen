@@ -1,0 +1,231 @@
+# Donkey Kong Jr. (MAME set `dkongjr`, US set F-2).
+# The addresses come from reading the game's own Z80 code, with the notes in arcade-autopsy and
+# MAME's driver source as leads. They were then checked on MAME 0.289 through the bridge:
+# - score, level and bonus against the digits in video RAM; positions of Junior, snapjaws,
+#   releases, birds, eggs, platforms, ropes, keys and fruit against the sprites the game draws
+#   (birds and eggs can be off for a frame when they appear or land, Junior by 1 to 3 pixels);
+# - directions against how things moved; vine, jump, fall, rope, spring and lock fields by
+#   making them happen.
+# The jungle was cleared in play. The other screens were reached by writing the screen and
+# level numbers, and their endings were set off by writing Junior's place or keys_left.
+# Fields marked "from the code" were not tested.
+#
+# Positions are RAM pixels of a sprite's middle: screen x is about x - 16, screen y about y,
+# and y grows downward.
+#
+# Left out because a player cannot see them: the random number (0x6018) and the idle loop
+# count that feeds it (0x6019).
+
+schema_version = 1
+
+[game]
+name = "dkongjr"
+mame_set = "dkongjr"
+display_name = "Donkey Kong Jr."
+# Native frame is 256x224 landscape; MAME rotates the output 270 degrees.
+screen_rotation = 270
+# Level RAM is 1-based (starts at 1), so the displayed level is raw + 0.
+level_offset = 0
+
+[start]
+boot_frames = 120
+coin_frames = 10
+coin_gap_frames = 30
+start_frames = 10
+# Junior can move 867 frames after the start press ends.
+ready_frames = 870
+
+[inputs]
+left = [":IN0", "P1 Left"]
+right = [":IN0", "P1 Right"]
+up = [":IN0", "P1 Up"]
+down = [":IN0", "P1 Down"]
+jump = [":IN0", "P1 Button 1"]
+coin = [":IN2", "Coin 1"]
+start = [":IN2", "1 Player Start"]
+
+# Up and down climb. Jump does nothing on a vine; a direction moves Junior between vines or
+# lets go. A jump lasts 42 frames, rises 14 pixels, and cannot be steered once begun.
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "jump"
+inputs = ["jump"]
+
+[[actions]]
+name = "jump_left"
+inputs = ["left", "jump"]
+
+[[actions]]
+name = "jump_right"
+inputs = ["right", "jump"]
+
+[ram]
+# Score P1: 3-byte packed BCD, little-endian, six digits on the screen.
+score = { address = 0x60B2, size = 3, encoding = "bcd", order = "little" }
+credits = { address = 0x6001, encoding = "bcd" }
+# 1 attract, 2 coin in, 3 a game.
+mode = { address = 0x6005 }
+# In a game: 7 intro, 10 screen setup, 11 about to start, 12 playing, 13 dying, 16 game over,
+# 22 screen cleared. In attract mode the same byte counts other things.
+step = { address = 0x600A }
+# Lives including the one in play: 3 at the start, taken after the death animation.
+lives = { address = 0x6228 }
+# Goes up only when the chains are cleared, so one level is two to four screens.
+level = { address = 0x6229 }
+# 1 springboard, 2 jungle, 3 chains, 4 electric. The order is in the reward section below.
+screen = { address = 0x6227 }
+# Place in the ROM's list of screens: 0x65 at the start, up to 0x78, then 0x75-0x78 again.
+screen_index = { address = 0x622A }
+# Bonus in hundreds. The jungle and the electric screen take 100 for each enemy Mario lets
+# out, the other two take 100 each time bonus_timer (frames) runs out.
+bonus_start = { address = 0x62B0 }
+bonus_left = { address = 0x62B1 }
+bonus_timer = { address = 0x62B4 }
+# Nonzero once the bonus is used up. Junior dies soon after (159 frames in the one case seen).
+timeout = { address = 0x6386 }
+# Only 2 and 5 were seen; what it changes was read in the code, not tested.
+difficulty = { address = 0x6380 }
+# Locks still shut on the chains: 6, then one less for each key pushed up into its lock.
+keys_left = { address = 0x6290 }
+junior_alive = { address = 0x6200 }
+junior_x = { address = 0x6203 }
+junior_y = { address = 0x6205 }
+junior_pose = { address = 0x6207, mask = 0x7F }
+junior_faces_right = { address = 0x6207, mask = 0x80 }
+# Frames until his next step on a vine (from the code; only its range, 0-12, was seen).
+junior_wait = { address = 0x620F }
+junior_on_vine = { address = 0x6215 }
+# A hand on each of two vines: he climbs faster and slides down slower.
+junior_two_vines = { address = 0x6A80 }
+# In the air after a jump, frames since it began, and the height it (or a fall) began at.
+junior_jumping = { address = 0x6216 }
+junior_jump_frames = { address = 0x6214 }
+junior_jump_y = { address = 0x620E }
+junior_falling = { address = 0x621F }
+# He has dropped 24 pixels or more below junior_jump_y and dies when he lands.
+junior_fell_too_far = { address = 0x6220 }
+junior_landing = { address = 0x621E }
+# Springboard screen: standing on a moving platform, hanging from a moving rope, on the board.
+junior_on_platform = { address = 0x6398 }
+junior_on_rope = { address = 0x6A8D }
+junior_on_spring = { address = 0x6A8B }
+# He holds the key at the top. The jump to the cage that follows plays by itself.
+junior_has_key = { address = 0x6A9E }
+# A touched fruit is dropping, and how many enemies it has hit so far.
+fruit_falling = { address = 0x6A94 }
+fruit_hits = { address = 0x6A9C }
+# The springboard's picture: 80 at rest, 81 and 83 also seen.
+spring_pose = { address = 0x6667 }
+
+# Snapjaws that patrol the jungle and the chains. dir: 1 right, 0 or 2 left, 4 down, 8 up.
+[[ram_records]]
+name = "snapjaw"
+base = 0x6400
+count = 5
+stride = 0x20
+fields = { active = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, dir = { offset = 0x0D } }
+
+# What Mario lets out: snapjaws in the jungle, sparks on the electric screen. dir: 1 or 32 down,
+# 2 right, 4 left, 16 up. blue is 1 for jungle snapjaws and for the sparks that work their way
+# down, 0 for the sparks that keep to one platform. On the other two screens the game keeps
+# copies of the eggs here, so ignore these there.
+[[ram_records]]
+name = "release"
+base = 0x6700
+count = 10
+stride = 0x20
+fields = { active = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, dir = { offset = 0x02 }, blue = { offset = 0x0C } }
+
+# Birds on the springboard and the chains. dir: 0 left, 1 right, 2 right, 4, 8 and 16 down.
+# egg is 1 while the bird's egg is falling (springboard only).
+[[ram_records]]
+name = "bird"
+base = 0x6500
+count = 10
+stride = 0x10
+fields = { active = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, dir = { offset = 0x0D }, egg = { offset = 0x01 }, egg_x = { offset = 0x0B }, egg_y = { offset = 0x0C } }
+
+# Moving platforms on the springboard (0-4) and the six keys on the chains. A key rises as
+# Junior climbs its chain and stays up once its lock is open.
+[[ram_records]]
+name = "block"
+base = 0x65A0
+count = 6
+stride = 0x10
+fields = { x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# The two ropes hanging from the wire on the springboard.
+[[ram_records]]
+name = "rope"
+base = 0x6600
+count = 2
+stride = 0x10
+fields = { x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# Slots a screen does not use keep old values: jungle 0-4, springboard 0-3, chains 0-1,
+# electric 0, 1 and 2 (their count comes from which slots matched a sprite).
+[[ram_records]]
+name = "fruit"
+base = 0x6680
+count = 5
+stride = 0x10
+fields = { x = { offset = 0x03 }, y = { offset = 0x05 }, falling = { offset = 0x01 } }
+
+# Everything that can be climbed: x, top and bottom. x is 0 for an unused slot. Slot 0 is the
+# short vine the key hangs on, except on the chains.
+[[ram_records]]
+name = "vine_pos"
+base = 0x6300
+count = 21
+stride = 1
+fields = { x = { offset = 0x00 } }
+
+[[ram_records]]
+name = "vine_y0"
+base = 0x6315
+count = 21
+stride = 1
+fields = { y = { offset = 0x00 } }
+
+[[ram_records]]
+name = "vine_y1"
+base = 0x632A
+count = 21
+stride = 1
+fields = { y = { offset = 0x00 } }
+
+# Score units, plus one point for each pixel of height gained and lost again when Junior goes
+# down or starts over. The game's score already includes the bonus left when a screen is
+# cleared. level_clear_bonus follows `level`, so it pays only for the chains.
+#
+# Order of screens: level 1 jungle, chains; level 2 jungle, springboard, chains; level 3 jungle,
+# electric, chains; from level 4 jungle, springboard, electric, chains.
+[reward]
+score_scale = 1.0
+death_penalty = -50.0
+level_clear_bonus = 2000.0
+potential_field = "junior_y"
+potential_scale = -1.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

@@ -21,6 +21,18 @@ for token, spec in pairs(config.inputs or {}) do
   inputs[token] = field
 end
 
+-- Trackball and dial axes. The bridge keeps each axis's position and turns it a little
+-- before every frame, so a held action rolls at a steady speed.
+local axes = {}
+for token, spec in pairs(config.axes or {}) do
+  local port = assert(machine.ioport.ports[spec.port], "no ioport " .. spec.port)
+  local field = assert(port.fields[spec.field], "no ioport field " .. spec.field)
+  -- A field that springs back to a centre (centerdelta) is a stick or a pedal, not a ball.
+  assert(field.is_analog and not field.centerdelta, spec.field .. " is not a trackball or dial")
+  axes[token] = { field = field, position = field.defvalue, turn = 0 }
+  field:set_value(field.defvalue)
+end
+
 local req = assert(io.open(config.req_fifo, "r"))
 local resp = assert(io.open(config.resp_fifo, "w"))
 resp:setvbuf("no")
@@ -73,10 +85,19 @@ local function apply_action(action)
   for _, field in pairs(inputs) do
     field:clear_value()
   end
+  for _, axis in pairs(axes) do
+    axis.turn = 0
+  end
   if action and action ~= "" and action ~= "noop" then
     for token in action:gmatch("[^+]+") do
-      local field = assert(inputs[token], "unknown input token: " .. token)
-      field:set_value(1)
+      local name, turn = token:match("^(.+):(-?%d+)$")
+      if name then
+        local axis = assert(axes[name], "unknown axis: " .. name)
+        axis.turn = tonumber(turn)
+      else
+        local field = assert(inputs[token], "unknown input token: " .. token)
+        field:set_value(1)
+      end
     end
   end
 end
@@ -87,6 +108,11 @@ local load_subscription = emu.add_machine_post_load_notifier(function() loaded =
 
 local function advance(frames)
   for _ = 1, frames do
+    for _, axis in pairs(axes) do
+      local low, high = axis.field.minvalue, axis.field.maxvalue
+      axis.position = (axis.position + axis.turn - low) % (high - low + 1) + low
+      axis.field:set_value(axis.position)
+    end
     emu.wait_next_frame()
   end
 end
@@ -146,15 +172,40 @@ while true do
   elseif cmd == "SAVE" then
     -- Taken at the next frame boundary, so saving adds no frames of its own.
     machine:save(rest)
+    -- Axis positions are not in MAME's state, and a load has to put them back or the game
+    -- would see the ball jump. A file keeps them through a reset, which restarts this script.
+    if next(axes) then
+      local out = assert(io.open(rest .. ".axes", "w"))
+      for token, axis in pairs(axes) do
+        out:write(token, " ", axis.position, "\n")
+      end
+      out:close()
+    end
     reply("OK")
   elseif cmd == "LOAD" then
-    loaded = false
-    machine:load(rest)
-    for _ = 1, 10 do
-      advance(1)
-      if loaded then break end
+    local positions = {}
+    local saved = next(axes) and io.open(rest .. ".axes", "r")
+    if saved then
+      for line in saved:lines() do
+        local token, position = line:match("^(%S+) (%d+)$")
+        positions[token] = tonumber(position)
+      end
+      saved:close()
     end
-    reply(loaded and "OK" or "ERR state did not load")
+    if next(axes) and not next(positions) then
+      reply("ERR no trackball position next to the state")
+    else
+      loaded = false
+      machine:load(rest)
+      for _ = 1, 10 do
+        for token, position in pairs(positions) do
+          axes[token].position = position
+        end
+        advance(1)
+        if loaded then break end
+      end
+      reply(loaded and "OK" or "ERR state did not load")
+    end
   elseif cmd == "RESET" then
     -- The restarted script instance sends READY once the reset settles.
     machine:soft_reset()

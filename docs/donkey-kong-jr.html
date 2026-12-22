@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donkey Kong Jr. - Killscreen</title>
+<meta name="claude:search" content="Donkey Kong Jr. status for Killscreen. The environment is set up and no agent is trained. Shows the four screens, what is read from memory and how the game behaves. Blue arcade styling.">
+<meta name="description" content="Donkey Kong Jr. in Killscreen: the environment is set up and no agent is trained on it yet. Its four screens, and the bonus counter that wraps at level 22.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <a href="pac-man.html">Pac-Man</a>
+    <a href="donkey-kong.html">Donkey Kong</a>
+    <a href="qbert.html">Q*bert</a>
+    <a href="burgertime.html">BurgerTime</a>
+    <a href="donkey-kong-jr.html" aria-current="page">Donkey Kong Jr.</a>
+    <a href="frogger.html">Frogger</a>
+    <a href="centipede.html">Centipede</a>
+    <a href="ms-pac-man.html">Ms. Pac-Man</a>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>Donkey Kong Jr.</h1>
+    <p>Donkey Kong Jr. is set up to play, but no agent has been trained on it. Junior climbs vines and chains to free his father, whom Mario has locked in a cage.</p>
+    <p class="note">As of Dec 22, 2026.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What it looks like</h2>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle, with Junior in the air below the key at the top and Mario next to the cage" src="img/donkey-kong-jr-jungle.png"><b>The jungle</b><span>Junior leaps for the key. This is the one screen cleared in play.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the chains, with Junior at the far left next to a key halfway up its chain, and five more keys at the bottom" src="img/donkey-kong-jr-chains.png"><b>The chains</b><span>Six keys go up into six locks. None was opened in this game.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior on a short vine at the right" src="img/donkey-kong-jr-springboard.png"><b>The springboard</b><span>Level 2, with moving platforms and birds.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the electric screen on level 3, with Junior in the air between pink platforms and sparks" src="img/donkey-kong-jr-electric.png"><b>The electric screen</b><span>Level 3, with sparks running along the platforms.</span></li>
+  </ul>
+  <p class="note">All four screens are from a rough look-ahead player, not a trained agent, and that player is not part of the repository. The jungle and the chains are from one game played in two parts, with its route corrected by hand in between. For the springboard and the electric screen the game was put there by writing to its memory.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>What is set up</h2>
+    <p>The game definition lives in <code>games/dkongjr.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level, screen and bonus, Junior and what he holds, and the place of every snapjaw, bird, egg, spark, platform, rope, vine, key and fruit.</p>
+    <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scored 0 in all 20 games.</p>
+    <p>Not done: there is no view made for this game like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+  </div>
+  <div>
+    <h2>The bonus runs out at level 22</h2>
+    <p>The bonus is the time limit, and it grows with the level. By the game's code it no longer fits its one byte at level 22 and drops to 400.</p>
+    <p>With the game set to that level by writing to its memory, the bonus on the jungle ran out after 713 frames and Junior died. The one game that cleared the jungle took over 2,000. The other three screens were not tried there.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>How the game behaves</h2>
+  <div class="two log">
+    <p><b>Four screens</b> Level 1 is the jungle and the chains. Levels 2 and 3 have three screens, and from level 4 on there are all four.</p>
+    <p><b>Two vines are faster</b> Junior climbs about twice as fast holding two vines as one, and slides down faster on one.</p>
+    <p><b>Jumps are fixed</b> A jump lasts 42 frames and cannot be steered. A drop of 24 pixels or more kills.</p>
+    <p><b>Some luck</b> By the code, a random number decides what Mario sends out and where the sparks and snapjaws turn. Birds, platforms and ropes follow fixed patterns.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>
