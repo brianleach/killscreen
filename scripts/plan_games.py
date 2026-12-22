@@ -1,11 +1,12 @@
 """Play games with the look-ahead planner and save them as training examples.
 
-Writes one folder per game for pretrain.py, with the maze view at every step. The
-saved action is always the planner's, and `scores` holds what each open move was worth on
-the steps it planned (NaN elsewhere). With --policy, that checkpoint plays part
-of each game while the planner says what it should have done, so the examples
-include the places the policy gets itself into. Examples come from the ROM: keep
-them out of the repo.
+Writes one folder per game for pretrain.py, with the maze view (Pac-Man) or the
+Donkey Kong view at every step. A Donkey Kong game stops once the barrel screen is
+cleared, as its planner knows no other. The saved action is always the planner's,
+and `scores` holds what each move it settled between was worth on the steps it
+planned (NaN elsewhere). With --policy, that checkpoint plays part of each game
+while the planner says what it should have done, so the examples include the places
+the policy gets itself into. Examples come from the ROM: keep them out of the repo.
 
 Usage: python scripts/plan_games.py --seeds 80000-80099 --out data/plans/first
 """
@@ -19,33 +20,36 @@ from pathlib import Path
 
 import numpy as np
 
-from killscreen.env import KillscreenEnv
+from killscreen.dkong_planner import PLAYING, DkongPlanner
+from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.planner import Planner
 
 TURN = 40
 
 
-def load_policy(path: Path):
+def load_policy(path: Path, view: str):
     import torch
 
     from killscreen.ppo import greedy_action, load_checkpoint
 
     torch.set_num_threads(1)
     model, meta = load_checkpoint(str(path))
-    if meta["obs_mode"] != "maze":
-        raise ValueError(f"{path} plays from {meta['obs_mode']}, not the maze view")
+    if meta["obs_mode"] != view:
+        raise ValueError(f"{path} plays from {meta['obs_mode']}, not the {view} view")
     return partial(greedy_action, model)
 
 
 def play(
     seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
 ) -> dict:
-    act = load_policy(policy) if policy else None
-    env = KillscreenEnv(game, obs_mode="maze")
-    planner = Planner(env, seed=seed)
+    dkong = "mario_x" in resolve_game(game).ram
+    view = "dkong" if dkong else "maze"
+    act = load_policy(policy, view) if policy else None
+    env = KillscreenEnv(game, obs_mode=view)
+    planner = (DkongPlanner if dkong else Planner)(env, seed=seed)
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
-    maze, actions, scores, events = [], [], [], []
+    seen, actions, scores, events = [], [], [], []
     obs, info = env.reset(seed=seed)
     states = [env.last_state]
     policy_turn = False
@@ -53,28 +57,35 @@ def play(
         state = states[-1]
         if step % TURN == 0:
             policy_turn = act is not None and turns.random() < policy_share
-        if state["level_substate"] == 3 and not state["death_flag"]:
+        if dkong:
+            live = state["step"] == PLAYING and state["mario_alive"]
+        else:
+            live = state["level_substate"] == 3 and not state["death_flag"]
+        if live:
             wanted = planner.choose(env._last_action)
         else:
             planner.forget()
             wanted = 0
         worth = planner.scores or {}
         scores.append([worth.get(name, np.nan) for name in env.game.action_names()])
-        maze.append(obs)
+        seen.append(obs)
         actions.append(wanted)
         obs, _, over, _, info = env.step(act(obs) if policy_turn else wanted)
         states.append(env.last_state)
+        cleared = dkong and states[-1]["screen"] != state["screen"]
         if info["lives"] < state["lives"]:
-            events.append(["died", info["level_display"], info["dots_remaining"], step])
-        if info["level"] > state["level"]:
-            events.append(["cleared", info["level_display"] - 1, info["lives"], step])
-        if over:
+            left = state["bonus_left"] if dkong else info["dots_remaining"]
+            events.append(["died", info["level_display"], left, step])
+        if cleared or info["level"] > state["level"]:
+            level = state["level"] + env.game.level_offset
+            events.append(["cleared", level, info["lives"], step])
+        if over or cleared:
             break
     env.close()
     folder = out / str(seed)
     folder.mkdir(parents=True, exist_ok=True)
     rows = {
-        "maze": np.array(maze, dtype=np.float32),
+        view: np.array(seen, dtype=np.float32),
         "actions": np.array(actions, dtype=np.int64),
         "scores": np.array(scores, dtype=np.float32),
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),

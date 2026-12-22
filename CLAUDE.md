@@ -167,8 +167,9 @@ Verified API details (0.289):
   frames and RAM; `pretrain.py` reads either layout, one per run, and saves a maze or a
   `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
   sticky action or `--policy` played, and `scores` is NaN except on planned steps.
-  `--policy` takes maze checkpoints only. Keep its seeds apart from the test seeds:
-  10000-10019, 30000-30099 and 70000-70099, and from 90000-90099, which picks checkpoints.
+  `--policy` takes only checkpoints that play from the view being recorded. Keep its
+  seeds apart from the test seeds: 10000-10019, 30000-30099 and 70000-70099, and from
+  90000-90099, which picks checkpoints.
 
 ## Training and gate conventions (milestone 4)
 
@@ -278,6 +279,22 @@ Verified API details (0.289):
   never showed the way past it. The route now uses the
   full ladder at x=203; with it the teacher cleared the first screen in 2 of 12 games
   (seeds 80000-80011). The examples and checkpoints have not been remade.
+- `killscreen.dkong_planner` plans the barrel screen (`screen == 1`, any other raises)
+  with `save_state` / `load_state`, holding the env's last action before every load as
+  the Pac-Man planner does. Every 5 steps it tries what is left of its plan, two plain
+  walks to the top and 14 random plans for 40 steps, replays the best 4 three more times
+  and follows the best. Girder heights and full ladders are constants in the module; a
+  broken ladder counts as a dead end. Each planning step leaves the live game exactly
+  one frame on. It plays about 2.6 env steps/s per process with 6 running.
+- `plan_games.py --game dkong` records its games as
+  `{dkong,actions,scores,states,keys}.npy` and stops each at the first screen clear.
+  Events are `["died", level, bonus_left, step]` and `["cleared", level, lives, step]`;
+  deaths come from the lives counter, as a bonus-timer death does not show in
+  `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
+  clear up to 400), while `pretrain.py --score-temperature` defaults to a gap in dots.
+- The prototype of this planner cleared the first screen in 9 of 12 games (seeds
+  100000-100011, sticky 0.25, start delay 0-30). The planner in the repo was run on
+  100000-100005 and played the same games: same steps, scores and deaths, 3 of 6 cleared.
 - `dkong_combo` (1.2M steps, 32 envs, `pixels+ram`, combined actions, height
   shaping, default sticky/delay) reached a ladder in 5/20 sampled eval games but
   climbed only ~4.6 px on average and scored 120 ± 24; old shaped/unshaped
@@ -300,7 +317,7 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze view, planner, distill, eval, PPO)
+  maze view, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)
