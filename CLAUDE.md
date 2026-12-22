@@ -273,8 +273,15 @@ Verified API details (0.289):
 - `run_episode` records `first_screen_lives` (lives when the first screen is cleared,
   else None); `summarize` and `eval_policy.py` report `first_screen_clears`,
   `first_screen_two_plus_lives` and `first_screen_clean` from it.
-- A seed does not fix a Donkey Kong game: it also depends on the games played before it
-  in the same process, so `eval_policy.py` results for a seed change with `--workers`.
+- A seed fixes a Donkey Kong game only for the first game of a MAME process. The game's
+  random number (`$6018`) adds up a count of its idle loops (`$6019`), and after
+  `machine:soft_reset()` that count comes out a few loops away from a power-on boot's and
+  differs from one reset to the next, even with no game played in between. Nothing in
+  `KillscreenEnv` carries over, and work RAM after a reset differs only in that number and
+  in stack leftovers: the difference is in MAME's timing, which a soft reset does not put
+  back. The same seeds in the same order in one process repeat exactly, so
+  `eval_policy.py` results for a seed change with `--workers` but not from run to run.
+  Pac-Man, which does not use idle-loop timing, resets the same every time.
 - The ladder table at `$6300` is in `[ram]` as three `[[ram_records]]` arrays
   (`ladder_pos`, `ladder_y0`, `ladder_y1`). `mario_jump_frames` and `oil_lit`
   were added too. The added RAM fields change `state_keys()`, so the old DK
