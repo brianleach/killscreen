@@ -255,8 +255,8 @@ Verified API details (0.289):
   reset, a lost life or a new screen clears. It does not know the other screens.
   Checkpoints depend on the meaning and order of its values.
 - The view before it was a raw RAM dump of 160 values. Checkpoints trained on it
-  (`dkong_view`, `dkong_teach_ppo`, `teach/dkong_view.pt`) no longer load into the env or
-  `--resume`, and the `dkong.npy` files recorded with it are ignored: `pretrain.py` works
+  (`dkong_view`, `dkong_teach_ppo`, `teach/dkong_view.pt`) no longer play in the env (the first action
+  fails on the shape) or pass `--resume`, and the `dkong.npy` files recorded with it are ignored: `pretrain.py` works
   the view out from `states.npy`. `train_ppo.py` stops at the start if
   `dkong_champion.pt` is one of them; move it away first.
 - `train_ppo.py --barrel-screen` wraps each training env in
@@ -275,13 +275,13 @@ Verified API details (0.289):
   `first_screen_two_plus_lives` and `first_screen_clean` from it.
 - A seed fixes a Donkey Kong game only for the first game of a MAME process. The game's
   random number (`$6018`) adds up a count of its idle loops (`$6019`), and after
-  `machine:soft_reset()` that count comes out a few loops away from a power-on boot's and
-  differs from one reset to the next, even with no game played in between. Nothing in
-  `KillscreenEnv` carries over, and work RAM after a reset differs only in that number and
-  in stack leftovers: the difference is in MAME's timing, which a soft reset does not put
-  back. The same seeds in the same order in one process repeat exactly, so
-  `eval_policy.py` results for a seed change with `--workers` but not from run to run.
-  Pac-Man, which does not use idle-loop timing, resets the same every time.
+  `machine:soft_reset()` both come out different from a power-on boot's and from one reset
+  to the next, even with no game played in between. The rest of work RAM is the same after
+  every reset apart from stack leftovers, and nothing in `KillscreenEnv` carries over, so
+  what differs is inside MAME; which part is not known. The same seeds in the same order
+  repeat exactly in a new process, so `eval_policy.py` results for a seed change with
+  `--workers` but not from run to run. Pac-Man was checked the same way: its RAM and its
+  games are the same after a reset as in a new process.
 - The ladder table at `$6300` is in `[ram]` as three `[[ram_records]]` arrays
   (`ladder_pos`, `ladder_y0`, `ladder_y1`). `mario_jump_frames` and `oil_lit`
   were added too. The added RAM fields change `state_keys()`, so the old DK
