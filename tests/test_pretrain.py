@@ -279,6 +279,19 @@ def test_the_dkong_actor_copies_the_action_and_counts_jumping_rows_less(tmp_path
     assert greedy_action(saved, np.ones(111, dtype=np.float32)) == 2
 
 
+def test_maze_training_saves_the_last_weights_however_the_held_out_games_did(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    # The held-out player moved as the other one never did, so training only hurts there.
+    np.save(tmp_path / "games" / "b" / "actions.npy", np.array([0, 0]))
+    np.save(tmp_path / "games" / "b" / "scores.npy", np.full((2, 5), np.nan, dtype=np.float32))
+    start = _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=200)
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    assert not torch.equal(saved.actor[1].weight, start.actor[1].weight)
+
+
 def test_scored_only_leaves_out_the_steps_the_planner_did_not_score(tmp_path, monkeypatch, capsys):
     _maze_examples(tmp_path / "games", resolve_game("pacman"))
     _pretrain(monkeypatch, tmp_path, None, extra=["--scored-only"])
