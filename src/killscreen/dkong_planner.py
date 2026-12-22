@@ -114,7 +114,9 @@ def walk(state: State, before: State | None, reach: int) -> str:
             if any(abs(bx - ladder) <= 8 and 11 < y - by < 50 for bx, by, _ in barrels):
                 return "noop"
     if climbing:
-        return "up" if min(abs(full - x) for full in LADDERS[girder]) <= 4 else "down"
+        # girder_at puts the last steps of a ladder on the girder above, where it is no ladder.
+        foot = girder - 1 if girder and y > ground(girder, x) else girder
+        return "up" if min(abs(full - x) for full in LADDERS[foot]) <= 4 else "down"
     if abs(x - ladder) <= 2:
         return "up"
     return "right" if x < ladder else "left"
