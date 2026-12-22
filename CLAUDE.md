@@ -450,6 +450,22 @@ Verified API details (0.289):
   points again each time, so a score-only reward can be farmed there. By the game's code
   level 5 can be farmed too (not tried).
 
+## Results site
+
+- GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
+  plain HTML with no build step: `index.html` is the home page, each game has its own page
+  (`pac-man.html`, `donkey-kong.html`, `qbert.html`), `style.css` is shared and pictures are
+  PNG files in `docs/img/`. Keep the numbers in step with the README, on the home page's
+  cards too.
+- To add a game: copy `qbert.html` to a new page and change its title, descriptions and
+  text; add one card to "The games" in `index.html`; add one link to the "Games" navigation.
+  There is no shared header file, so paste that same line into every page, with
+  `aria-current="page"` only on the page's own.
+- Links between pages are relative, because the site lives under `/killscreen/`. Keep the
+  `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
+- `tests/test_site.py` checks links, anchors, pictures, alt text, heading order, the
+  navigation on every page and that each game has a card.
+
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
@@ -458,9 +474,8 @@ Verified API details (0.289):
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
-- `docs/` - Flywheel integration design and proposals, plus `index.html`, the
-  GitHub Pages landing page (keep its numbers in step with the README), and the logo
-  and favicon files that it and the README use
+- `docs/` - Flywheel integration design and proposals, plus the results site (see above)
+  and the logo and favicon files that it and the README use
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup
