@@ -387,6 +387,15 @@ class MameBridge:
         if reply != "OK":
             raise MameBridgeError(f"LOAD {name} failed: {reply!r}")
 
+    def add_state(self, name: str, path: Path) -> None:
+        """Make a state file from elsewhere loadable as `name`."""
+        self._state_path(name).symlink_to(path.resolve())
+
+    def keep_state(self, name: str, path: Path) -> None:
+        """Copy a saved state out of the session, which deletes its own on close."""
+        self._take_pending_save()
+        shutil.copyfile(self._state_path(name), path)
+
     def reset(self) -> None:
         # soft_reset restarts the autoboot script, which replies READY.
         self._take_pending_save()

@@ -1,12 +1,14 @@
 """Play games with the look-ahead planner and save them as training examples.
 
 Writes one folder per game for pretrain.py, with the maze view at every step for
-Pac-Man; pretrain.py works the Donkey Kong view out from the saved states. A Donkey
-Kong game stops once the barrel screen is cleared, as its planner knows no other.
+Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
+action held at each. A Donkey Kong game stops once level 1 is cleared, as its two
+planners know no other screens than the barrels and the rivets.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
-the examples include the places the policy gets itself into. Examples come from the
+the examples include the places the policy gets itself into. A checkpoint of the barrel
+screen alone leaves the rivets to the planner. Examples come from the
 ROM: keep them out of the repo.
 
 Usage: python scripts/plan_games.py --seeds 80000-80099 --out data/plans/first
@@ -22,36 +24,39 @@ from pathlib import Path
 import numpy as np
 
 from killscreen.dkong_planner import DkongPlanner
-from killscreen.dkong_route import PLAYING
+from killscreen.dkong_rivet_planner import RivetPlanner
+from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
+from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.planner import Planner
 
 TURN = 40
 
 
-def load_policy(path: Path, view: str):
+def load_policy(path: Path, views: tuple[str, ...]):
     import torch
 
     from killscreen.ppo import greedy_action, load_checkpoint
 
     torch.set_num_threads(1)
     model, meta = load_checkpoint(str(path))
-    if meta["obs_mode"] != view:
-        raise ValueError(f"{path} plays from {meta['obs_mode']}, not the {view} view")
-    return partial(greedy_action, model)
+    if meta["obs_mode"] not in views:
+        raise ValueError(f"{path} plays from {meta['obs_mode']}, not the {views[0]} view")
+    return partial(greedy_action, model), meta["obs_mode"]
 
 
 def play(
     seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
 ) -> dict:
     dkong = "mario_x" in resolve_game(game).ram
-    view = "dkong" if dkong else "maze"
-    act = load_policy(policy, view) if policy else None
+    views = ("dkong", "dkong+rivets") if dkong else ("maze",)
+    act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view)
     planner = (DkongPlanner if dkong else Planner)(env, seed=seed)
+    rivet_planner = RivetPlanner(env, seed=seed) if dkong else None
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
-    seen, actions, scores, events = [], [], [], []
+    seen, actions, held, scores, events = [], [], [], [], []
     obs, info = env.reset(seed=seed)
     states = [env.last_state]
     policy_turn = False
@@ -60,28 +65,36 @@ def play(
         if step % TURN == 0:
             policy_turn = act is not None and turns.random() < policy_share
         if dkong:
-            live = state["step"] == PLAYING and state["mario_alive"]
+            rivets = state["screen"] == RIVET_SCREEN
+            live = on_rivets(state) if rivets else playing(state)
+            judge = rivet_planner if rivets else planner
         else:
+            rivets = False
             live = state["level_substate"] == 3 and not state["death_flag"]
+            judge = planner
         if live:
-            wanted = planner.choose(env._last_action)
+            wanted = judge.choose(env._last_action)
         else:
-            planner.forget()
+            judge.forget()
             wanted = 0
-        worth = planner.scores or {}
+        worth = judge.scores or {}
         scores.append([worth.get(name, np.nan) for name in env.game.action_names()])
         seen.append(obs)
         actions.append(wanted)
-        obs, _, over, _, info = env.step(act(obs) if policy_turn else wanted)
+        held.append(env._last_action)
+        policy_plays = policy_turn and (not rivets or view == "dkong+rivets")
+        obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
-        cleared = dkong and states[-1]["screen"] != state["screen"]
+        level_cleared = info["level"] > state["level"]
         if info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
             events.append(["died", info["level_display"], left, step])
-        if cleared or info["level"] > state["level"]:
+        if dkong and state["screen"] == 1 and states[-1]["screen"] != 1:
+            events.append(["cleared_barrels", state["level"], info["lives"], step])
+        if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        if over or cleared:
+        if over or (dkong and level_cleared):
             break
     env.close()
     folder = out / str(seed)
@@ -92,7 +105,9 @@ def play(
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
     }
-    if not dkong:
+    if dkong:
+        rows["held"] = np.array(held, dtype=np.int64)
+    else:
         rows["maze"] = np.array(seen, dtype=np.float32)
     for name, values in rows.items():
         np.save(folder / f"{name}.npy", values)

@@ -8,7 +8,8 @@ plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
 Donkey Kong games without frames train a policy for the barrel screen alone: the view
 comes from the saved states, the critic learns the `train_ppo.py --barrel-screen` reward
 up to the next lost life, and the actor always copies the recorded action. The saved
-actor and critic are each the ones that did best on the held-out games.
+actor and critic are each the ones that did best on the held-out games. --rivet-screen
+trains one for the rivet screen in the same way, from its rows of the same games.
 """
 
 import argparse
@@ -20,6 +21,8 @@ import numpy as np
 import torch
 from torch import nn
 
+from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
+from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
 from killscreen.env import resolve_game
 from killscreen.features import DkongView
@@ -38,6 +41,12 @@ STACK = 4
 JUMPING_WEIGHT = 0.1
 
 
+def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
+    return np.array(
+        [JUMPING_WEIGHT if s["mario_jumping"] else 1.0 for s in states[:-1]], dtype=np.float32
+    )
+
+
 def barrel_screen_rows(states: list[dict[str, int]], gamma: float) -> dict[str, np.ndarray]:
     view = DkongView()
     seen = np.stack([view.observe(s) for s in states[:-1]])
@@ -52,18 +61,36 @@ def barrel_screen_rows(states: list[dict[str, int]], gamma: float) -> dict[str, 
         "dkong": seen,
         "returns": returns,
         "live": np.array([playing(s) and s["screen"] == 1 for s in states[:-1]]),
-        "weight": np.array(
-            [JUMPING_WEIGHT if s["mario_jumping"] else 1.0 for s in states[:-1]], dtype=np.float32
-        ),
+        "weight": jump_weights(states),
     }
 
 
-def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
+def rivet_screen_rows(
+    states: list[dict[str, int]], held: np.ndarray, gamma: float
+) -> dict[str, np.ndarray]:
+    view = RivetView()
+    seen = np.stack([view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)])
+    live = np.array([on_rivets(s) for s in states[:-1]])
+    total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
+    for i in reversed(np.flatnonzero(live)):
+        reward, over = rivet_reward(states[i], states[i + 1])
+        total = reward + (0.0 if over else gamma * total)
+        returns[i] = total
+    return {"rivets": seen, "returns": returns, "live": live, "weight": jump_weights(states)}
+
+
+def load_game_rows(
+    folder: Path, game, gamma: float, *, rivet_screen: bool
+) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
     level = np.array([s["level"] for s in states[:-1]])
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
+    if rivet_screen:
+        if "held" not in rows:
+            raise SystemExit(f"{folder} was recorded without the held actions the rivet view needs")
+        return {**rows, **rivet_screen_rows(states, rows["held"], gamma), "level": level}
     if "mario_x" in keys and "frames" not in rows:
         return {**rows, **barrel_screen_rows(states, gamma), "level": level}
     total, returns = 0.0, np.zeros(len(states) - 1, dtype=np.float32)
@@ -133,6 +160,11 @@ def main() -> None:
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
     )
+    parser.add_argument(
+        "--rivet-screen",
+        action="store_true",
+        help="Donkey Kong: train on the rivet screen instead of the barrels",
+    )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     device = auto_device()
@@ -143,7 +175,7 @@ def main() -> None:
     missing = set(args.holdout) - {f.name for f in folders}
     if missing:
         raise SystemExit(f"no such game: {sorted(missing)}")
-    games = [load_game_rows(f, game, args.gamma) for f in folders]
+    games = [load_game_rows(f, game, args.gamma, rivet_screen=args.rivet_screen) for f in folders]
     held_out = [f.name in args.holdout for f in folders]
     test = np.concatenate(
         [np.full(len(g["live"]), out) for g, out in zip(games, held_out, strict=True)]
@@ -151,12 +183,14 @@ def main() -> None:
     first = np.concatenate(
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
-    feature_kind = next((k for k in ("maze", "dkong") if k in games[0]), None)
-    if any(next((k for k in ("maze", "dkong") if k in g), None) != feature_kind for g in games):
-        if feature_kind == "maze":
-            raise SystemExit("examples mix maze-view games and frame games: train on one kind")
-        raise SystemExit("examples mix dkong-view games and frame games: train on one kind")
-    dkong = feature_kind == "dkong"
+    # A saved dkong.npy holds an old view, so the rivets come first.
+    kinds = ("maze", "rivets", "dkong")
+    feature_kind = next((k for k in kinds if k in games[0]), None)
+    if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
+        raise SystemExit(
+            f"examples mix {feature_kind}-view games and frame games: train on one kind"
+        )
+    dkong = feature_kind in ("rivets", "dkong")
     columns = ("actions", "scores", "returns", "live", "level", *(("weight",) if dkong else ()))
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
