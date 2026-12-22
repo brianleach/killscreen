@@ -4,9 +4,15 @@ The actor learns the recorded actions, or shares its choice among the moves the
 planner scored, and the critic the discounted rewards that followed under the
 game's reward. Reads the output of import_recordings.py or
 plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
+
+Donkey Kong games without frames train a policy for the barrel screen alone: the view
+comes from the saved states, the critic learns the `train_ppo.py --barrel-screen` reward
+up to the next lost life, and the actor always copies the recorded action. The saved
+actor and critic are each the ones that did best on the held-out games.
 """
 
 import argparse
+import copy
 import json
 from pathlib import Path
 
@@ -14,7 +20,9 @@ import numpy as np
 import torch
 from torch import nn
 
+from killscreen.dkong_route import playing, screen_reward
 from killscreen.env import resolve_game
+from killscreen.features import DkongView
 from killscreen.ppo import (
     ActorCritic,
     PPOConfig,
@@ -26,12 +34,38 @@ from killscreen.ppo import (
 from killscreen.reward import compute_reward
 
 STACK = 4
+# The stick does nothing in the air, so what was held there says little.
+JUMPING_WEIGHT = 0.1
+
+
+def barrel_screen_rows(states: list[dict[str, int]], gamma: float) -> dict[str, np.ndarray]:
+    view = DkongView()
+    seen = np.stack([view.observe(s) for s in states[:-1]])
+    total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
+    for i in range(len(returns) - 1, -1, -1):
+        before, after = states[i], states[i + 1]
+        if after["lives"] < before["lives"] or after["screen"] != before["screen"]:
+            total = 0.0
+        total = screen_reward(before, after) + gamma * total
+        returns[i] = total
+    return {
+        "dkong": seen,
+        "returns": returns,
+        "live": np.array([playing(s) and s["screen"] == 1 for s in states[:-1]]),
+        "weight": np.array(
+            [JUMPING_WEIGHT if s["mario_jumping"] else 1.0 for s in states[:-1]], dtype=np.float32
+        ),
+    }
 
 
 def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
+    level = np.array([s["level"] for s in states[:-1]])
+    rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
+    if "mario_x" in keys and "frames" not in rows:
+        return {**rows, **barrel_screen_rows(states, gamma), "level": level}
     total, returns = 0.0, np.zeros(len(states) - 1, dtype=np.float32)
     for i in range(len(returns) - 1, -1, -1):
         total = compute_reward(states[i], states[i + 1], game.reward) + gamma * total
@@ -47,8 +81,6 @@ def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
         )
     else:
         live = np.ones(len(states) - 1, dtype=bool)
-    level = np.array([s["level"] for s in states[:-1]])
-    rows.setdefault("scores", np.full((len(returns), len(game.actions)), np.nan, np.float32))
     return {**rows, "returns": returns, "live": live, "level": level}
 
 
@@ -82,7 +114,7 @@ def stack_index(rows: torch.Tensor, first: torch.Tensor) -> torch.Tensor:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--examples", type=Path, required=True)
+    parser.add_argument("--examples", type=Path, nargs="+", required=True)
     parser.add_argument("--holdout", nargs="+", required=True, help="games kept for testing")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--resume", type=Path, help="checkpoint to start from")
@@ -96,7 +128,7 @@ def main() -> None:
         "--score-temperature",
         type=float,
         default=4.0,
-        help="planner score gap, in dots, that makes a move e times less likely to be copied",
+        help="Pac-Man: score gap, in dots, that makes a move e times less likely to be copied",
     )
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
@@ -107,7 +139,7 @@ def main() -> None:
     torch.manual_seed(args.seed)
     game = resolve_game(args.game)
 
-    folders = sorted(p.parent for p in args.examples.glob("*/actions.npy"))
+    folders = sorted(p.parent for root in args.examples for p in root.glob("*/actions.npy"))
     missing = set(args.holdout) - {f.name for f in folders}
     if missing:
         raise SystemExit(f"no such game: {sorted(missing)}")
@@ -124,14 +156,18 @@ def main() -> None:
         if feature_kind == "maze":
             raise SystemExit("examples mix maze-view games and frame games: train on one kind")
         raise SystemExit("examples mix dkong-view games and frame games: train on one kind")
-    columns = ("actions", "scores", "returns", "live", "level")
+    dkong = feature_kind == "dkong"
+    columns = ("actions", "scores", "returns", "live", "level", *(("weight",) if dkong else ()))
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
         for name in (*columns, *obs_keys)
     }
     test, first = torch.from_numpy(test).to(device), torch.from_numpy(first).to(device)
-    data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
+    if dkong:
+        data["targets"] = nn.functional.one_hot(data["actions"], len(game.actions)).float()
+    else:
+        data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
     scored = data["scores"].isfinite().any(1)
     use = data["live"] & (scored | (not args.scored_only))
     train_rows = torch.nonzero(use & ~test).squeeze(1)
@@ -169,12 +205,37 @@ def main() -> None:
             return data[feature_kind][rows]
         return {"pixels": data["frames"][stack_index(rows, first)], "ram": data["ram"][rows]}
 
+    def policy_loss(logits: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
+        targets = data["targets"][rows]
+        if not dkong:
+            return nn.functional.cross_entropy(logits, targets)
+        weight = data["weight"][rows]
+        losses = nn.functional.cross_entropy(logits, targets, reduction="none")
+        return (losses * weight).sum() / weight.sum()
+
+    best_loss = {"actor": np.inf, "critic": np.inf}
+    best_weights: dict[str, dict] = {}
+
+    def keep_best(update: int) -> None:
+        with torch.no_grad():
+            logits = torch.cat([model.actor(batch(rows)) for rows in test_rows.split(4096)])
+            values = torch.cat([model.get_value(batch(rows)) for rows in test_rows.split(4096)])
+        losses = {
+            "actor": policy_loss(logits, test_rows).item(),
+            "critic": ((values - data["returns"][test_rows]) ** 2).mean().item(),
+        }
+        for part, loss in losses.items():
+            if loss < best_loss[part]:
+                best_loss[part] = loss
+                best_weights[part] = copy.deepcopy(getattr(model, part).state_dict())
+                print(f"update {update}: best {part} so far, held-out loss {loss:.4f}")
+
     def report(update: int) -> None:
         with torch.no_grad():
             logits = torch.cat([model.actor(batch(rows)) for rows in test_rows.split(4096)])
         picked = logits.argmax(1)
         right = picked == data["actions"][test_rows]
-        one = data["level"][test_rows] == 0
+        one = data["level"][test_rows] + game.level_offset == 1
         worth = data["scores"][test_rows]
         lost = worth.nan_to_num(-torch.inf).amax(1) - worth.gather(1, picked[:, None]).squeeze(1)
         lost = lost[lost.isfinite()]
@@ -184,10 +245,9 @@ def main() -> None:
                     "update": update,
                     "test_accuracy": round(right.float().mean().item(), 4),
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
-                    "test_loss": round(
-                        nn.functional.cross_entropy(logits, data["targets"][test_rows]).item(), 4
-                    ),
-                    # How much worse the picked move was than the planner's best, in dots.
+                    "test_loss": round(policy_loss(logits, test_rows).item(), 4),
+                    # How much worse the picked move was than the planner's best, in the
+                    # planner's units: dots for Pac-Man, pixels for Donkey Kong.
                     "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
                 }
             ),
@@ -196,19 +256,25 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
+    if dkong:
+        keep_best(0)
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
         rows = train_rows[torch.randint(len(train_rows), (args.batch,), device=device)]
-        obs, targets = batch(rows), data["targets"][rows]
-        policy_loss = nn.functional.cross_entropy(model.actor(obs), targets)
+        obs = batch(rows)
+        actor_loss = policy_loss(model.actor(obs), rows)
         value_loss = 0.5 * ((model.get_value(obs) - data["returns"][rows]) ** 2).mean()
         optimizer.zero_grad()
-        (policy_loss + 0.5 * value_loss).backward()
+        (actor_loss + 0.5 * value_loss).backward()
         nn.utils.clip_grad_norm_(model.actor.parameters(), 0.5)
         nn.utils.clip_grad_norm_(model.critic.parameters(), 0.5)
         optimizer.step()
         if update % max(1, args.updates // 10) == 0:
             report(update)
+        if dkong and update % max(1, args.updates // 20) == 0:
+            keep_best(update)
+    for part, weights in best_weights.items():
+        getattr(model, part).load_state_dict(weights)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     save_checkpoint(str(args.out), model, PPOConfig(gamma=args.gamma, seed=args.seed), meta=meta)
     print(f"saved {args.out}")

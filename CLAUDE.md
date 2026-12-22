@@ -186,7 +186,8 @@ Verified API details (0.289):
   no optimizer state; lr annealing restarts).
 - Champion gate: `reports/<run>_gate_step<N>.md`; champion is
   `checkpoints/<game>_champion.pt`; rule in `killscreen.eval.compare_summaries`:
-  highest level, then score, then dots, then ghosts; ties keep the champion.
+  highest level, then screens cleared (always 0 for Pac-Man), then score, then dots, then
+  ghosts; ties keep the champion.
   Evaluation is greedy, sticky 0.25, start delay 0-30, seeds 10000-10019.
   Reports up to `dkong_shaped` used sticky 0 and delay 0, so each Pac-Man one
   compares two single games.
@@ -246,11 +247,37 @@ Verified API details (0.289):
 - Unshaped baseline definition lives at `data/dkong_unshaped.toml` (score
   only: potential_scale 0, no death/level bonuses), gitignored, regenerated
   from `games/dkong.toml` by zeroing the reward extras.
-- `obs_mode="dkong"` (`killscreen.features.DkongView`, 160 values) reads Mario x/y and
-  action state, bonus/difficulty/oil, ten barrels, five fireballs and the 21-entry
-  ladder table at `$6300` (three `[[ram_records]]` arrays `ladder_pos`, `ladder_y0`,
-  `ladder_y1`), with positions relative to Mario. `mario_jump_frames` and `oil_lit`
-  were added to `[ram]`. The added RAM fields change `state_keys()`, so the old DK
+- `obs_mode="dkong"` (`killscreen.features.DkongView`, 111 values) describes the barrel
+  screen from RAM: Mario's girder, state and speed, the full ladder he goes to next and
+  the way left to the top (geometry in `killscreen.dkong_route`), then the nearest
+  barrels on his level, on the girder above, over that ladder and over him, the nearest
+  barrels of all and the nearest fireballs. Speeds come from the step before, which a
+  reset, a lost life or a new screen clears. It does not know the other screens.
+  Checkpoints depend on the meaning and order of its values.
+- The view before it was a raw RAM dump of 160 values. Checkpoints trained on it
+  (`dkong_view`, `dkong_teach_ppo`, `teach/dkong_view.pt`) no longer load into the env or
+  `--resume`, and the `dkong.npy` files recorded with it are ignored: `pretrain.py` works
+  the view out from `states.npy`. `train_ppo.py` stops at the start if
+  `dkong_champion.pt` is one of them; move it away first.
+- `train_ppo.py --barrel-screen` wraps each training env in
+  `killscreen.dkong_route.BarrelScreen`: the reward is progress along the route / 60, -5
+  for a lost life and +10 for the clear, which ends the episode. The gate still plays
+  full games. `--resume-logit-scale` multiplies the resumed actor's last layer, so that
+  sampled play starts nearer the greedy play that was copied. The settings used are in
+  the README.
+- `pretrain.py` on Donkey Kong games without frames trains for the barrel screen alone:
+  it uses only rows where Mario is in play there, copies the recorded action (not the
+  planner's scores, so `--score-temperature` does nothing), weights rows in mid-jump 0.1,
+  teaches the critic the `--barrel-screen` reward cut at lost lives, and keeps the actor
+  and the critic that did best on the held-out games. `--examples` takes several folders.
+- `run_episode` records `first_screen_lives` (lives when the first screen is cleared,
+  else None); `summarize` and `eval_policy.py` report `first_screen_clears`,
+  `first_screen_two_plus_lives` and `first_screen_clean` from it.
+- A seed does not fix a Donkey Kong game: it also depends on the games played before it
+  in the same process, so `eval_policy.py` results for a seed change with `--workers`.
+- The ladder table at `$6300` is in `[ram]` as three `[[ram_records]]` arrays
+  (`ladder_pos`, `ladder_y0`, `ladder_y1`). `mario_jump_frames` and `oil_lit`
+  were added too. The added RAM fields change `state_keys()`, so the old DK
   `pixels+ram` checkpoints no longer match the current env; re-evaluate only with a
   matching game file.
 - Combined jump actions: `games/dkong.toml` now has `jump_left` and `jump_right`
@@ -267,10 +294,9 @@ Verified API details (0.289):
   references, not exact state-action examples. A self-recorded DK clip replays.
 - `scripts/collect_dkong_teacher.py` generates level-1 demonstrations from a small
   hand-written teacher (ladder route, barrel jumps, waits for barrels above ladders)
-  into `data/dkong_teacher/` (gitignored) with the `dkong` feature view. `pretrain.py`
-  now accepts `dkong` example folders. Over its 100 recorded games (seeds
-  80000-80099) the teacher climbs 113 px on average (46-143, jumps excluded) and
-  scores 235 on average (0-1000, 0 in 23 games). `checkpoints/teach/dkong_view.pt`
+  into `data/dkong_teacher/` (gitignored). `plan_games.py --game dkong` has replaced it.
+  Over its 100 recorded games (seeds 80000-80099) the teacher climbs 113 px on
+  average (46-143, jumps excluded) and scores 235 on average (0-1000, 0 in 23 games). `checkpoints/teach/dkong_view.pt`
   (30k updates) matches it at 94% action accuracy and evaluates at score 225 sampled
   and 280 greedy, height 112.2 and 114.2, ladder steps 319 and 341, ladder in 20/20
   games either way, no screens cleared yet. Those games and checkpoints were made
@@ -283,15 +309,16 @@ Verified API details (0.289):
   with `save_state` / `load_state`, holding the env's last action before every load as
   the Pac-Man planner does. Every 5 steps it tries what is left of its plan, two plain
   walks to the top and 14 random plans for 40 steps, replays the best 4 three more times
-  and follows the best. Girder heights and full ladders are constants in the module; a
-  broken ladder counts as a dead end. Each planning step leaves the live game exactly
-  one frame on. It plays about 2.6 env steps/s per process with 6 running.
+  and follows the best. Girder heights and full ladders are constants in
+  `killscreen.dkong_route`; a broken ladder counts as a dead end. Each planning step
+  leaves the live game exactly one frame on. It plays about 2.6 env steps/s
+  per process with 6 running.
 - `plan_games.py --game dkong` records its games as
-  `{dkong,actions,scores,states,keys}.npy` and stops each at the first screen clear.
+  `{actions,scores,states,keys}.npy` and stops each at the first screen clear.
   Events are `["died", level, bonus_left, step]` and `["cleared", level, lives, step]`;
   deaths come from the lives counter, as a bonus-timer death does not show in
   `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
-  clear up to 400), while `pretrain.py --score-temperature` defaults to a gap in dots.
+  clear up to 400).
 - On seeds 100000-100011 (sticky 0.25, start delay 0-30) the planner cleared the first
   screen in 12 of 12 games, 8 without losing a life, in 375-803 steps. Those seeds were
   also used to choose its settings. Before that, `walk` turned back on the last two
@@ -314,7 +341,7 @@ Verified API details (0.289):
   height did not move from the imitation checkpoint's 112.2. The greedy gate scored its
   three checkpoints 335, 335 and 385 and promoted `step_1196032.pt` to
   `checkpoints/dkong_champion.pt`. Gate reports are under `reports/`;
-  `scripts/eval_dk_sample.py` reproduces these sampled-policy numbers.
+  `scripts/eval_dk_sample.py` made these sampled-policy numbers, with the 160-value view.
 - Scripts accept `--game` as a name (`dkong`) or a TOML path.
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
@@ -323,7 +350,7 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze view, planners, distill, eval, PPO)
+  maze and Donkey Kong views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)

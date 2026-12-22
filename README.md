@@ -61,7 +61,8 @@ level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 champion/candidate gate after each one: the candidate replaces
 `checkpoints/<game>_champion.pt` only if it beats the champion on 20 fixed held-out
 seeds (primary metric: highest level reached, then mean score, then dots
-eaten). Every comparison writes a side-by-side report to `reports/`.
+eaten; for Donkey Kong, screens cleared come before the score). Every comparison
+writes a side-by-side report to `reports/`.
 `scripts/gate.py` runs the same comparison by hand.
 
 `--practice-prob 0.75` starts most training episodes from a state saved late in an
@@ -93,7 +94,8 @@ Examples come from the ROM, so keep them out of the repository too.
 `obs_mode="maze"` (`killscreen.features`) replaces the screen with a vector read from
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
-`train_ppo.py` and `eval_policy.py` accept it.
+`train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
+Donkey Kong's first screen (see [Donkey Kong](#donkey-kong-second-game)).
 
 ## Architecture
 
@@ -105,7 +107,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -487,6 +489,44 @@ at x=203 and cleared the first screen in 2 of 12 trial games; the examples and
 checkpoints have not been remade with it. The old `pixels+ram` checkpoints no
 longer match the current game definition because the ladder and jump RAM fields
 changed `state_keys()`.
+
+The rows above that use the dkong RAM view had an older one: 160 raw values, with every
+barrel, fireball and ladder slot in memory order. `obs_mode="dkong"` is now a view of the
+way up the barrel screen, with 111 values: Mario's girder, state and speed, the ladder to
+take next and the distance left to the top, and the barrels and fireballs that matter to
+him, nearest first. Checkpoints trained on the old view no longer load. Recorded games
+still work, because `pretrain.py` works the view out from their saved RAM states. If
+`checkpoints/dkong_champion.pt` is from the old view, move it away before training.
+
+To train on it, record games with the look-ahead planner, copy them, then run PPO on the
+barrel screen alone:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 \
+    --out data/dkong_plans/route --workers 26
+
+# --examples takes several folders; --holdout names the games kept for testing.
+uv run python scripts/pretrain.py --game dkong --examples data/dkong_plans/route \
+    --holdout $(seq 120000 16 120159) --out checkpoints/teach/dkong_route.pt \
+    --updates 5000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+
+uv run python scripts/train_ppo.py --game dkong --obs-mode dkong --barrel-screen \
+    --resume checkpoints/teach/dkong_route.pt --resume-logit-scale 2 \
+    --num-envs 32 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --life-loss-ends-return --checkpoint-every 1000000 \
+    --run-name ppo_dkong_route
+
+uv run python scripts/eval_policy.py --game dkong --workers 24 \
+    --policy checkpoints/ppo_dkong_route/step_5996544.pt --seeds 90000-90099 \
+    --sticky-action-prob 0.25 --start-delay-max-frames 30
+```
+
+`plan_games.py --policy` lets a checkpoint play part of each game while the planner
+records what it should have done, as for Pac-Man. `--barrel-screen` pays for progress
+along the route, takes 5 for a lost life, pays 10 for the clear and ends the episode
+there; gates and evaluation still play full games. `eval_policy.py` prints how many games
+cleared the first screen, with two or more lives, and without losing one.
 
 ## Known limitations
 
