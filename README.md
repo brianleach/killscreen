@@ -57,7 +57,8 @@ uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --s
 ```
 
 `eval_policy.py` also prints the level-lives counts used in the Pac-Man results
-(`level 1 cleared`, `level 2 with 2+ lives`, `clean level 1`, `level 2 cleared`),
+(`level 1 cleared`, `with at least 2 of the starting lives left`, `clean level 1`,
+`level 2 cleared`),
 level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
 --max-steps 30000 --workers 26`.
