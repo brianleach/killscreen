@@ -90,7 +90,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
     <p><a href="#pac-man">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
-    <p><a href="#donkey-kong">Donkey Kong</a> is the second game. It breaks at level 22. Its agent now climbs ladders, but has not cleared the first screen yet.</p>
+    <p><a href="#donkey-kong">Donkey Kong</a> is the second game. It breaks at level 22. Our best agent clears the first screen in 79 of 100 test games. It has not finished level 1, which has a second screen.</p>
     <nav class="links" aria-label="Project links">
       <a href="#pac-man">Pac-Man results</a>
       <a href="#donkey-kong">Donkey Kong status</a>
@@ -98,7 +98,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
       <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
       <a href="https://github.com/brianleach/killscreen/tree/master/reports">Gate reports</a>
     </nav>
-    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 21, 2026. Pac-Man training is paused. Donkey Kong is in progress.</p>
+    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 22, 2026. Pac-Man training is paused. Donkey Kong is in progress.</p>
   </div>
   <figure>
     <div id="levels" role="img" aria-label="256 squares, one per level. Level 1 is filled in. Level 256, the kill screen, is marked."><i class="ok"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="kill"></i></div>
@@ -240,9 +240,19 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 </div></section>
 
 <section class="band soft" id="donkey-kong"><div class="in">
-  <h2>Donkey Kong: the second game is still an open problem</h2>
+  <h2>Donkey Kong: the first screen falls in 79 of 100 games</h2>
   <p>Donkey Kong is the second game in Killscreen. Its kill screen is level 22, where a one-byte bonus calculation overflows. The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>Early PPO runs learned to move right and jump for points, but did not climb a girder or clear a screen. Adding a compact RAM view and a small hand-written teacher changed that: the imitation agent climbs in every test game, and PPO from there raises the score further, though not the height. No agent has cleared a screen yet. These rows sample the policy.</p>
+  <p>The best agent copied a look-ahead planner, then improved with PPO. In a final test on 100 games it had never played, it cleared the first screen in 79: 59 with two or more lives left, and 37 without losing one. The mark set before training was 60. Level 1 also has a rivet screen, which the agent has not been trained on.</p>
+  <table>
+    <thead><tr><th>agent</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
+    <tbody>
+      <tr><td>Look-ahead planner (the teacher)</td><td>160</td><td>158</td><td>114</td></tr>
+      <tr><td>Copy of the planner</td><td>300</td><td>181</td><td>66</td></tr>
+      <tr><td>PPO from that copy, practice games</td><td>300</td><td>245</td><td>111</td></tr>
+      <tr><td><b>The same agent, final test</b></td><td>100</td><td><b>79</b></td><td>37</td></tr>
+    </tbody>
+  </table>
+  <p>Earlier agents never cleared it. The first PPO runs learned to move right and jump for points. A raw RAM view and a small hand-written teacher got agents climbing, but no further than about 115 px. These rows sample the policy.</p>
   <table>
     <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
     <tbody>
@@ -265,9 +275,9 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
     <div>
       <h3>What we tried</h3>
       <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
-      <p>A compact RAM view now gives the agent Mario's state, the ten barrels, five fireballs and the ladder table. We also wrote a small level-1 teacher that follows the ladder route, jumps barrels and waits when a barrel is above a ladder, then trained a policy to copy it and fine-tuned with PPO.</p>
+      <p>A raw RAM view gave the agent every barrel, fireball and ladder slot. Copying a good teacher from it cleared 0 of 100 games. A view of the route, with the next ladder, the distance left and the nearest barrels, cleared 29 from the same teacher games. Rounds where the agent played and the teacher corrected it took that to 50-60%, and PPO took it to about 80%.</p>
       <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
-      <p>The current result is still short of clearing a screen, but the agent now climbs ladders in every test game and reaches about 115 px above the start. The teacher it copied never showed the way further: it went up a broken ladder and stopped there. The teacher has since been fixed and cleared the first screen in 2 of 12 trial games, but no agent has been trained on it yet.</p>
+      <p>The hand-written teacher went up a broken ladder and stopped there. The look-ahead planner that replaced it tries moves from a save state before choosing one, and cleared 158 of 160 games. The agent plays without it. It still loses most lives at one ladder on the fourth girder.</p>
     </div>
   </div>
 </div></section>

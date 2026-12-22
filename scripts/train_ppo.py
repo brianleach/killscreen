@@ -13,6 +13,7 @@ import shutil
 import time
 from pathlib import Path
 
+from killscreen.dkong_route import BarrelScreen
 from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
@@ -50,6 +51,7 @@ def main() -> None:
     parser.add_argument("--num-minibatches", type=int, default=4)
     parser.add_argument("--gamma", type=float, default=0.99)
     parser.add_argument("--ent-coef", type=float, default=0.01)
+    parser.add_argument("--clip-coef", type=float, default=0.2)
     parser.add_argument("--sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument(
@@ -63,8 +65,19 @@ def main() -> None:
         action="store_true",
         help="count nothing earned after a lost life towards the moves before it",
     )
+    parser.add_argument(
+        "--barrel-screen",
+        action="store_true",
+        help="Donkey Kong: train on the first screen alone, paid for following the way up",
+    )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
+    parser.add_argument(
+        "--resume-logit-scale",
+        type=float,
+        default=1.0,
+        help="multiply the resumed actor's last layer: above 1, sampled play is nearer greedy play",
+    )
     parser.add_argument("--checkpoint-every", type=int, default=500_000)
     parser.add_argument("--gate-seeds", default="10000-10019")
     parser.add_argument("--gate-sticky-action-prob", type=float, default=0.25)
@@ -74,6 +87,8 @@ def main() -> None:
 
     obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
     game_def = resolve_game(args.game)
+    if args.barrel_screen and "mario_x" not in game_def.ram:
+        raise SystemExit(f"--barrel-screen is for Donkey Kong, not {game_def.name}")
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
     )
@@ -92,6 +107,7 @@ def main() -> None:
         num_minibatches=args.num_minibatches,
         gamma=args.gamma,
         ent_coef=args.ent_coef,
+        clip_coef=args.clip_coef,
         seed=args.seed,
         life_loss_ends_return=args.life_loss_ends_return,
     )
@@ -103,23 +119,29 @@ def main() -> None:
         log_file.flush()
 
     champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
+    if champion_path.exists():
+        # Found out now, not by the first gate hours into the run.
+        _, champion_meta = load_checkpoint(str(champion_path))
+        if champion_meta["obs_mode"] == "dkong" and champion_meta["obs_shape"] != [
+            dkong_feature_count()
+        ]:
+            raise SystemExit(f"{champion_path} plays from an older dkong view: move it away")
 
-    def make_meta(model) -> dict:
-        return {
-            "game": args.game,
-            "obs_mode": args.obs_mode,
-            "frame_skip": args.frame_skip,
-            "stack_frames": args.stack_frames,
-            "obs_size": [obs_h, obs_w],
-            "downscale": args.downscale,
-            "obs_shape": [dkong_feature_count(game_def)]
-            if args.obs_mode == "dkong"
-            else [feature_count(game_def)]
-            if args.obs_mode == "maze"
-            else [args.stack_frames, obs_h, obs_w],
-            "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
-            "n_actions": len(game_def.actions),
-        }
+    run_meta = {
+        "game": args.game,
+        "obs_mode": args.obs_mode,
+        "frame_skip": args.frame_skip,
+        "stack_frames": args.stack_frames,
+        "obs_size": [obs_h, obs_w],
+        "downscale": args.downscale,
+        "obs_shape": [dkong_feature_count()]
+        if args.obs_mode == "dkong"
+        else [feature_count(game_def)]
+        if args.obs_mode == "maze"
+        else [args.stack_frames, obs_h, obs_w],
+        "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
+        "n_actions": len(game_def.actions),
+    }
 
     eval_device = auto_device()
 
@@ -142,9 +164,8 @@ def main() -> None:
         return summary
 
     def on_checkpoint(step: int, model, cfg: PPOConfig) -> None:
-        meta = make_meta(model)
         cand_path = ckpt_dir / f"step_{step:07d}.pt"
-        save_checkpoint(str(cand_path), model, cfg, meta=meta)
+        save_checkpoint(str(cand_path), model, cfg, meta=run_meta)
         candidate = eval_checkpoint(cand_path, str(cand_path.relative_to(ROOT)))
         champion = None
         champion_label = None
@@ -191,6 +212,7 @@ def main() -> None:
         return make_vector_env(
             args.game,
             num_envs=args.num_envs,
+            wrapper=BarrelScreen if args.barrel_screen else None,
             obs_mode=args.obs_mode,
             frame_skip=args.frame_skip,
             stack_frames=args.stack_frames,
@@ -204,19 +226,21 @@ def main() -> None:
     init_state_dict = None
     if args.resume:
         model, meta = load_checkpoint(args.resume, device="cpu")
-        expected = {
-            "obs_mode": args.obs_mode,
-            "frame_skip": args.frame_skip,
-            "stack_frames": args.stack_frames,
-            "obs_size": [obs_h, obs_w],
-            "downscale": args.downscale,
-        }
-        for key, value in expected.items():
-            if meta.get(key) != value:
+        for key in (
+            "obs_mode",
+            "frame_skip",
+            "stack_frames",
+            "obs_size",
+            "downscale",
+            "obs_shape",
+        ):
+            if meta.get(key) != run_meta[key]:
                 raise SystemExit(
-                    f"--resume checkpoint has {key}={meta.get(key)!r}, args give {value!r}"
+                    f"--resume checkpoint has {key}={meta.get(key)!r}, args give {run_meta[key]!r}"
                 )
         init_state_dict = model.state_dict()
+        for name in ("actor.1.weight", "actor.1.bias"):
+            init_state_dict[name] = init_state_dict[name] * args.resume_logit_scale
 
     print(
         f"run {run_name}: game={args.game} obs={args.obs_mode} envs={args.num_envs} "

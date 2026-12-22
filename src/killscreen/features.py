@@ -1,16 +1,22 @@
-"""What Pac-Man can reach, and how soon each ghost can: the "maze" observation.
+"""Observations read from RAM as float vectors: "maze" for Pac-Man and "dkong".
 
-Everything comes from RAM and the tilemap. Distances are in tiles along the
-corridors. A ghost's are for the way it is heading, since it cannot turn back by
-choice; the few tiles where ghosts may not turn up are ignored.
+The maze view says what Pac-Man can reach, and how soon each ghost can. Distances are in
+tiles along the corridors. A ghost's are for the way it is heading, since it cannot turn
+back by choice; the few tiles where ghosts may not turn up are ignored.
+
+The Donkey Kong view says where Mario is on the way up the barrel screen, and which
+barrels and fireballs are near him or near the ladder he goes to next.
 """
 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
+from typing import NamedTuple
 
 import numpy as np
 
+from killscreen.dkong_route import LADDERS, best_ladder, distance_left, girder_at, ground
 from killscreen.game import GameDef
 from killscreen.maze import Maze
 from killscreen.text import tile_position
@@ -181,74 +187,167 @@ class MazeView:
         return room
 
 
-def _record_count(game: GameDef, prefix: str) -> int:
-    indices = set()
-    head = prefix + "_"
-    for key in game.ram:
-        if not key.startswith(head):
+def _slot_fields(name: str, count: int) -> list[tuple[str, str, str]]:
+    return [(f"{name}_{i}_status", f"{name}_{i}_x", f"{name}_{i}_y") for i in range(count)]
+
+
+BARRELS, FIREBALLS = _slot_fields("barrel", 10), _slot_fields("fireball", 5)
+
+
+class Thing(NamedTuple):
+    """A barrel or fireball, with how far it moved since the last step."""
+
+    x: int
+    y: int
+    dx: int
+    dy: int
+
+
+def _things(
+    state: dict[str, int], before: dict[str, int] | None, slots: list[tuple[str, str, str]]
+) -> list[Thing]:
+    found = []
+    for status, x, y in slots:
+        if not state[status]:
             continue
-        index = key[len(head) :].split("_", 1)[0]
-        if index.isdigit():
-            indices.add(int(index))
-    return max(indices) + 1 if indices else 0
+        dx = dy = 0
+        if before and before[status]:
+            dx, dy = state[x] - before[x], state[y] - before[y]
+            if max(abs(dx), abs(dy)) > JUMP:  # the slot was given to a new one
+                dx = dy = 0
+        found.append(Thing(state[x], state[y], dx, dy))
+    return found
 
 
-def dkong_feature_count(game: GameDef) -> int:
-    return 16 + 4 * (
-        _record_count(game, "barrel")
-        + _record_count(game, "fireball")
-        + _record_count(game, "ladder_pos")
-    )
+def _part(value: float, most: float) -> float:
+    """`value` as a share of `most`, kept within -1 and 1."""
+    return max(-1.0, min(1.0, value / most))
+
+
+def _slots(
+    things: list[Thing], count: int, width: int, describe: Callable[[Thing], list[float]]
+) -> list[float]:
+    """The first `count` things, each as 1 and its `width` values; zeros where there are fewer."""
+    values: list[float] = []
+    for thing in things[:count]:
+        values += [1.0, *describe(thing)]
+    return values + [0.0] * ((1 + width) * count - len(values))
+
+
+def dkong_feature_count() -> int:
+    mario, route, ladder = 15, 8, 5
+    level, above, falling, near = 2 * 2 * 7, 2 * 5, 2 * 2 * 5, (3 + 2) * 5
+    return mario + route + ladder + level + above + falling + near
 
 
 class DkongView:
-    """Compact Donkey Kong observation from RAM: Mario, barrels, fireballs, ladders."""
+    """Call `forget` when a game starts, then `observe` once per step."""
 
-    def __init__(self, game: GameDef) -> None:
-        self.barrels = _record_count(game, "barrel")
-        self.fireballs = _record_count(game, "fireball")
-        self.ladders = _record_count(game, "ladder_pos")
+    def __init__(self) -> None:
+        self.forget()
+
+    def forget(self) -> None:
+        self.before: dict[str, int] | None = None
 
     def observe(self, state: dict[str, int]) -> np.ndarray:
-        mx = float(state["mario_x"])
-        my = float(state["mario_y"])
-        bonus_start = max(1, state["bonus_start"])
-        values = [
-            mx / 256.0,
-            my / 256.0,
-            float(state["mario_on_ladder"]),
-            float(state["mario_jumping"]),
-            min(state.get("mario_jump_frames", 0), 64) / 64.0,
-            float(state["mario_past_apex"]),
-            float(state["mario_hammer"]),
-            float(state["mario_alive"]),
-            min(state["lives"], 6) / 6.0,
-            min(state["level"], 10) / 10.0,
-            min(state["screen"], 4) / 4.0,
-            min(max(state["bonus_left"], 0), bonus_start) / bonus_start,
-            min(state["difficulty"], 5) / 5.0,
-            float(state.get("oil_lit", 0)),
-            min(max(state["score"], 0), 100000) / 100000.0,
-            min(state["mode"], 3) / 3.0,
-        ]
-        for prefix, count in (
-            ("barrel", self.barrels),
-            ("fireball", self.fireballs),
+        before, self.before = self.before, state
+        if before and (
+            before["lives"] != state["lives"]
+            or before["screen"] != state["screen"]
+            or not before["mario_alive"]
         ):
-            for i in range(count):
-                status = state[f"{prefix}_{i}_status"]
-                if status:
-                    x = float(state[f"{prefix}_{i}_x"])
-                    y = float(state[f"{prefix}_{i}_y"])
-                    values += [1.0, min(status, 2) / 2.0, (x - mx) / 256.0, (y - my) / 256.0]
-                else:
-                    values += [0.0, 0.0, 0.0, 0.0]
-        for i in range(self.ladders):
-            x = state[f"ladder_pos_{i}_x"]
-            if x:
-                y0 = float(state[f"ladder_y0_{i}_y"])
-                y1 = float(state[f"ladder_y1_{i}_y"])
-                values += [1.0, (x - mx) / 256.0, (y0 - my) / 256.0, (y1 - my) / 256.0]
-            else:
-                values += [0.0, 0.0, 0.0, 0.0]
+            # Mario and the barrels go back to their start positions.
+            before = None
+        x, y = state["mario_x"], state["mario_y"]
+        climbing, jumping = bool(state["mario_on_ladder"]), bool(state["mario_jumping"])
+        girder = girder_at(x, y)
+        if climbing and girder and y > ground(girder, x):
+            # girder_at puts the last steps of a ladder on the girder above.
+            girder -= 1
+        ladder = best_ladder(girder, x)
+        mario_dx, mario_dy = (x - before["mario_x"], y - before["mario_y"]) if before else (0, 0)
+        floor = ground(girder, x)
+
+        values = [float(girder == i) for i in range(6)]
+        values += [
+            x / 255,
+            _part(floor - y, 32),
+            float(climbing),
+            float(jumping),
+            _part(state["mario_jump_frames"] if jumping else 0, 42),
+            float(bool(state["mario_past_apex"]) and jumping),
+            _part(mario_dx, 8),
+            _part(mario_dy, 8),
+            float(bool(state["mario_hammer"])),
+        ]
+        to_ladder = ladder - x
+        values += [
+            _part(to_ladder, 150),
+            _part(to_ladder, 16),
+            _part(to_ladder, 4),
+            float(abs(to_ladder) <= 2),
+            distance_left(state) / 620,
+            state["bonus_left"] / 50,
+            float(bool(state["oil_lit"])),
+            state["difficulty"] / 5,
+        ]
+        nearest = min(LADDERS[girder], key=lambda full: abs(full - x))
+        on_full = abs(nearest - x) <= 4
+        values += [
+            _part(nearest - x, 32),
+            float(climbing and on_full),
+            float(climbing and not on_full),
+            _part(floor - y, 32) if climbing else 0.0,
+            _part(y - ground(girder + 1, nearest), 40) if climbing else 0.0,
+        ]
+
+        def rolling(thing: Thing) -> list[float]:
+            away, speed = thing.x - x, thing.dx - mario_dx
+            closing = away * speed < 0
+            return [
+                _part(away, 120),
+                _part(away, 32),
+                _part(thing.dx, 6),
+                float(closing),
+                _part(abs(away) / max(0.5, abs(speed)) if closing else 30, 30),
+                _part(thing.y - y, 12),
+            ]
+
+        def around(thing: Thing) -> list[float]:
+            return [
+                _part(thing.x - x, 60),
+                _part(thing.y - y, 60),
+                _part(thing.dx, 6),
+                _part(thing.dy, 6),
+            ]
+
+        def overhead(thing: Thing) -> list[float]:
+            return [
+                _part(y - thing.y, 100),
+                _part(thing.dy, 6),
+                _part(thing.x - ladder, 8),
+                _part(thing.dx, 6),
+            ]
+
+        def distance(thing: Thing) -> int:
+            return (thing.x - x) ** 2 + (thing.y - y) ** 2
+
+        barrels = _things(state, before, BARRELS)
+        level = [
+            b
+            for b in barrels
+            if abs(b.y - y) <= 14 or (girder_at(b.x, b.y) == girder and abs(b.dy) <= 2)
+        ]
+        level.sort(key=lambda b: abs(b.x - x))
+        values += _slots([b for b in level if b.x >= x], 2, 6, rolling)
+        values += _slots([b for b in level if b.x <= x], 2, 6, rolling)
+        above = [b for b in barrels if b.y < y - 14 and girder_at(b.x, b.y) == girder + 1]
+        above.sort(key=lambda b: abs(b.x - ladder))
+        values += _slots(above, 2, 4, around)
+        lowest_first = sorted((b for b in barrels if 8 < y - b.y < 110), key=lambda b: -b.y)
+        for column in (ladder, x):
+            over = [b for b in lowest_first if abs(b.x - column) <= 10]
+            values += _slots(over, 2, 4, overhead)
+        values += _slots(sorted(barrels, key=distance), 3, 4, around)
+        values += _slots(sorted(_things(state, before, FIREBALLS), key=distance), 2, 4, around)
         return np.array(values, dtype=np.float32)
