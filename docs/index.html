@@ -6,6 +6,9 @@
 <title>Killscreen</title>
 <meta name="claude:search" content="Landing page and results for Killscreen, an open source set of reinforcement learning environments for early 1980s arcade games on stock MAME. Shows Pac-Man progress toward level 256 with gameplay screenshots, expert recordings that reach the kill screen, a log of what was tried, an LLM distillation test, setup steps, and a separate Donkey Kong status section. Blue arcade styling with a grid of 256 levels.">
 <meta name="description" content="Gymnasium environments for golden-age arcade games on stock MAME, with a look-ahead teacher, imitation and reinforcement learning. Pac-Man results and Donkey Kong status.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
@@ -31,7 +34,7 @@ pre{overflow-x:auto;background:var(--soft);padding:16px;margin:0 0 16px;line-hei
 .note{color:var(--mute);font-size:15px}
 .hero{background:var(--blue);color:#fff}
 .hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(28px,5vw,64px);align-items:center}
-.name{font:400 30px/1 var(--display);margin:0 0 24px}
+.logo{display:block;width:min(100%,340px);height:auto;margin:0 0 32px}
 .links{display:flex;flex-wrap:wrap;gap:4px 20px;font-weight:600;margin:20px 0 12px}
 .links a{padding:10px 0}
 .hero .note{color:#d5d9ff}
@@ -87,7 +90,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 <body>
 <header class="band hero"><div class="in">
   <div>
-    <p class="name">Killscreen</p>
+    <img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen">
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
     <p><a href="#pac-man">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
