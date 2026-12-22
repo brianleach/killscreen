@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from killscreen.game import BlankRom
+
 BRIDGE_LUA = Path(__file__).resolve().parents[2] / "mame" / "killscreen_bridge.lua"
 
 # Pac-Man default input tokens. Milestone 2 moves this into the game definition.
@@ -58,6 +60,7 @@ class MameBridge:
         *,
         rom_path: str | None = None,
         inputs: dict[str, tuple[str, str]] | None = None,
+        blank_roms: Sequence[BlankRom] = (),
         boot_delay: float = 1.0,
         reset_frames: int = 60,
         mame_bin: str = "mame",
@@ -71,6 +74,7 @@ class MameBridge:
                 "KILLSCREEN_ROM_PATH is not set. Point it at your MAME ROM directory."
             )
         self.inputs = PACMAN_INPUTS if inputs is None else inputs
+        self.blank_roms = tuple(blank_roms)
         self.boot_delay = boot_delay
         self.reset_frames = reset_frames
         self.mame_bin = mame_bin
@@ -124,6 +128,9 @@ class MameBridge:
         env["KILLSCREEN_BRIDGE_CONFIG"] = str(config_path)
         env["SDL_VIDEODRIVER"] = "dummy"
         env["SDL_AUDIODRIVER"] = "dummy"
+        # For some games MAME starts worker threads that nearly double its CPU use and
+        # make it no faster (Donkey Kong; Pac-Man and Q*bert get none).
+        env.setdefault("OSDPROCESSORS", "1")
         self._stderr_path = self._tmp / "mame.log"
         stderr = open(self._stderr_path, "wb")
         try:
@@ -132,7 +139,7 @@ class MameBridge:
                     self.mame_bin,
                     self.romset,
                     "-rompath",
-                    self.rom_path,
+                    self._rom_path_with_blanks(),
                     "-nvram_directory",
                     str(dirs["nvram"]),
                     "-cfg_directory",
@@ -201,6 +208,19 @@ class MameBridge:
         if self._proc is not None and self._proc.poll() is None:
             self._proc.kill()
             self._proc.wait(timeout=5)
+
+    def _rom_path_with_blanks(self) -> str:
+        """The user's ROM path, then a session folder with zero-filled stand-ins, if any."""
+        if not self.blank_roms:
+            return self.rom_path
+        assert self._tmp is not None
+        blanks = self._tmp / "blank_roms"
+        for rom in self.blank_roms:
+            folder = blanks / rom.set
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / rom.file).write_bytes(bytes(rom.size))
+        # Last, so a real file in the user's folder is used instead.
+        return f"{self.rom_path};{blanks}"
 
     # -- transport ---------------------------------------------------------
 

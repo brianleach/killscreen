@@ -42,7 +42,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 205 tests; some need the ROMs or torch
+uv run pytest                          # 224 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -568,6 +568,25 @@ along the route, takes 5 for a lost life, pays 10 for the clear and ends the epi
 there; gates and evaluation still play full games. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
+## Q*bert (third game, environment only)
+
+`games/qbert.toml` plays Q*bert in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
+has been trained on it. A random policy scores 101 ± 14 over 20 games and never clears a
+round.
+
+- **The speech is wrong, on purpose.** MAME will not start Q*bert without the ROM inside
+  its speech chip, which has no authorized source. The game file asks for a blank stand-in
+  (`[[blank_roms]]`), which the bridge makes in its own temp folder. The program that runs the
+  game does not use that ROM. You still need your own `qbert` set.
+- **What the RAM map covers:** score, lives, level and round, the colour of all 28 cubes and
+  the target, the discs, Q*bert's cube and hop timer, and ten enemy slots with kind and
+  position.
+- **The game has almost no luck.** Its random number starts the same every game, so the
+  same moves meet the same enemies. Sticky actions and the start delay provide the variety.
+- **There is no kill screen in the round counter.** After level 9 round 4 level 9 repeats.
+- **Not done:** no Q*bert view for `obs_mode`, no planner, no text view, and the reward
+  weights are untested.
+
 ## Known limitations
 
 - **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
@@ -584,7 +603,8 @@ cleared the first screen, with two or more lives, and without losing one.
   gate now plays with sticky actions and start delays on, so each seed is a
   different game.
 - **Donkey Kong runs are not fully repeatable.** With all randomness off the seed
-  should not matter, but episode length still varies.
+  should not matter, but episode length still varies. A Q*bert seed can also differ
+  slightly after a reset.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
@@ -613,7 +633,9 @@ cleared the first screen, with two or more lives, and without losing one.
    fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
    terms, `dot_distance_scale` (paid per tile closer to the nearest dot, needs
    `[text]`), plus optional potential-based shaping via `potential_field` and
-   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
+   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation. A RAM field's
+   `mask` picks bits out of a status byte. `[[blank_roms]]` stands in for a device ROM
+   nobody can supply, if the game runs without it.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.
