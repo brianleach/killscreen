@@ -254,6 +254,14 @@ Verified API details (0.289):
   barrels of all and the nearest fireballs. Speeds come from the step before, which a
   reset, a lost life or a new screen clears. It does not know the other screens.
   Checkpoints depend on the meaning and order of its values.
+- Known result: `checkpoints/dkong_route/ppo1/step_05996544.pt` (copied to
+  `checkpoints/dkong_champion.pt`) clears the first screen in 79 of 100 games on seeds
+  70000-70099 (59 with two or more lives, 37 clean; mark set beforehand: 60) and 245 of 300
+  on 91000-91299, which picked it. Both with `--workers 24`. It is PPO from
+  `checkpoints/dkong_route/copy.pt`, which copied 160 planner games (120000-120159) and
+  three correction rounds (241000-241111, 242000-242111, 243000-243111). An average
+  of five nets, and a planner that cannot see `$6018`, did not improve the copy.
+  Set `OMP_NUM_THREADS` for training on the CPU: without it one run was over ten times slower.
 - The view before it was a raw RAM dump of 160 values. Checkpoints trained on it
   (`dkong_view`, `dkong_teach_ppo`, `teach/dkong_view.pt`) no longer play in the env (the first action
   fails on the shape) or pass `--resume`, and the `dkong.npy` files recorded with it are ignored: `pretrain.py` works
