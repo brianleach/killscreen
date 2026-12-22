@@ -286,10 +286,18 @@ def test_maze_training_saves_the_last_weights_however_the_held_out_games_did(tmp
     # The held-out player moved as the other one never did, so training only hurts there.
     np.save(tmp_path / "games" / "b" / "actions.npy", np.array([0, 0]))
     np.save(tmp_path / "games" / "b" / "scores.npy", np.full((2, 5), np.nan, dtype=np.float32))
-    start = _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    step, after_update = torch.optim.AdamW.step, []
+
+    def spy(self):
+        step(self)
+        after_update[:] = [weights.detach().clone() for weights in self.param_groups[0]["params"]]
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", spy)
     _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=200)
     saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
-    assert not torch.equal(saved.actor[1].weight, start.actor[1].weight)
+    for kept, last in zip(saved.parameters(), after_update, strict=True):
+        assert torch.equal(kept, last)
 
 
 def test_scored_only_leaves_out_the_steps_the_planner_did_not_score(tmp_path, monkeypatch, capsys):
