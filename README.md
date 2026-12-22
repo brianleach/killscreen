@@ -494,7 +494,7 @@ The rows above that use the dkong RAM view had an older one: 160 raw values, wit
 barrel, fireball and ladder slot in memory order. `obs_mode="dkong"` is now a view of the
 way up the barrel screen, with 111 values: Mario's girder, state and speed, the ladder to
 take next and the distance left to the top, and the barrels and fireballs that matter to
-him, nearest first. Checkpoints trained on the old view no longer load. Recorded games
+him, nearest first. Checkpoints trained on the old view no longer play. Recorded games
 still work, because `pretrain.py` works the view out from their saved RAM states. If
 `checkpoints/dkong_champion.pt` is from the old view, move it away before training.
 
