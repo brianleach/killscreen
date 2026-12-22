@@ -121,11 +121,17 @@ def main() -> None:
     if args.rivet_screen and args.barrel_screen:
         raise SystemExit("train on --barrel-screen or --rivet-screen, not both")
     wrapper = BarrelScreen if args.barrel_screen else None
+    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
     if args.rivet_screen:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
         if not arrivals:
             raise SystemExit(f"no saved arrivals in {args.rivet_screen}: run save_arrivals.py")
         wrapper = partial(RivetScreen, arrivals=arrivals, partly=args.partly_cleared)
+        if Path(args.barrel_net).resolve() == champion_path.resolve():
+            # A promoted candidate is a joined checkpoint, which cannot be joined again.
+            raise SystemExit(
+                f"--barrel-net is {champion_path}, which the gate may overwrite: give a copy"
+            )
         barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
         if barrel_mode != "dkong":
             raise SystemExit(f"--barrel-net plays from {barrel_mode}, not dkong")
@@ -158,7 +164,6 @@ def main() -> None:
         log_file.write(json.dumps(record) + "\n")
         log_file.flush()
 
-    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
     if champion_path.exists():
         # Found out now, not by the first gate hours into the run.
         _, champion_meta = load_checkpoint(str(champion_path))

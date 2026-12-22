@@ -281,7 +281,8 @@ def main() -> None:
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
                     "test_loss": round(policy_loss(logits, test_rows).item(), 4),
                     # How much worse the picked move was than the planner's best, in the
-                    # planner's units: dots for Pac-Man, pixels for Donkey Kong.
+                    # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels and
+                    # frames on its rivets.
                     "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
                 }
             ),

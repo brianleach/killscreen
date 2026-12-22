@@ -1,8 +1,9 @@
 """Join a barrel-screen and a rivet-screen checkpoint into one that plays Donkey Kong's level 1.
 
-The result works wherever a checkpoint does: load_checkpoint, eval_policy.py and gate.py.
+load_checkpoint, eval_policy.py, gate.py, save_arrivals.py and `plan_games.py --policy` take
+the result. It cannot be trained on, resumed or joined again, so keep the two nets it came from.
 
-Usage: python scripts/join_nets.py --barrels checkpoints/dkong_champion.pt \
+Usage: python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
            --rivets checkpoints/dkong_rivets/rivets_best.pt --out checkpoints/dkong_level1.pt
 """
 

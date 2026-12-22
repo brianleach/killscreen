@@ -1,3 +1,5 @@
+import importlib.util
+from pathlib import Path
 from types import SimpleNamespace
 
 import gymnasium as gym
@@ -228,6 +230,11 @@ def test_walk_minds_fireballs_on_its_floor_as_told(style, fire, move):
     assert walk(_state(100, 160, RIGHT, [fire]), None, style, None) == move
 
 
+def test_walk_leaves_a_mario_in_the_air_alone():
+    state = _state(100, 160, RIGHT, [(120, 158)], mario_jumping=1)
+    assert walk(state, None, ("jump", 26), None) == "noop"
+
+
 def test_walk_jumps_a_fireball_behind_him_too():
     state = _state(140, 160, RIGHT, [(120, 158)])
     assert walk(state, None, ("jump", 26), None) == "jump_left"
@@ -282,6 +289,8 @@ START = _state(100, 200, [RIVET_BIT[1, 179]])
     [
         ({"mario_x": 110}, 10 * 15 / 1500, False),
         ({"mario_x": 90}, -10 * 15 / 1500, False),
+        # Between Kong's feet there is no way on: the distance paid for stops at 4000.
+        ({"mario_x": 128, "mario_y": 80}, 10 * (80 * 1.5 - 4000) / 1500, False),
         ({"mario_alive": 0}, -5, True),
         ({"step": 0x0D}, -5, True),
         ({"lives": 2}, -5, True),
@@ -365,6 +374,14 @@ def test_after_the_last_life_a_new_arrival_is_loaded():
     assert len(env.resets) == 2
 
 
+def test_a_death_that_ends_the_game_is_not_played_on():
+    screen, env = _screen(START | {"mario_alive": 0, "lives": 0}, terminated=True)
+    screen.reset(seed=1)
+    assert screen.step(0)[1:3] == (-5, True)
+    screen.reset()
+    assert len(env.resets) == 2 and not screen.died
+
+
 def test_a_seeded_reset_does_not_play_on():
     dying = START | {"mario_alive": 0}
     screen, env = _screen(dying)
@@ -413,3 +430,64 @@ def test_no_state_is_kept_of_a_clear():
     screen.reset(seed=1)
     screen.step(0)
     assert env.saved == [] and np.sum(list(screen.saved.values())) == 0
+
+
+def _save_arrivals(monkeypatch, states, view):
+    """Runs save_arrivals.save on a game that goes through `states`, with a checkpoint of
+    `view`; returns its result and what the bridge was asked."""
+    pytest.importorskip("torch")
+    path = Path(__file__).resolve().parents[1] / "scripts" / "save_arrivals.py"
+    spec = importlib.util.spec_from_file_location("save_arrivals", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    asked = []
+
+    class Env:
+        def __init__(self, game, obs_mode):
+            assert obs_mode == view
+            self.at = 0
+            self._bridge = SimpleNamespace(
+                save_state=lambda name: asked.append(("save", name)),
+                keep_state=lambda name, path: asked.append(("keep", name, path)),
+            )
+
+        @property
+        def last_state(self):
+            return states[self.at]
+
+        def reset(self, seed):
+            return 0, {}
+
+        def step(self, action):
+            self.at += 1
+            return 0, 0.0, self.at == len(states) - 1, False, {}
+
+        def close(self):
+            asked.append("closed")
+
+    monkeypatch.setattr(module, "KillscreenEnv", Env)
+    monkeypatch.setattr("killscreen.ppo.load_checkpoint", lambda path: (None, {"obs_mode": view}))
+    monkeypatch.setattr("killscreen.ppo.greedy_action", lambda model, obs: 2)
+    result = module.save(5, game="dkong", policy=Path("a.pt"), out=Path("out"), max_steps=9)
+    return result, asked
+
+
+BARRELS = _state(100, 240, screen=1)
+
+
+def test_the_machine_is_saved_where_the_rivets_start(monkeypatch):
+    states = [BARRELS, BARRELS, START | {"lives": 2}, START]
+    result, asked = _save_arrivals(monkeypatch, states, "dkong")
+    assert result == {"seed": 5, "arrived": True, "steps": 2, "lives": 2}
+    assert asked == [("save", "arrival"), ("keep", "arrival", Path("out/5.sta")), "closed"]
+
+
+def test_a_game_that_ends_on_the_barrels_saves_nothing(monkeypatch):
+    result, asked = _save_arrivals(monkeypatch, [BARRELS, BARRELS, BARRELS], "dkong+rivets")
+    assert result == {"seed": 5, "arrived": False}
+    assert asked == ["closed"]
+
+
+def test_a_rivet_net_alone_cannot_play_to_the_rivets(monkeypatch):
+    with pytest.raises(ValueError, match="plays from rivets, not the dkong view"):
+        _save_arrivals(monkeypatch, [BARRELS], "rivets")

@@ -344,9 +344,7 @@ class KillscreenEnv(gym.Env):
         bridge, "frames" later."""
         super().reset(seed=seed)
         self._practice_start = (
-            not options
-            and self._practice_saves > 0
-            and self.np_random.random() < self.practice_prob
+            self._practice_saves > 0 and self.np_random.random() < self.practice_prob
         )
         if options:
             # A load runs one frame with the input left held.
