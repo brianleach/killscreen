@@ -37,7 +37,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 139 tests; some need the ROMs or torch
+uv run pytest                          # 205 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -441,6 +441,35 @@ sequential gameplay evals.
 
 ## Donkey Kong (second game)
 
+The best agent clears the first screen in **79 of 100 games** it had never played: 59 with
+two or more lives left and 37 without losing one. The mark set before training was 60. It
+has not cleared level 1, which also needs the rivet screen; it has not been trained there.
+
+| agent | games | first screen cleared | two or more lives | no life lost |
+|---|---:|---:|---:|---:|
+| look-ahead planner (the teacher) | 160 | 158 | - | 114 |
+| copy of the planner | 300 | 181 | 132 | 66 |
+| PPO from that copy (6M steps), practice seeds | 300 | 245 | 199 | 111 |
+| **the same agent, final test** | 100 | **79** | 59 | 37 |
+
+The agents play greedily and alone, with sticky actions 0.25 and a start delay of 0-30
+frames. The practice seeds, 91000-91299, picked the checkpoint. The final test is seeds
+70000-70099, run once with `eval_policy.py --workers 24 --max-steps 30000`. The copy was
+measured with the prototype's player, which gave the PPO agent 236 on the practice seeds.
+
+- **The view did the most for copying.** From 160 raw RAM values a copy of the planner cleared 0
+  of 100 games. From the route view it cleared 29.
+- **Correction rounds helped, then stalled.** Three rounds of 112 games, with the agent
+  playing 80% and the planner labelling every step, took copies to 50-60%.
+- **PPO got past that.** It is paid for progress along the route and charged for lost
+  lives, so it learns which mistakes cost a life.
+- **The planner sees the game's luck.** A save state holds the random number, so its tries
+  show which barrels will come down a ladder. With that hidden it cleared 41 of 48 games
+  instead of 48, but copies trained on those games were no better.
+- **Most lives are lost at the ladder at x=91** on the fourth girder.
+
+### Adding the game
+
 `games/dkong.toml` was added using only the add-a-game guide, with the
 Donkey Kong reverse-engineering notes as the first source for the RAM map and every
 address verified empirically on MAME 0.289. The second game forced three
@@ -456,6 +485,8 @@ format fixes, all in the format rather than in the game:
   1-based; `level_offset` keeps the headline "highest level reached" metric
   correct for both.
 
+### Earlier agents
+
 Results (20 held-out seeds 10000-10019, max 3,000 steps; random baseline uses
 random actions, the other rows use the seeded stochastic policy). The first two PPO rows used no sticky actions or start
 delay; rows from `dkong_combo` onward use the default sticky 0.25 and start delay
@@ -469,7 +500,7 @@ delay; rows from `dkong_combo` onward use the default sticky 0.25 and start dela
 | PPO with combined jump actions (1.2M steps) | 120 ± 24 | 4.6 | 5/20 | 0 | pixels+ram |
 | PPO with dkong RAM view (1.2M steps) | 165 ± 37 | 3.2 | 6/20 | 0 | best checkpoint 190 ± 34 |
 | teacher imitation (dkong RAM view) | 225 ± 33 | 112.2 | 20/20 | 0 | 94% holdout action accuracy |
-| PPO fine-tuned from the teacher (1.2M steps) | 410 ± 45 | 114.5 | 20/20 | 0 | best result so far |
+| PPO fine-tuned from the teacher (1.2M steps) | 410 ± 45 | 114.5 | 20/20 | 0 | best of these |
 
 ± is the standard error over the 20 seeds; `scripts/eval_dk_sample.py`
 reproduces the sampled PPO rows and reports ladder and height metrics. Shaping
@@ -482,7 +513,7 @@ climbs in every test game. PPO from that checkpoint raises the score from 225 to
 checkpoint of the run; the two earlier ones scored 360 and 405 on the same
 seeds. Greedy play scores 0 for the first four PPO rows, 280 for the imitation
 policy and 385 for the fine-tuned one, which the gate promoted to
-`checkpoints/dkong_champion.pt`. No agent has cleared a screen yet. The
+`checkpoints/dkong_champion.pt`. None of these cleared a screen. The
 teacher they copied never showed the way: it went up the broken ladder at x=107,
 where Mario stops about 145 px above the start. The teacher script now takes the full ladder
 at x=203 and cleared the first screen in 2 of 12 trial games; the examples and
@@ -498,8 +529,12 @@ him, nearest first. Checkpoints trained on the old view no longer play. Recorded
 still work, because `pretrain.py` works the view out from their saved RAM states. If
 `checkpoints/dkong_champion.pt` is from the old view, move it away before training.
 
-To train on it, record games with the look-ahead planner, copy them, then run PPO on the
-barrel screen alone:
+### Training it
+
+Record games with the look-ahead planner, copy them, then run PPO on the barrel screen
+alone. The agent above also copied the three correction rounds, and its copying and PPO
+ran from a prototype script with the same view, reward and PPO settings. The full run has not been
+repeated with these commands:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 \
