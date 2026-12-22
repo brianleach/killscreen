@@ -100,7 +100,8 @@ Examples come from the ROM, so keep them out of the repository too.
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
 `train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
-Donkey Kong's first screen (see [Donkey Kong](#donkey-kong-second-game)).
+Donkey Kong's first screen, `obs_mode="rivets"` for the rivet screen that ends level 1, and
+`obs_mode="dkong+rivets"` gives both (see [Donkey Kong](#donkey-kong-second-game)).
 
 ## Architecture
 
@@ -124,6 +125,8 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
+scripts/join_nets.py             Donkey Kong: a barrel net and a rivet net as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
@@ -447,8 +450,9 @@ sequential gameplay evals.
 ## Donkey Kong (second game)
 
 The best agent clears the first screen in **79 of 100 games** it had never played: 59 with
-two or more lives left and 37 without losing one. The mark set before training was 60. It
-has not cleared level 1, which also needs the rivet screen; it has not been trained there.
+two or more lives left and 37 without losing one. The mark set before training was 60. A
+second net plays the rivet screen that ends level 1. Together they cleared level 1 in 49 of
+100 new games, one short of the mark of 50 (see [The rivet screen](#the-rivet-screen)).
 
 | agent | games | first screen cleared | two or more lives | no life lost |
 |---|---:|---:|---:|---:|
@@ -472,6 +476,64 @@ measured with the prototype's player, which gave the PPO agent 236 on the practi
   show which barrels will come down a ladder. With that hidden it cleared 41 of 48 games
   instead of 48, but copies trained on those games were no better.
 - **Most lives are lost at the ladder at x=91** on the fourth girder.
+
+### The rivet screen
+
+Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over
+them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels
+(the agent above), another the rivets, saved as one checkpoint. On the final test, seeds
+30000-30099, run once:
+
+| | of 100 games |
+|---|---:|
+| reached the rivet screen | 76 |
+| cleared level 1 | **49** |
+| cleared the rivets without losing a life there | 27 |
+
+**The mark set beforehand was 50, so this missed it by one.** The same net cleared level 1 in
+61 of 100 and 115 of 200 games on the practice seeds, which helped pick it. On the final test
+82 lives were lost on the rivets: 62 to fireballs, 13 in gaps, 5 to the bonus timer, one off a
+floor end and one to Kong.
+
+The net copied a look-ahead planner for this screen and was then trained with PPO for 6M
+steps. The training ran from prototype scripts. The code here gives the same views, moves and
+rewards (checked on their recorded games), but no net has been trained with it yet, and it
+differs in two ways: it has no warm-up in which only the critic learns, and each life is an
+episode of its own.
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/dkong_champion.pt \
+    --rivets checkpoints/dkong_rivets/rivets_best.pt --out checkpoints/dkong_level1.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level1.pt \
+    --seeds 92000-92019 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 20
+```
+
+A seed fixes only the first game of a MAME process, so give `--workers` as many as there are
+seeds to repeat the games one by one. `eval_policy.py` prints the level 1 clears. Its "clean"
+and "at least 2 of the starting lives" counts go by lives lost, because Donkey Kong hands out
+an extra life on the way.
+
+To train a rivet net, record games through both screens, copy them, save machine states from
+where the rivets start, and run PPO from those:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 --max-steps 6000 \
+    --out data/dkong_plans/level1 --workers 26
+uv run python scripts/pretrain.py --game dkong --rivet-screen \
+    --examples data/dkong_plans/level1 --holdout $(seq 120000 16 120159) \
+    --out checkpoints/teach/dkong_rivets.pt --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+uv run python scripts/save_arrivals.py --policy checkpoints/dkong_champion.pt \
+    --seeds 130000-130159 --out data/dkong_plans/arrivals
+uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
+    --rivet-screen data/dkong_plans/arrivals --barrel-net checkpoints/dkong_champion.pt \
+    --resume checkpoints/teach/dkong_rivets.pt --resume-logit-scale 2 \
+    --num-envs 12 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --run-name ppo_dkong_rivets
+```
+
+The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
 
 ### Adding the game
 

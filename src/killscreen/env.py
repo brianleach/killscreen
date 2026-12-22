@@ -10,6 +10,8 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.dkong_rivet_route import RIVET_SCREEN
+from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
 from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
@@ -20,6 +22,7 @@ from killscreen.text import action_prompt
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
+DKONG_MODES = ("dkong", "rivets", "dkong+rivets")
 
 
 def resolve_game(game: str | Path | GameDef) -> GameDef:
@@ -67,6 +70,9 @@ class KillscreenEnv(gym.Env):
     ghosts (killscreen.features), and no screen is read unless it is rendered.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
+    obs_mode="rivets" is the like for the rivet screen, zeros off it, and "dkong+rivets" is
+    a Dict of both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's,
+    while the rivet screen is up and Mario cannot be moved.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -99,8 +105,9 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        if obs_mode not in ("pixels", "pixels+ram", "maze", "dkong", "text"):
-            raise ValueError("obs_mode must be 'pixels', 'pixels+ram', 'maze', 'dkong' or 'text'")
+        modes = ("pixels", "pixels+ram", "maze", *DKONG_MODES, "text")
+        if obs_mode not in modes:
+            raise ValueError(f"obs_mode must be one of {', '.join(modes)}")
         if downscale not in ("area", "nearest"):
             raise ValueError("downscale must be 'area' or 'nearest'")
         if obs_mode == "text" and render_mode is not None:
@@ -120,7 +127,7 @@ class KillscreenEnv(gym.Env):
         self.game = resolve_game(game)
         if (obs_mode in ("text", "maze") or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
-        if obs_mode == "dkong" and "mario_x" not in self.game.ram:
+        if obs_mode in DKONG_MODES and "mario_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
@@ -138,6 +145,7 @@ class KillscreenEnv(gym.Env):
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
         self._dkong_view = DkongView()
+        self._rivet_view = RivetView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -209,10 +217,15 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
             )
-        elif self.obs_mode == "dkong":
-            self.observation_space = spaces.Box(
-                -np.inf, np.inf, shape=(dkong_feature_count(),), dtype=np.float32
-            )
+        elif self.obs_mode in DKONG_MODES:
+            barrels = spaces.Box(-np.inf, np.inf, (dkong_feature_count(),), np.float32)
+            rivets = spaces.Box(-np.inf, np.inf, (rivet_feature_count(),), np.float32)
+            turn = spaces.Box(0, 2, (1,), np.float32)
+            self.observation_space = {
+                "dkong": barrels,
+                "rivets": rivets,
+                "dkong+rivets": spaces.Dict({"dkong": barrels, "rivets": rivets, "turn": turn}),
+            }[self.obs_mode]
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
@@ -255,12 +268,25 @@ class KillscreenEnv(gym.Env):
             return self._text_obs
         if self.obs_mode == "maze":
             return self._maze_obs
-        if self.obs_mode == "dkong":
+        if self.obs_mode in DKONG_MODES:
             return self._dkong_obs
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
         return {"pixels": pixels, "ram": self._ram_features(self._prev_state)}
+
+    def _see_dkong(self, state: dict[str, int]) -> np.ndarray | dict[str, np.ndarray]:
+        if self.obs_mode == "dkong":
+            return self._dkong_view.observe(state)
+        rivets = self._rivet_view.observe(state, self.game.actions[self._last_action].name)
+        if self.obs_mode == "rivets":
+            return rivets
+        turn = 1 if state["screen"] != RIVET_SCREEN else 2 if rivets.any() else 0
+        return {
+            "dkong": self._dkong_view.observe(state),
+            "rivets": rivets,
+            "turn": np.array([turn], dtype=np.float32),
+        }
 
     def _bridge_step(
         self, action_str: str, frames: int
@@ -314,11 +340,20 @@ class KillscreenEnv(gym.Env):
     def reset(
         self, *, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
+        """With `options` the game starts from a saved state: the "state" of that name on the
+        bridge, "frames" later."""
         super().reset(seed=seed)
         self._practice_start = (
-            self._practice_saves > 0 and self.np_random.random() < self.practice_prob
+            not options
+            and self._practice_saves > 0
+            and self.np_random.random() < self.practice_prob
         )
-        if self._practice_start:
+        if options:
+            # A load runs one frame with the input left held.
+            self._bridge.step("noop", 1, pixels=False)
+            self._bridge.load_state(options["state"])
+            values, pixels, vram = self._bridge_step("noop", options["frames"])
+        elif self._practice_start:
             slots = min(self._practice_saves, PRACTICE_SLOTS)
             self._bridge.load_state(str(self.np_random.integers(slots)))
             values, pixels, vram = self._bridge_step("noop", 1)
@@ -345,10 +380,11 @@ class KillscreenEnv(gym.Env):
                 self._maze_view = MazeView(self.game, vram)
             self._maze_view.forget()
             self._maze_obs = self._maze_view.observe(state, vram)
-        elif self.obs_mode == "dkong":
+        elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_view.forget()
-            self._dkong_obs = self._dkong_view.observe(state)
+            self._rivet_view.forget()
+            self._dkong_obs = self._see_dkong(state)
         else:
             assert pixels is not None
             self._last_frame = pixels
@@ -382,9 +418,9 @@ class KillscreenEnv(gym.Env):
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
             self._maze_obs = self._maze_view.observe(state, vram)
-        elif self.obs_mode == "dkong":
+        elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
-            self._dkong_obs = self._dkong_view.observe(state)
+            self._dkong_obs = self._see_dkong(state)
         else:
             assert pixels is not None
             self._last_frame = pixels

@@ -104,8 +104,8 @@ Verified API details (0.289):
   Checkpoints and recorded examples depend on the meaning and order of its values. After
   changing either, recompute the examples from their saved states and train again.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
-  starts). `summarize` and `scripts/eval_policy.py` report `level1_clears`,
-  `two_plus_lives`, `clean_level1` and `level2_clears` from it, plus `mean_level1_dots`
+  starts) and `lives_lost_by_level`. `summarize` and `scripts/eval_policy.py` report
+  `level1_clears`, `two_plus_lives`, `clean_level1` and `level2_clears`, plus `mean_level1_dots`
   from `dots_by_level`. It also records `max_height` (excluding jumps), `ladder_steps`
   and `screens_cleared` from `env.last_state` for Donkey Kong. `eval_policy.py
   --workers N` evaluates a checkpoint's seeds in parallel; use `--sticky-action-prob
@@ -153,7 +153,8 @@ Verified API details (0.289):
   loads back as a machine that resets again, so `MameBridge` steps one frame
   before any of the three.
   `LOAD <path>` advances until `emu.add_machine_post_load_notifier` fires. State
-  files stay in the session temp dir and are deleted on close; never commit them.
+  files stay in the session temp dir and are deleted on close (`keep_state` copies one out,
+  `add_state` makes one loadable); never commit them.
 
 - Recordings: `killscreen.recordings` runs `-playback` through the bridge and reads
   the player's inputs with `HELD`. Recordings from WolfMAME 0.177 and later replay
@@ -340,8 +341,11 @@ Verified API details (0.289):
   leaves the live game exactly one frame on. It plays about 2.6 env steps/s
   per process with 6 running.
 - `plan_games.py --game dkong` records its games as
-  `{actions,scores,states,keys}.npy` and stops each at the first screen clear.
-  Events are `["died", level, bonus_left, step]` and `["cleared", level, lives, step]`;
+  `{actions,held,scores,states,keys}.npy` and stops each when level 1 is cleared (games
+  recorded before the rivet planner existed stop at the first screen clear and have no
+  `held`, the action the game was last given at each state). Events are
+  `["died", level, bonus_left, step]`, `["cleared_barrels", level, lives, step]` and
+  `["cleared", level, lives, step]`, which used to mean the barrel screen;
   deaths come from the lives counter, as a bonus-timer death does not show in
   `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
   clear up to 400).
@@ -372,6 +376,45 @@ Verified API details (0.289):
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
   loader and will crash on new keys (happened once).
+
+### Rivet screen
+
+- Final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
+  the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
+  life there. The nets are `checkpoints/dkong_champion.pt` (barrels) and
+  `checkpoints/dkong_rivets/rivets_best.pt` (PPO step 5,999,616; 61 of 100 on 92000-92099 and
+  115 of 200 on 92100-92299, both used to pick it). Do not use 30000-30099 again.
+- `killscreen.dkong_rivet_route` holds the map, the cost of the shortest way (in frames, over
+  every set of rivets left), `walk`, `guard`, `rivet_reward` and the `RivetScreen` wrapper.
+  `guard` keeps every planned move out of gaps, off the floor ends and Kong, and lets go of
+  the jump button before the next jump, as the game jumps only when it goes down.
+- `killscreen.dkong_rivet_planner` follows `dkong_planner`'s rules for saves and loads. It
+  takes the plain walk without a search when four tries of it all live and gain over 96
+  frames. The prototype with the same moves cleared the screen in 42 of the 43 games that
+  reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
+  sees the game's random number.
+- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 214 values) is zeros whenever Mario is not
+  in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
+  checkpoint reads the first values its net was trained with, so older nets still play. New
+  RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
+  existed when they were made.
+- `obs_mode="dkong+rivets"` is a Dict of both views and `turn`: 1 barrel net (every other
+  screen too), 2 rivet net, 0 noop while Mario is not in play on the rivets.
+  `scripts/join_nets.py` saves two checkpoints as one (`killscreen.ppo.NetsByTurn`);
+  `load_checkpoint`, `eval_policy.py`, `gate.py` and `plan_games.py --policy` take it. A rivet
+  net alone cannot play a full game.
+- `train_ppo.py --rivet-screen DIR --barrel-net CKPT --obs-mode rivets` starts from the states
+  `save_arrivals.py` wrote to DIR (keep them under `data/`). Every checkpoint is saved alone and
+  as `step_N_joined.pt`, which the gate plays and may promote to `dkong_champion.pt`. An episode is
+  one life; the next reset plays on to the next life. The prototype's critic-only first
+  updates were not ported, and nothing has been trained with these commands yet.
+- The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
+  changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
+  The `dkong` view, saved games (they carry their keys) and the other games are not affected.
+- `two_plus_lives` and `clean_level1` count the starting lives less those lost on level 1,
+  since an extra life won on the way hid a lost one. `first_screen_*` still compare lives held.
+- The planner's live test needs a state: set `KILLSCREEN_DKONG_ARRIVAL` to a file from
+  `save_arrivals.py`, or it is skipped.
 
 ## Third game: Q*bert (environment only, nothing trained)
 
@@ -407,7 +450,7 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze and Donkey Kong views, planners, distill, eval, PPO)
+  maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)

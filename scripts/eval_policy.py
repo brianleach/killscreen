@@ -145,7 +145,7 @@ def main() -> None:
     )
     print(
         f"level 1 cleared {summary['level1_clears']}/{len(seeds)}  "
-        f"level 2 with 2+ lives {summary['two_plus_lives']}  "
+        f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
         f"clean level 1 {summary['clean_level1']}  "
         f"level 2 cleared {summary['level2_clears']}"
     )

@@ -50,6 +50,7 @@ def test_summarize_reports_level_lives_headline_metrics():
             "ghosts_eaten": 0,
             "steps": 10,
             "lives_by_level": {1: 3, 2: 3},
+            "lives_lost_by_level": {1: 0, 2: 1},
         },
         {
             "seed": 2,
@@ -61,6 +62,7 @@ def test_summarize_reports_level_lives_headline_metrics():
             "ghosts_eaten": 1,
             "steps": 20,
             "lives_by_level": {1: 3, 2: 2, 3: 1},
+            "lives_lost_by_level": {1: 1, 2: 1, 3: 1},
         },
         {
             "seed": 3,
@@ -72,6 +74,7 @@ def test_summarize_reports_level_lives_headline_metrics():
             "ghosts_eaten": 0,
             "steps": 5,
             "lives_by_level": {1: 3},
+            "lives_lost_by_level": {1: 3},
         },
     ]
     assert headline_metrics(eps) == {
@@ -82,6 +85,18 @@ def test_summarize_reports_level_lives_headline_metrics():
     }
     summary = summarize(eps)
     assert summary["two_plus_lives"] == 2 and summary["level2_clears"] == 1
+
+
+@pytest.mark.parametrize(
+    ("lost", "level2", "two_plus", "clean"),
+    [(0, 3, 1, 1), (0, 4, 1, 1), (1, 2, 1, 0), (1, 3, 1, 0), (2, 1, 0, 0), (2, 2, 0, 0)],
+)
+def test_an_extra_life_does_not_hide_a_lost_one(lost, level2, two_plus, clean):
+    episode = {"highest_level": 2, "lives_by_level": {1: 3, 2: level2}}
+    # A summary read back from JSON has text keys.
+    for losses in ({1: lost, 2: 3}, {"1": lost, "2": 3}):
+        metrics = headline_metrics([episode | {"lives_lost_by_level": losses}])
+        assert (metrics["two_plus_lives"], metrics["clean_level1"]) == (two_plus, clean)
 
 
 class _LevelEnv:
@@ -118,8 +133,30 @@ class _LevelEnv:
 def test_run_episode_records_lives_and_dots_by_level():
     result = run_episode(_LevelEnv(), lambda obs, info: 0, seed=1, max_steps=5)
     assert result["lives_by_level"] == {1: 3, 2: 2}
+    assert result["lives_lost_by_level"] == {1: 1, 2: 0}
     assert result["dots_by_level"] == {1: 0, 2: 0}
     assert result["highest_level"] == 2 and result["terminated"] is True
+
+
+def test_run_episode_counts_every_lost_life_and_no_extra_one():
+    levels, lives = [1, 1, 1, 1, 2, 2, 2], [3, 2, 3, 2, 2, 3, 2]
+
+    class Env(_LevelEnv):
+        def _info(self):
+            info = {"score": 0, "dots_eaten": 0, "ghosts_eaten": 0}
+            return info | {"level_display": levels[self.t], "lives": lives[self.t]}
+
+        def reset(self, *, seed=None):
+            self.t = 0
+            return 0, self._info()
+
+        def step(self, action):
+            self.t += 1
+            return 0, 0.0, self.t == len(lives) - 1, False, self._info()
+
+    result = run_episode(Env(), lambda obs, info: 0, seed=1)
+    assert result["lives_lost_by_level"] == {1: 2, 2: 1}
+    assert result["lives_by_level"] == {1: 3, 2: 2}
 
 
 class _DKEnv:
