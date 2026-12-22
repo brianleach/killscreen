@@ -19,6 +19,7 @@ from killscreen.eval import (
 def _summary(**overrides):
     base = {
         "mean_highest_level": 1.0,
+        "mean_screens_cleared": 0.0,
         "mean_score": 500.0,
         "mean_dots_eaten": 50.0,
         "mean_ghosts_eaten": 0.0,
@@ -99,13 +100,19 @@ class _LevelEnv:
     def step(self, action):
         self.t += 1
         done = self.t >= 2
-        return 0, 0.0, done, False, {
-            "score": 10,
-            "dots_eaten": 0,
-            "ghosts_eaten": 0,
-            "level_display": 2,
-            "lives": 2,
-        }
+        return (
+            0,
+            0.0,
+            done,
+            False,
+            {
+                "score": 10,
+                "dots_eaten": 0,
+                "ghosts_eaten": 0,
+                "level_display": 2,
+                "lives": 2,
+            },
+        )
 
 
 def test_run_episode_records_lives_and_dots_by_level():
@@ -125,6 +132,7 @@ class _DKEnv:
             "mario_jumping": 0,
             "mario_on_ladder": 0,
             "screen": 1,
+            "lives": 3,
         }
         self.last_state = self.state
 
@@ -135,6 +143,7 @@ class _DKEnv:
             "dots_eaten": 0,
             "ghosts_eaten": 0,
             "level_display": 1,
+            "lives": self.state["lives"],
         }
 
     def step(self, action):
@@ -152,27 +161,48 @@ class _DKEnv:
                 "mario_y": 210,
                 "mario_on_ladder": 0,
                 "screen": 2,
+                "lives": 2,
             }
         else:
-            self.state = self.state | {"mario_y": 0, "mario_alive": 0}
+            self.state = self.state | {"mario_y": 0, "mario_alive": 0, "screen": 1, "lives": 1}
         self.last_state = self.state
-        return 0, 0.0, self.t >= 4, False, {
-            "score": 0,
-            "dots_eaten": 0,
-            "ghosts_eaten": 0,
-            "level_display": 1,
-        }
+        return (
+            0,
+            0.0,
+            self.t >= 4,
+            False,
+            {
+                "score": 0,
+                "dots_eaten": 0,
+                "ghosts_eaten": 0,
+                "level_display": 1,
+                "lives": self.state["lives"],
+            },
+        )
 
 
 def test_run_episode_records_dk_height_ladders_and_screens():
     result = run_episode(_DKEnv(), lambda obs, info: 0, seed=1, max_steps=5)
     assert result["max_height"] == 30
     assert result["ladder_steps"] == 1
-    assert result["screens_cleared"] == 1
+    assert result["screens_cleared"] == 2
+    assert result["first_screen_lives"] == 2
     summary = summarize([result])
     assert summary["mean_max_height"] == 30.0
     assert summary["episodes_with_ladder"] == 1
-    assert summary["mean_screens_cleared"] == 1.0
+    assert summary["mean_screens_cleared"] == 2.0
+
+
+def test_summarize_counts_first_screen_clears_by_the_lives_left():
+    episode = dict.fromkeys(("return", "score", "highest_level", "levels_cleared"), 0)
+    episode |= dict.fromkeys(("dots_eaten", "ghosts_eaten", "steps"), 0)
+    lives = [None, 1, 2, 3]
+    summary = summarize(
+        [episode | {"first_screen_lives": n, "lives_by_level": {1: 3}} for n in lives]
+    )
+    assert summary["first_screen_clears"] == 3
+    assert summary["first_screen_two_plus_lives"] == 2
+    assert summary["first_screen_clean"] == 1
 
 
 def test_summarize_aggregates():
@@ -257,6 +287,14 @@ def test_gate_rule_metric_priority():
     assert compare_summaries(better_dots, base)[0] is True
     # Exact tie keeps the champion.
     assert compare_summaries(dict(base), base)[0] is False
+    # A cleared screen counts for more than any score, and a level for more than screens.
+    promote, reason = compare_summaries(
+        _summary(mean_screens_cleared=0.5, mean_score=0.0), _summary()
+    )
+    assert promote and "screens_cleared" in reason
+    assert not compare_summaries(
+        _summary(mean_screens_cleared=0.5), _summary(mean_highest_level=2.0)
+    )[0]
 
 
 def test_gate_report_contains_verdict_and_table():

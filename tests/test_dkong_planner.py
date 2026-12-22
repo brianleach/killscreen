@@ -7,19 +7,9 @@ import numpy as np
 import pytest
 
 from killscreen import dkong_planner
-from killscreen.dkong_planner import (
-    DYING,
-    FIELDS,
-    PLAYING,
-    DkongPlanner,
-    best_ladder,
-    distance_left,
-    girder_at,
-    route_cost,
-    walk,
-)
+from killscreen.dkong_planner import DYING, FIELDS, DkongPlanner, walk
+from killscreen.dkong_route import PLAYING, best_ladder, distance_left, girder_at, route_cost
 from killscreen.env import KillscreenEnv, resolve_game
-from killscreen.features import dkong_feature_count
 
 GAME = resolve_game("dkong")
 needs_rom = pytest.mark.skipif(
@@ -276,12 +266,9 @@ def _plan_games():
 
 @needs_rom
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
-    _plan_games().play(
-        3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0
-    )
+    _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
-    assert set(rows) == {"dkong", "actions", "scores", "states", "keys"}
-    assert rows["dkong"].shape == (7, dkong_feature_count(GAME))
+    assert set(rows) == {"actions", "scores", "states", "keys"}
     assert rows["states"].shape == (8, len(GAME.state_keys()))
     assert rows["keys"].tolist() == GAME.state_keys()
     assert rows["scores"].shape == (7, len(GAME.actions))
@@ -337,9 +324,7 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
     module = _plan_games()
     monkeypatch.setattr(module, "KillscreenEnv", Env)
     monkeypatch.setattr(module, "DkongPlanner", lambda env, seed: planner)
-    result = module.play(
-        5, game="dkong", out=tmp_path, max_steps=20, policy=None, policy_share=0.0
-    )
+    result = module.play(5, game="dkong", out=tmp_path, max_steps=20, policy=None, policy_share=0.0)
     assert result["events"] == [["died", 1, 1, 2], ["cleared", 1, 2, 4]]
     assert result["steps"] == 5
     assert np.load(tmp_path / "5" / "actions.npy").tolist() == [2, 0, 0, 2, 2]

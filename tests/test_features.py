@@ -3,6 +3,7 @@ import os
 import numpy as np
 import pytest
 
+from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count, heading
 
@@ -120,51 +121,122 @@ def test_env_gives_the_maze_view_and_starts_each_game_afresh():
         env.close()
 
 
-def _dkong_state():
-    game = resolve_game("dkong")
-    state = dict.fromkeys(game.state_keys(), 0)
-    state.update(
-        mario_x=100,
-        mario_y=200,
-        mario_alive=1,
-        mario_on_ladder=0,
-        mario_jumping=0,
-        mario_jump_frames=0,
-        mario_past_apex=0,
-        mario_hammer=0,
-        lives=3,
-        level=1,
-        screen=1,
-        bonus_start=50,
-        bonus_left=40,
-        difficulty=1,
-        oil_lit=1,
-        score=300,
-        mode=3,
-        barrel_0_status=1,
-        barrel_0_x=120,
-        barrel_0_y=180,
-        ladder_pos_0_x=203,
-        ladder_y0_0_y=219,
-        ladder_y1_0_y=243,
-    )
-    return game, state
+DKONG = resolve_game("dkong")
+# Where the parts of the dkong view start.
+MARIO, ROUTE, LADDER, RIGHT_OF, LEFT_OF, ABOVE, ON_LADDER, OVERHEAD, NEAR, FIRES = (
+    6,
+    15,
+    23,
+    28,
+    42,
+    56,
+    66,
+    76,
+    86,
+    101,
+)
+SPEED = slice(MARIO + 6, MARIO + 8)
 
 
-def test_dkong_view_packs_mario_barrels_and_ladders():
-    game, state = _dkong_state()
-    seen = DkongView(game).observe(state)
-    assert len(seen) == dkong_feature_count(game) == 160
-    assert seen[0] == pytest.approx(100 / 256)
-    assert seen[1] == pytest.approx(200 / 256)
-    barrel = 16
-    assert seen[barrel : barrel + 4].tolist() == pytest.approx(
-        [1.0, 0.5, 20 / 256, -20 / 256]
+def _dkong_state(x=100, y=240, barrels=(), fireballs=(), **fields):
+    state = dict.fromkeys(DKONG.state_keys(), 0)
+    state |= {"mario_x": x, "mario_y": y, "mario_alive": 1, "step": 12, "lives": 3, "screen": 1}
+    for name, things in (("barrel", barrels), ("fireball", fireballs)):
+        for i, (tx, ty) in enumerate(things):
+            state |= {f"{name}_{i}_status": 1, f"{name}_{i}_x": tx, f"{name}_{i}_y": ty}
+    return state | fields
+
+
+def _near(values):
+    return pytest.approx(values, abs=1e-6)
+
+
+def test_dkong_view_says_where_mario_is_on_the_way_up():
+    fields = {"bonus_left": 40, "oil_lit": 1, "difficulty": 2, "mario_hammer": 1}
+    seen = DkongView().observe(_dkong_state(**fields))
+    assert len(seen) == dkong_feature_count() == FIRES + 10
+    assert seen[:MARIO].tolist() == [1, 0, 0, 0, 0, 0]
+    assert seen[MARIO:ROUTE].tolist() == _near([100 / 255, 0, 0, 0, 0, 0, 0, 0, 1])
+    left = distance_left(_dkong_state()) / 620
+    assert seen[ROUTE:LADDER].tolist() == _near([103 / 150, 1, 1, 0, left, 0.8, 1, 0.4])
+    assert seen[LADDER:RIGHT_OF].tolist() == [1, 0, 0, 0, 0]
+    assert not seen[RIGHT_OF:].any()
+
+
+def test_dkong_view_says_how_far_up_which_kind_of_ladder_mario_is():
+    # The last steps of a ladder are level with the girder above, but still on the ladder.
+    full = DkongView().observe(_dkong_state(203, 213, mario_on_ladder=1))
+    assert full[:MARIO].tolist() == [1, 0, 0, 0, 0, 0]
+    assert full[LADDER:RIGHT_OF].tolist() == _near([0, 1, 0, 22 / 32, 2 / 40])
+    foot = DkongView().observe(_dkong_state(203, 238, mario_on_ladder=1))
+    assert foot[:MARIO].tolist() == [1, 0, 0, 0, 0, 0]
+    broken = DkongView().observe(_dkong_state(107, 95, mario_on_ladder=1))
+    assert broken[LADDER + 1 : LADDER + 3].tolist() == [0, 1]
+
+
+def test_dkong_view_counts_jump_frames_only_in_the_air():
+    fields = {"mario_jump_frames": 21, "mario_past_apex": 1}
+    landed = DkongView().observe(_dkong_state(**fields))
+    assert landed[MARIO + 3 : MARIO + 6].tolist() == [0, 0, 0]
+    in_air = DkongView().observe(_dkong_state(**fields, mario_jumping=1))
+    assert in_air[MARIO + 3 : MARIO + 6].tolist() == [1, 0.5, 1]
+
+
+def test_dkong_view_shows_the_nearest_barrels_on_each_side_and_when_they_arrive():
+    view = DkongView()
+    view.observe(_dkong_state(98, 240, barrels=[(163, 238), (123, 239), (133, 239), (80, 240)]))
+    seen = view.observe(
+        _dkong_state(100, 240, barrels=[(160, 238), (120, 239), (130, 239), (80, 240)])
     )
-    ladder = 16 + 40 + 20
-    assert seen[ladder : ladder + 4].tolist() == pytest.approx(
-        [1.0, 103 / 256, 19 / 256, 43 / 256]
+    assert seen[SPEED].tolist() == [0.25, 0]
+    # They close at 5 px a step: 3 of the barrel's and 2 of Mario's.
+    assert seen[RIGHT_OF : RIGHT_OF + 7].tolist() == _near(
+        [1, 20 / 120, 20 / 32, -0.5, 1, 4 / 30, -1 / 12]
     )
+    assert seen[RIGHT_OF + 8] == pytest.approx(30 / 120)
+    assert seen[LEFT_OF : LEFT_OF + 7].tolist() == _near([1, -20 / 120, -20 / 32, 0, 0, 1, 0])
+    assert not seen[LEFT_OF + 7 : ABOVE].any()
+    assert seen[NEAR : NEAR + 5].tolist() == _near([1, -20 / 60, 0, 0, 0])
+
+
+def test_dkong_view_shows_barrels_above_and_over_both_columns():
+    seen = DkongView().observe(_dkong_state(100, 240, barrels=[(203, 200), (100, 200), (100, 160)]))
+    assert seen[ABOVE : ABOVE + 10].tolist() == _near([1, 1, -40 / 60, 0, 0, 1, 0, -40 / 60, 0, 0])
+    assert seen[ON_LADDER : ON_LADDER + 10].tolist() == _near([1, 0.4, 0, 0, 0] + [0] * 5)
+    assert seen[OVERHEAD : OVERHEAD + 10].tolist() == _near([1, 0.4, 0, -1, 0, 1, 0.8, 0, -1, 0])
+
+
+def test_dkong_view_puts_a_barrel_coming_down_a_ladder_above_not_level():
+    # At (203, 225) it is nearest the bottom girder, 15 px over Mario's head.
+    view = DkongView()
+    view.observe(_dkong_state(100, 240, barrels=[(203, 221)]))
+    seen = view.observe(_dkong_state(100, 240, barrels=[(203, 225)]))
+    assert seen[RIGHT_OF] == 0 and seen[ON_LADDER] == 1
+    view.observe(_dkong_state(100, 240, barrels=[(200, 225)]))
+    assert view.observe(_dkong_state(100, 240, barrels=[(203, 225)]))[RIGHT_OF] == 1
+
+
+def test_dkong_view_shows_the_nearest_fireballs():
+    seen = DkongView().observe(_dkong_state(fireballs=[(10, 240), (130, 234), (70, 240)]))
+    assert seen[FIRES:].tolist() == _near([1, -0.5, 0, 0, 0, 1, 0.5, -0.1, 0, 0])
+
+
+def test_dkong_view_does_not_take_a_reused_slot_for_a_fast_barrel():
+    view = DkongView()
+    view.observe(_dkong_state(barrels=[(70, 240)]))
+    seen = view.observe(_dkong_state(barrels=[(120, 240)]))
+    assert seen[RIGHT_OF : RIGHT_OF + 5].tolist() == _near([1, 20 / 120, 20 / 32, 0, 0])
+
+
+@pytest.mark.parametrize(
+    "change", [{"lives": 2}, {"screen": 4}, {"mario_alive": 0}], ids=["life", "screen", "dying"]
+)
+def test_dkong_view_measures_no_speed_across_a_fresh_start(change):
+    view = DkongView()
+    view.observe(_dkong_state(98, 240, barrels=[(123, 240)]) | change)
+    seen = view.observe(_dkong_state(100, 240, barrels=[(120, 240)]))
+    assert seen[SPEED].tolist() == [0, 0] and seen[RIGHT_OF + 3] == 0
+    assert view.observe(_dkong_state(102, 240))[SPEED].tolist() == [0.25, 0]
 
 
 def test_dkong_view_needs_dkong_fields():
@@ -173,15 +245,16 @@ def test_dkong_view_needs_dkong_fields():
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
-def test_env_gives_the_dkong_view():
+def test_env_gives_the_dkong_view_and_starts_each_game_afresh():
     env = KillscreenEnv("dkong", obs_mode="dkong", start_delay_max_frames=0)
     try:
         obs, _ = env.reset(seed=4)
         assert env.observation_space.contains(obs)
-        assert obs.shape == (dkong_feature_count(env.game),)
-        moved = env.step(2)[0]
+        for _ in range(3):
+            moved = env.step(2)[0]
         assert env.observation_space.contains(moved)
-        assert not np.array_equal(obs, moved)
+        assert moved[SPEED][0] > 0
+        assert env.reset(seed=4)[0][SPEED].tolist() == [0, 0]
     finally:
         env.close()
 

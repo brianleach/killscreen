@@ -1,12 +1,13 @@
 """Play games with the look-ahead planner and save them as training examples.
 
-Writes one folder per game for pretrain.py, with the maze view (Pac-Man) or the
-Donkey Kong view at every step. A Donkey Kong game stops once the barrel screen is
-cleared, as its planner knows no other. The saved action is always the planner's,
-and `scores` holds what each move it settled between was worth on the steps it
-planned (NaN elsewhere). With --policy, that checkpoint plays part of each game
-while the planner says what it should have done, so the examples include the places
-the policy gets itself into. Examples come from the ROM: keep them out of the repo.
+Writes one folder per game for pretrain.py, with the maze view at every step for
+Pac-Man; pretrain.py works the Donkey Kong view out from the saved states. A Donkey
+Kong game stops once the barrel screen is cleared, as its planner knows no other.
+The saved action is always the planner's, and `scores` holds what each move it settled
+between was worth on the steps it planned (NaN elsewhere). With --policy, that
+checkpoint plays part of each game while the planner says what it should have done, so
+the examples include the places the policy gets itself into. Examples come from the
+ROM: keep them out of the repo.
 
 Usage: python scripts/plan_games.py --seeds 80000-80099 --out data/plans/first
 """
@@ -20,7 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
-from killscreen.dkong_planner import PLAYING, DkongPlanner
+from killscreen.dkong_planner import DkongPlanner
+from killscreen.dkong_route import PLAYING
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.planner import Planner
 
@@ -85,12 +87,13 @@ def play(
     folder = out / str(seed)
     folder.mkdir(parents=True, exist_ok=True)
     rows = {
-        view: np.array(seen, dtype=np.float32),
         "actions": np.array(actions, dtype=np.int64),
         "scores": np.array(scores, dtype=np.float32),
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
     }
+    if not dkong:
+        rows["maze"] = np.array(seen, dtype=np.float32)
     for name, values in rows.items():
         np.save(folder / f"{name}.npy", values)
     return {
