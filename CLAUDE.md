@@ -371,7 +371,8 @@ Verified API details (0.289):
   gameplay eval, Flywheel scorer)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus `index.html`, the
-  GitHub Pages landing page (keep its numbers in step with the README)
+  GitHub Pages landing page (keep its numbers in step with the README), and the logo
+  and favicon files that it and the README use
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup
