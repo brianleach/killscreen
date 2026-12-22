@@ -65,6 +65,17 @@ match the default rate over 1,011 Donkey Kong and 1,646 Pac-Man steps. With the
 `dkong` view also no longer fetching the screen, a Donkey Kong env step went from about
 3.8 to 1.7 ms; a Pac-Man `maze` step barely changed (1.20 to 1.16 ms).
 
+The bridge sets `OSDPROCESSORS=1` for MAME unless it is already set. Without it Donkey Kong
+gets three worker threads that make it no faster: 2,000 steps of 4 frames took 5.7 CPU
+seconds without and 3.0 with it, at 525 and 616 steps/s (mean of 4 runs each on a busy
+machine). Pac-Man and Q*bert get no worker threads, so it changes nothing for them. Over
+1,500 steps Pac-Man's decoded state was the same either way.
+
+`[[blank_roms]]` in a game file (`set`, `file`, `size`) names device ROMs that nobody
+supplies. The bridge writes that many zero bytes to its session temp folder and adds the
+folder to the end of `-rompath`, so a real file in the user's folder wins. Use it only for
+chips the game's program does not depend on, such as speech.
+
 Verified API details (0.289):
 - `emu.wait_next_frame()` works inside the `-autoboot_script` coroutine.
 - `screen:pixels()` returns a binary string of 32-bit 0xAARRGGBB pixels in
@@ -361,6 +372,37 @@ Verified API details (0.289):
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
   loader and will crash on new keys (happened once).
+
+## Third game: Q*bert (environment only, nothing trained)
+
+- `games/qbert.toml` holds the RAM map, read out of the game's own 8088 code and checked
+  against the screen. Checked in play: score, level and round against the digits on the
+  screen in all 2,671 sampled frames, cube colours, discs, and every enemy kind in the
+  game's lists. Rounds up to level 9 were looked at with the factory "start = advance"
+  switch, not played.
+- MAME refuses to start `qbert` without the speech chip's internal ROM
+  (`votrsc01a/sc01a.bin`), which has no authorized source. The game file has a blank
+  stand-in, so speech is wrong. Three games played the same with random
+  bytes in its place. Do not look for the real one. `qbert.zip` is still needed.
+- `level` counts rounds from 0. After level 9 round 4 it drops from 35 to 32 and level 9
+  repeats, so there is no kill screen in the round counter and it tops out at 36.
+- A hop takes 35 frames: 25 in the air, then 10 until the next can start. Input during a hop
+  is ignored and holding the stick repeats the hop. With `frame_skip=4` most steps do
+  nothing (8.75 steps a hop); 5 and 7 divide 35 and stay in step with the hops.
+- Nothing in the game varies by itself. Its random number starts at 0x6A17 every game and
+  moves on only when an enemy arrives, so the nth enemy always takes the same turns. Which
+  enemies come follows a list per round; the wait for the next one shrinks with the cubes
+  left. Coily follows Q*bert, and only in his turns does the player change an enemy's path.
+  Variety comes from the player, sticky actions and the start delay.
+- A soft reset does not clear RAM: `cubes_left` and the fraction of Q*bert's position carry
+  over, and some games run a frame late. The same seed after a reset usually gives the same
+  game but not always (6 of 7 repeats). The same seeds in the same order in a new process
+  repeat exactly.
+- Deaths and cleared rounds have no status byte; watch `lives`, `level` and `qbert_off`.
+- The random policy scored 101 ± 14 over 20 games (seeds 50000-50019) and cleared no round.
+- From level 3 on hopping on a finished cube undoes it, and on level 3 the cube pays 25
+  points again each time, so a score-only reward can be farmed there. By the game's code
+  level 5 can be farmed too (not tried).
 
 ## Layout
 

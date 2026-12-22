@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from killscreen.game import FieldSpec, GameDefError, load_game
+from killscreen.game import BlankRom, FieldSpec, GameDefError, load_game
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dummy.toml"
 
@@ -59,6 +59,14 @@ def test_complement_field():
     assert field.decode([10]) == 234
 
 
+def test_mask_keeps_bits_and_moves_them_down():
+    field = FieldSpec(0, 1, mask=0xE6)
+    assert field.decode([0x19]) == 0
+    assert field.decode([0x25]) == 0x12
+    assert field.decode([0xFF]) == 0x73
+    assert FieldSpec(0, 2, mask=0x0100).decode([0xFF, 0xFD]) == 1
+
+
 def test_decode_binary_orders():
     assert FieldSpec(0, 2, order="little").decode([0x34, 0x12]) == 0x1234
     assert FieldSpec(0, 2, order="big").decode([0x12, 0x34]) == 0x1234
@@ -96,6 +104,8 @@ BASE = FIXTURE.read_text()
         ('field = "lives"', 'field = "nope"', "not a RAM field"),
         ('op = "=="', 'op = "=>"', "op must be"),
         ('value = 0', 'value = "zero"', "value must be"),
+        ('encoding = "bcd"', 'encoding = "bcd", mask = 1', "mask does not work with bcd"),
+        ("size = 3, encoding", "size = 3, mask = 0, encoding", "mask"),
     ],
 )
 def test_rejects_invalid_definitions(tmp_path, old, new, match):
@@ -117,6 +127,27 @@ def test_rejects_invalid_definitions(tmp_path, old, new, match):
 def test_rejects_invalid_practice_section(tmp_path, section, match):
     with pytest.raises(GameDefError, match=match):
         load_game(_write(tmp_path, BASE + "\n[practice]\n" + section + "\n"))
+
+
+def test_loads_blank_roms(tmp_path):
+    assert load_game(FIXTURE).blank_roms == ()
+    text = BASE + '\n[[blank_roms]]\nset = "chip"\nfile = "a.bin"\nsize = 16\n'
+    assert load_game(_write(tmp_path, text)).blank_roms == (BlankRom("chip", "a.bin", 16),)
+
+
+@pytest.mark.parametrize(
+    ("section", "match"),
+    [
+        ('set = "chip"\nfile = "a.bin"', "exactly set, file and size"),
+        ('set = "../chip"\nfile = "a.bin"\nsize = 16', "set must be a plain file name"),
+        ('set = ".."\nfile = "a.bin"\nsize = 16', "set must be a plain file name"),
+        ('set = "chip"\nfile = "/tmp/a.bin"\nsize = 16', "file must be a plain file name"),
+        ('set = "chip"\nfile = "a.bin"\nsize = 0', "size must be a positive integer"),
+    ],
+)
+def test_rejects_invalid_blank_roms(tmp_path, section, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, BASE + "\n[[blank_roms]]\n" + section + "\n"))
 
 
 def test_rejects_duplicate_actions(tmp_path):

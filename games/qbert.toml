@@ -1,0 +1,170 @@
+# Q*bert (MAME set `qbert`).
+# No public RAM map was found. The addresses come from reading the game's own 8088 code
+# (ROM 0xA000-0xFFFF) and were then checked on MAME 0.289 through the bridge against the
+# screen: the score, lives, level, round, credits, cube colours and target, discs, Q*bert's
+# place and hops, and every kind of enemy up to level 2 round 1. Work RAM is 0x0000-0x2FFF.
+#
+# Cubes are named by row 1 (top) to 7 and column 1 to row, and columns count from the RIGHT:
+# (2, 1) is down-right of the top and (2, 2) is down-left. Cube i in the list below is
+# row * (row - 1) / 2 + column - 1.
+# Positions are pixels: screen x is about x - 5 and screen y about 250 - y, so y grows upward.
+#
+# Left out because a player cannot see them: the random number (0x0D0B, two bytes), the
+# next entry of the round's list of arrivals (pointer at 0x0D13) and each enemy's coming
+# turns (+0x0E). None of it varies: the random number starts the same in every game and
+# moves on only when an enemy arrives.
+
+schema_version = 1
+
+[game]
+name = "qbert"
+mame_set = "qbert"
+display_name = "Q*bert"
+# Native frame is 256x240 landscape; MAME rotates the output 270 degrees.
+screen_rotation = 270
+# `level` counts rounds from 0, so the env's level 5 is the game's level 2 round 1.
+level_offset = 1
+
+# MAME will not start without the 512-byte ROM inside the Votrax SC-01 speech chip, which
+# has no authorized source. Zeros stand in for it: Q*bert's speech is wrong, the 8088 that
+# runs the game does not use it, and MAME only warns about the checksum. A real file in the
+# ROM folder is used instead when there is one.
+[[blank_roms]]
+set = "votrsc01a"
+file = "sc01a.bin"
+size = 512
+
+[start]
+boot_frames = 120
+coin_frames = 10
+coin_gap_frames = 30
+start_frames = 10
+# After the "level 1" demonstration Q*bert can hop 370 frames after the start press ends.
+ready_frames = 370
+
+[inputs]
+up_right = [":IN4", "P1 Up (Up-Right)"]
+down_right = [":IN4", "P1 Right (Down-Right)"]
+down_left = [":IN4", "P1 Down (Down-Left)"]
+up_left = [":IN4", "P1 Left (Up-Left)"]
+coin = [":IN1", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+# A hop takes 35 frames and starts only if the stick is held when the last one is over.
+# Presses during a hop are ignored; holding the stick repeats the hop.
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up_right"
+inputs = ["up_right"]
+
+[[actions]]
+name = "down_right"
+inputs = ["down_right"]
+
+[[actions]]
+name = "down_left"
+inputs = ["down_left"]
+
+[[actions]]
+name = "up_left"
+inputs = ["up_left"]
+
+[ram]
+# Score P1: 4-byte binary, little-endian.
+score = { address = 0x00BE, size = 4 }
+# Lives including the one in play: 3 at the start, 0 after the last death.
+lives = { address = 0x0D00 }
+# Rounds cleared. Four rounds make a level. After level 9 round 4 (35) it goes back to 32
+# and level 9 is played again.
+level = { address = 0x0D1F }
+# The level and round digits on the screen (video RAM).
+shown_level = { address = 0x3B7A }
+shown_round = { address = 0x3B79 }
+credits = { address = 0x0BBD }
+# Status bits, 0 in ordinary play; the fields below pick them out. No bit marks a death or a
+# cleared round: the game waits in a loop and only the timers stop.
+game_state = { address = 0x0D01 }
+attract = { address = 0x0D01, mask = 0x01 }
+# Nonzero while a purple ball turns into the snake Coily.
+coily_hatching = { address = 0x0D01, mask = 0x0C }
+# Enemies stand still and none arrive after a green ball, for freeze_timer frames.
+frozen = { address = 0x0D01, mask = 0x10 }
+freeze_timer = { address = 0x008A, size = 2 }
+on_disc = { address = 0x0D01, mask = 0x20 }
+# The demonstration before each level.
+intro = { address = 0x0D01, mask = 0x40 }
+# Frames to the next arrival. Restarts longer the more cubes are left.
+spawn_timer = { address = 0x0085, size = 2 }
+# Green balls still to come this round.
+greens_left = { address = 0x0D20 }
+# Cubes not yet the target colour, written when a cube changes: 255 before the game's first
+# change and 0 at the start of later rounds. Counting cube_* against color_target is exact.
+cubes_left = { address = 0x0D23 }
+# Colour numbers (0-2) as in cube_*: at the start of the round, the third one, the target.
+color_start = { address = 0x0D1C }
+color_other = { address = 0x0D1D }
+color_target = { address = 0x0D1E }
+qbert_x = { address = 0x0D59 }
+qbert_y = { address = 0x0D5B }
+# The cube he is on or hopping to. Row or column 0, or a column past the row, is off the edge.
+qbert_row = { address = 0x0D66 }
+qbert_col = { address = 0x0D67 }
+# 0 in the air, then 24 down to 16 on landing. At 16 he can hop.
+qbert_timer = { address = 0x0D5F }
+# He has hopped off the pyramid, to his death or onto a disc.
+qbert_off = { address = 0x0D5E, mask = 0x10 }
+
+# 0, 1 or 2 for each cube, top row first and right to left.
+[[ram_records]]
+name = "cube"
+base = 0x0D28
+count = 28
+stride = 1
+fields = { color = { offset = 0x00 } }
+
+# Discs: 0 when there is none. Number i is reached by hopping up off the edge of row i + 1.
+[[ram_records]]
+name = "disc_right"
+base = 0x0ECC
+count = 7
+stride = 4
+fields = { pos = { offset = 0x00, size = 2 } }
+
+[[ram_records]]
+name = "disc_left"
+base = 0x0EE8
+count = 7
+stride = 4
+fields = { pos = { offset = 0x00, size = 2 } }
+
+# Slot 0 is Coily as a snake; the other nine hold everything else.
+# active: 0 for an empty slot, whose other fields may be out of date.
+# kind: 0-1 green ball, 16-17 red ball, 18 the side walker from the left, 19 the one from
+#   the right (Ugg and Wrongway), 32-33 Slick or Sam, 48-49 Coily. In each pair the second
+#   falls differently. Coily's drops to 32-33 once he has jumped off the pyramid.
+# look: the sprite. It tells Slick and Sam apart (8, and 16 for the one in dark glasses).
+# timer: below 16 in the air, else frames until the next hop, plus 16.
+# row, col: the cube it is on or hopping to. Not meaningful for kinds 18 and 19, which
+#   walk on the cubes' sides.
+[[ram_records]]
+name = "enemy"
+base = 0x0D70
+count = 10
+stride = 22
+fields = { active = { offset = 0x0D }, kind = { offset = 0x0A, mask = 0xE6 }, look = { offset = 0x0C }, timer = { offset = 0x0B }, x = { offset = 0x05 }, y = { offset = 0x07 }, row = { offset = 0x12 }, col = { offset = 0x13 } }
+
+[reward]
+# Starting weights, not tuned by training. The score pays 25 for a cube turned to the target
+# colour, 15 for a step towards it, 100 for a green ball, 300 for Slick or Sam, 500 for
+# Coily falling off, 50 for each unused disc and 1000 or more for the round. On level 3 a
+# finished cube changes back when hopped on, so the same cube can be paid for again and again.
+score_scale = 1.0
+death_penalty = -500.0
+level_clear_bonus = 1000.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

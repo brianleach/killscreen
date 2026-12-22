@@ -6,6 +6,7 @@ layout, start sequence, reward weights, and done conditions.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ _ENCODINGS = {"binary", "bcd"}
 _ORDERS = {"little", "big"}
 _OPS = {"==", "!=", "<", "<=", ">", ">="}
 _ROTATIONS = {0, 90, 180, 270}
+_ROM_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 _REWARD_KEYS = {
     "score_scale",
     "dot_eaten",
@@ -42,6 +44,8 @@ class FieldSpec:
     encoding: str = "binary"
     order: str = "little"
     complement: int | None = None
+    # Keeps only these bits, moved down so that the lowest one kept is bit 0.
+    mask: int | None = None
 
     def read_specs(self) -> list[tuple[int, int]]:
         return [(self.address + i, 1) for i in range(self.size)]
@@ -58,6 +62,8 @@ class FieldSpec:
             value = 0
             for b in ordered:
                 value = (value << 8) | b
+        if self.mask is not None:
+            value = (value & self.mask) // (self.mask & -self.mask)
         if self.complement is not None:
             value = self.complement - value
         return value
@@ -85,6 +91,15 @@ class StartSpec:
     coin_gap_frames: int = 0
     start_frames: int = 0
     ready_frames: int = 0
+
+
+@dataclass(frozen=True)
+class BlankRom:
+    """A device ROM nobody supplies: MAME gets `size` zero bytes as `set`/`file`."""
+
+    set: str
+    file: str
+    size: int
 
 
 @dataclass(frozen=True)
@@ -180,6 +195,7 @@ class GameDef:
     done: tuple[DoneCondition, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
+    blank_roms: tuple[BlankRom, ...] = ()
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -239,7 +255,7 @@ def _fail(path: Path, msg: str) -> GameDefError:
 def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
     if not isinstance(table, dict):
         raise _fail(path, f"{where} must be a table")
-    unknown = set(table) - {"address", "size", "encoding", "order", "complement"}
+    unknown = set(table) - {"address", "size", "encoding", "order", "complement", "mask"}
     if unknown:
         raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
     address = table.get("address")
@@ -259,12 +275,19 @@ def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
         not isinstance(complement, int) or isinstance(complement, bool) or complement < 0
     ):
         raise _fail(path, f"{where}.complement must be a non-negative integer")
+    mask = table.get("mask")
+    if mask is not None:
+        if encoding == "bcd":
+            raise _fail(path, f"{where}.mask does not work with bcd")
+        if not isinstance(mask, int) or isinstance(mask, bool) or not 0 < mask < 256**size:
+            raise _fail(path, f"{where}.mask must be a positive integer that fits the size")
     return FieldSpec(
         address=address,
         size=size,
         encoding=encoding,
         order=order,
         complement=complement,
+        mask=mask,
     )
 
 
@@ -496,7 +519,27 @@ def load_game(path: str | Path) -> GameDef:
         done=tuple(done),
         text=text,
         practice=practice,
+        blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
     )
+
+
+def _parse_blank_roms(path: Path, raw: Any) -> tuple[BlankRom, ...]:
+    if not isinstance(raw, list):
+        raise _fail(path, "[[blank_roms]] must be an array")
+    roms = []
+    for i, entry in enumerate(raw):
+        where = f"blank_roms[{i}]"
+        if not isinstance(entry, dict) or set(entry) != {"set", "file", "size"}:
+            raise _fail(path, f"{where} must be a table with exactly set, file and size")
+        for key in ("set", "file"):
+            # The bridge makes a path of these, which must stay in its temp folder.
+            if not isinstance(entry[key], str) or not _ROM_NAME.fullmatch(entry[key]):
+                raise _fail(path, f"{where}.{key} must be a plain file name")
+        size = entry["size"]
+        if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+            raise _fail(path, f"{where}.size must be a positive integer")
+        roms.append(BlankRom(**entry))
+    return tuple(roms)
 
 
 def _parse_practice(path: Path, raw: Any, state_keys: set[str]) -> PracticeSpec | None:
