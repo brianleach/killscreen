@@ -1,4 +1,9 @@
-# Killscreen
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo.svg" width="480" alt="Killscreen">
+  </picture>
+</h1>
 
 Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
