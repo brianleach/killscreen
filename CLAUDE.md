@@ -459,7 +459,8 @@ Verified API details (0.289):
   sees the game's random number.
 - `killscreen.dkong_rivet_forecast` plays the measured fireball rules 96 frames ahead with odds
   and gives the chance that each plan in `PLANS` meets one. Over 2,011 recorded sideways jumps
-  it expected 113 deaths and 114 came. It does not see how jumps straight up go wrong.
+  it expected 113 deaths and 114 came (every fourth of 1,192 recorded games; over all of them, 8,388
+  jumps, 446 expected and 432 came). It does not see how jumps straight up go wrong.
 - `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 377 values) is zeros whenever Mario is not
   in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
   checkpoint reads the first values its net was trained with, so older nets still play. New
