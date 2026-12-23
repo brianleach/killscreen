@@ -286,7 +286,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     class Env:
         game, _last_action = GAME, 4
 
-        def __init__(self, game, obs_mode):
+        def __init__(self, game, obs_mode, **timing):
             log.modes.append(obs_mode)
             self.at = 0
 

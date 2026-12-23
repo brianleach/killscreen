@@ -24,6 +24,9 @@ _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
 DKONG_MODES = ("dkong", "rivets", "dkong+rivets")
+# The steps the views were made for, where they are not the usual 4 frames: how their games are
+# recorded, trained and played. Checkpoints carry their own.
+VIEW_TIMING = {"frogger": {"frame_skip": 5, "until_ready": True}}
 # Frames an until_ready step may take. A death, a frog home or a new level takes far fewer.
 READY_LIMIT = 3600
 
@@ -41,6 +44,11 @@ def resolve_game(game: str | Path | GameDef) -> GameDef:
     if path.exists():
         return load_game(path)
     raise FileNotFoundError(f"no game definition named {game!r} (looked in {repo_games})")
+
+
+def view_timing(obs_mode: str) -> dict[str, int | bool]:
+    """The env settings that say how long a step lasts, for one obs_mode."""
+    return VIEW_TIMING.get(obs_mode, {"frame_skip": 4, "until_ready": False})
 
 
 def _field_max(field: FieldSpec | SumSpec) -> float:

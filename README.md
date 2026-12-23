@@ -11,7 +11,7 @@ its Lua scripting API.
 
 The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
 agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-and-planner),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-planner-and-agent),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -693,10 +693,11 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 - **Not done:** no view of its own for `obs_mode`, no planner, no text view, and the reward
   weights are untested. Only the first screen was cleared in play, once.
 
-## Frogger (environment and planner)
+## Frogger (environment, planner and agent)
 
 `games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels`, `pixels+ram` and a view of
-its own, `obs_mode="frogger"`. No agent has been trained on it. A random policy scores
+its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 to 4 in 199 of
+200 games. A random policy scores
 19.5 ± 2.1 over 20 games and never leaves the road.
 
 - **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
@@ -723,9 +724,37 @@ its own, `obs_mode="frogger"`. No agent has been trained on it. A random policy 
   uv run python scripts/plan_games.py --game frogger --seeds 65000-65099 \
     --out data/frogger_plans --workers 2
   ```
-- **Not done:** no text view, nothing trained from the recorded games, `pretrain.py`,
-  `train_ppo.py` and `eval_policy.py` do not know this view's timing yet, and the reward weights
-  are untested.
+- **An agent copied it.** On seeds 68100-68299, stopped after level 4 with sticky actions 0.25
+  and start delays of 0-30 frames, it cleared levels 1, 2 and 3 in 200 of 200 games and level 4 in
+  199. It scored 16,871 ± 26 and lost 58 frogs in all: 16 to the water, 15 to snakes, 9 to the
+  otter, 9 to traffic, 8 carried off the screen and 1 out of time. Levels after 4 were not played.
+  Its view comes from memory and says what each hop would do, so it does not learn from the screen.
+- **Correction rounds did most of it.** In each, the copy played about 80% of 100 games while the
+  planner said what it should have done. Each row is 100 games on seeds 68000-68099, which were
+  also used to choose between copies:
+
+  | copy | level 1 | level 2 | level 3 | level 4 | frogs lost |
+  |---|---:|---:|---:|---:|---:|
+  | planner's games only | 94 | 64 | 16 | 0 | 300 |
+  | + round 1 | 100 | 100 | 100 | 93 | 79 |
+  | + round 2 | 100 | 100 | 100 | 96 | 48 |
+  | + round 3 | 100 | 100 | 100 | 99 | 31 |
+
+  The first copy waited where it should have retreated, which the planner's own games hardly show.
+  Between the first two rows a fault in the planner was mended too, so not all of that step is the
+  round's. A round is recorded and learned like this:
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 251000-251099 --out data/frogger_r1 \
+    --policy checkpoints/frogger/copy0.pt --policy-share 0.8 --workers 6
+  uv run python scripts/pretrain.py --game frogger --examples data/frogger_plans data/frogger_r1 \
+    --holdout 65000 65050 251000 251050 --updates 6000 --batch 1024 --learning-rate 1e-3 \
+    --weight-decay 0.01 --out checkpoints/frogger/copy1.pt
+  uv run python scripts/eval_policy.py --game frogger --policy checkpoints/frogger/copy1.pt \
+    --seeds 68000-68099 --stop-after-level 4 --sticky-action-prob 0.25 \
+    --start-delay-max-frames 30 --workers 6
+  ```
+- **Not done:** no text view, no PPO, and the reward weights are untested.
 
 ## Centipede (environment only)
 
