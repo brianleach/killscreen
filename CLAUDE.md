@@ -633,7 +633,7 @@ Verified API details (0.289):
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
   next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
-- `plan_games.py --game frogger` stops at the end of level 4 and writes
+- `plan_games.py --game frogger` stops at the end of level 4 (`--stop-after-level`) and writes
   `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
   choice, `held` the action the env really played before it, and `scores` the chance of getting
   home after each action (NaN where there is no such hop). The 100 games in
@@ -656,11 +656,22 @@ Verified API details (0.289):
   (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
   `checkpoints/frogger_best.pt`.
 - Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
-  Of 124 frogs lost, 98 were on level 5. The recordings stop after level 4 (`FROGGER_LEVELS`), so
-  the copy never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
+  Of 124 frogs lost, 98 were on level 5. Its recordings stop after level 4, so
+  it never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
   10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
   speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
-  9. The planner cleared level 5 in 20 of 20. Next step, not tried: record and correct past level 4.
+  9. The planner cleared level 5 in 20 of 20.
+- Level 15 is where Frogger stops (snakes and the otter are most frequent there). The copy for it is
+  `checkpoints/frogger/level15.pt`: all the games above, 48 planner games to the end of level 15 (seeds
+  254000-254047) and three correction rounds (255000-255035, 256000-256034, 257000-257035;
+  `--policy-share 0.8 --keep-lives --stop-after-level 15`), 20,000 updates of 1,024. On 76000-76099, which
+  chose it, it clears level 15 in 42 of 100; on 77000-77099 in 46, level 10 in 64, level 5 in 97. Level 4
+  on 68000-68099: 100. 78000-78099 are for the final test (mark: 50 of 100 for level 15).
+- Lane speeds: a set is loaded from a list (ROM 0x1801-0x1840, index at 0x81B3) each time a counter of
+  frames with the first car at x 0 runs out. Sets carry on across levels, so late levels come with
+  sets 0 to 4 depending on how the game went. Play on from level 1 to record them; do not write the level in.
+- Two thirds of its lost frogs fall on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
+  the view calls safe to land but with a bad way on, which the view does not show. Not tried: showing it.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
   round 1 (79 and 87 frogs lost in 100 games).
