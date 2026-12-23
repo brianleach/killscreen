@@ -63,9 +63,11 @@ def play(
 ) -> dict:
     ram = resolve_game(game).ram
     dkong, frogger, qbert = (key in ram for key in ("mario_x", "frog_x", "qbert_row"))
+    barrels = ("dkong", "dkong_wide")
+    joined = tuple(f"{view}+rivets" for view in barrels)
     views = ("maze",)
     if dkong:
-        views = ("dkong", "dkong+rivets")
+        views = (*barrels, *joined)
     elif frogger or qbert:
         views = ("frogger",) if frogger else ("qbert",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
@@ -105,7 +107,7 @@ def play(
         seen.append(obs)
         actions.append(wanted)
         held.append(env._last_action)
-        policy_plays = policy_turn and (not rivets or view == "dkong+rivets")
+        policy_plays = policy_turn and (not rivets or view in joined)
         obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
         frames += len(env.step_states) * env.frame_skip
