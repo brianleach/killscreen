@@ -485,10 +485,16 @@ once, so how much each one helped is not known:
 
 - **It sees when barrels arrive.** `obs_mode="dkong_wide"` adds when barrels will pass over the
   ladders ahead and reach Mario, what each barrel is doing, and what Kong throws next.
+- **It knows Kong's throw before a player can.** The view reads it from the game's memory. A
+  throw is marked there 25 frames before Kong moves, and a wild barrel 48 frames (12 steps)
+  before he lets it go, while on the screen a wild throw looks like any other until then. The
+  result does not rest on this: with those values set to zero the agent cleared 96 of the
+  practice games 95100-95199, as many as with them (98 with only the kind of barrel hidden).
 - **It practises just before lost lives.** 80% of the training episodes start from a saved game.
-  About half of those are from 250 games of the first agent: two thirds from 20 to 45 steps
+  About half of those are from 250 games of the first agent: two thirds from 20, 30 or 45 steps
   before it lost a life, the rest from random steps. The others are from 15 to 45 steps before
-  the agent in training lost one itself.
+  the agent in training lost one itself. The other 20% are whole games, which after the first
+  8 of an env start from one of those 8 saved beginnings with a new start delay.
 - **A lost life or a clear is paid at once,** not when the game's counters change.
 
 The run stopped at 5.3M of 6M planned steps, when the disk for temporary files ran out of file

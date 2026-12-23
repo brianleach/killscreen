@@ -366,6 +366,21 @@ def test_critic_warmup_leaves_the_actor_alone():
     assert not torch.equal(after[8], after[4])
 
 
+class _ClearedEnv(_VectorEnv):
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 3, False, info | {"cleared": 1, "lives": 2}
+
+
+def test_episode_records_carry_the_envs_clears_and_lives():
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=4, num_steps=4, num_minibatches=1, device="cpu")
+    records = []
+    train(lambda: gym.vector.SyncVectorEnv([_ClearedEnv]), config, log_fn=records.append)
+    episodes = [record for record in records if record["type"] == "episode"]
+    assert [(episode["cleared"], episode["lives"]) for episode in episodes] == [(1, 2)]
+
+
 class _IdleEnv(_VectorEnv):
     """After the third step of an episode no move counts for two steps."""
 

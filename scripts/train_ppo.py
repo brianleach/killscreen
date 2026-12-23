@@ -106,7 +106,6 @@ def main() -> None:
     parser.add_argument(
         "--start-prob",
         type=float,
-        default=0.5,
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
@@ -156,6 +155,8 @@ def main() -> None:
     if args.starts:
         if not args.barrel_screen:
             raise SystemExit("--starts needs --barrel-screen")
+        if args.start_prob is None:
+            raise SystemExit("--starts needs --start-prob")
         wrapper = partial(BarrelStarts, starts=args.starts, start_prob=args.start_prob)
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"

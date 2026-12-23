@@ -196,6 +196,13 @@ def test_a_dkong_checkpoint_resumes_into_the_wide_view_with_the_same_play(run, t
     seen = torch.randn(5, wide)
     torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :111]))
     torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :111]))
+    _checkpoint(tmp_path / "old.pt", 160)
+    with pytest.raises(SystemExit, match="has obs_mode='dkong'"):
+        run(*("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "old.pt"))
+
+
+def test_critic_warmup_reaches_the_trainer(run):
+    assert run(*DKONG, "--critic-warmup", "3")["config"].critic_warmup == 3
 
 
 def test_starts_wrap_the_barrel_screen_only(run):
@@ -205,7 +212,9 @@ def test_starts_wrap_the_barrel_screen_only(run):
     assert wrapper.func is BarrelStarts
     assert wrapper.keywords == {"starts": "x", "start_prob": 0.3}
     with pytest.raises(SystemExit, match="needs --barrel-screen"):
-        run(*DKONG, "--starts", "x")
+        run(*DKONG, "--starts", "x", "--start-prob", "0.3")
+    with pytest.raises(SystemExit, match="needs --start-prob"):
+        run(*DKONG, "--barrel-screen", "--starts", "x")
 
 
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
