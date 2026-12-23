@@ -317,7 +317,8 @@ Verified API details (0.289):
 - With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
   (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
   cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
-  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/3, 4-3 3/0.
+  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/5, 4-3 3/0
+  (5 reached level 4's second barrel screen and 3 cleared it).
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is

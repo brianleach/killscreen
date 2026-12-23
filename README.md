@@ -812,11 +812,12 @@ the direct starts:
 | level 3 elevators | 45 | 32 | 27 |
 | **level 3 rivets** | 32 | **15** | 39 |
 | level 4 barrels | 15 | 9 | 15 |
-| level 4 conveyors | 9 | 3 | 6 |
+| level 4 conveyors | 9 | 5 | 6 |
 | level 4 elevators | 3 | 0 | 4 |
 
-Level 4 shows the barrels again after its conveyors. All 3 games that got there cleared them, and
-lives lost there are in the row of level 4's barrels. The standard error of the 15 is about 4
+Level 4 shows the barrels again after its conveyors. Of the 5 games that got there 3 cleared them,
+and lives lost there are in the row of level 4's barrels. The saved results listed each screen once,
+so the 5 are counted from where the lives were lost; two of those games were played again to check. The standard error of the 15 is about 4
 games. To play the five nets, with the checkpoints from the
 other sections:
 
