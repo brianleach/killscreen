@@ -313,7 +313,11 @@ Verified API details (0.289):
   115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
   Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
 - Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
-  quote the 95 alone. No net plays the conveyors, where every game past level 3's barrels ends.
+  quote the 95 alone.
+- With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
+  (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
+  cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
+  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/3, 4-3 3/0.
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -618,8 +622,10 @@ Verified API details (0.289):
   differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
   with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 and 164000-164099 (tests),
   180000-181079 and 184000-186079 (recorded games).
-- The kept net (`data/conv/nets/new2.pt` of the `dkong-conveyors` worktree) cleared 182 of 200 on
-  163000-163199, `Rules` 170. `pretrain.py --conveyor-screen` counts moves that do nothing on a
+- The kept net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`) cleared
+  182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives a game.
+  Its view holds clocks that are not drawn (`belt_count`, the side ladders' `count`, `difficulty`).
+  `pretrain.py --conveyor-screen` counts moves that do nothing on a
   ladder as noop.
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
