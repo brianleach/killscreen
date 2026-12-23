@@ -25,6 +25,7 @@ from killscreen.dkong_conveyor_route import (
     conveyor_reward,
     frames_left,
     guard,
+    lower_belt,
     on_conveyors,
     way_on,
 )
@@ -374,3 +375,37 @@ def test_a_fifth_net_has_its_turn_and_sees_what_the_saved_states_show():
         assert (np.abs(TIMES) <= HORIZON).all()
     finally:
         joined.close()
+
+
+@needs_rom
+def test_belts_pies_and_side_ladders_go_where_they_are_predicted():
+    env = KillscreenEnv("dkong", sticky_action_prob=0, start_delay_max_frames=0)
+    try:
+        env.reset(seed=0)
+        start_at(env, 3, CONVEYOR_SCREEN)
+        states = [env.last_state]
+        while len(states) < 145 and on_conveyors(states[-1]):
+            env.step(0)
+            states.append(env.last_state)
+    finally:
+        env.close()
+    assert len(states) == 145  # nothing got Mario where he stood
+    seen = turned = 0
+    for before, after in zip(states[:-10], states[10:], strict=True):
+        way = Way(before)
+        assert way.belt(40) == lower_belt(after)
+        turned += lower_belt(before) != lower_belt(after)
+        shown = [slot for slot in PIES if before[slot[0]] and 9 <= before[slot[1]] <= 245]
+        for (on, x, y), path in zip(shown, pie_paths(before)[0], strict=True):
+            if before[y] == 204 and after[on] and 5 < path[TIMES == 40] < 250:
+                assert abs(after[x] - path[TIMES == 40]) <= 1
+                seen += 1
+    assert seen > 100 and turned
+    # The right ladder sinks, stays down for a time that is luck, and rises.
+    phases = [s["side_ladder_1_phase"] for s in states]
+    sinks, down, rises = (phases.index(phase) for phase in (1, 2, 3))
+    up = phases.index(0, rises)
+    assert abs(4 * sinks - 2 * states[0]["side_ladder_1_count"]) <= 4
+    assert abs(4 * (down - sinks) - 122) <= 8
+    for i in range(rises, up):
+        assert abs(Way(states[i]).wait(1, 0) - 4 * (up - i)) <= 8

@@ -602,7 +602,10 @@ Verified API details (0.289):
 - Teach that net only from a planner whose plain way is the rules. With another plain way the two
   differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
   with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 and 164000-164099 (tests),
-  180000-186079 (recorded games).
+  180000-181079 and 184000-186079 (recorded games).
+- The kept net (`data/conv/nets/new2.pt` of the `dkong-conveyors` worktree) cleared 182 of 200 on
+  163000-163199, `Rules` 170. `pretrain.py --conveyor-screen` counts moves that do nothing on a
+  ladder as noop.
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
