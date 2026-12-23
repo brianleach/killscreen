@@ -187,7 +187,8 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     spec = importlib.util.spec_from_file_location("plan_games", path)
     plan_games = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plan_games)
-    plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, policy=None, policy_share=0.0)
+    settings = {"policy": None, "policy_share": 0.0, "barrel_level": None, "hide_luck": False}
+    plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert rows["maze"].shape == (12, feature_count(GAME))
     assert len(rows["actions"]) == 12
