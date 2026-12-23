@@ -321,6 +321,13 @@ class MameBridge:
             return []
         return [int(v) for v in parts[1].split(",")]
 
+    def write(self, values: dict[int, int]) -> None:
+        """Set bytes of the main CPU's memory, by address, without advancing a frame."""
+        self._send("WRITE " + ",".join(f"{addr:x}:{value:x}" for addr, value in values.items()))
+        reply = self._read_line()
+        if reply != "OK":
+            raise MameBridgeError(f"WRITE failed: {reply!r}")
+
     def held_inputs(self) -> list[str]:
         """Input tokens pressed right now, whoever is pressing them."""
         self._send("HELD")
