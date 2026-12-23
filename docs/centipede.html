@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centipede - Killscreen</title>
+<meta name="claude:search" content="Centipede status for Killscreen. The environment is set up and no agent is trained. Shows screenshots, what is read from memory, how the trackball works and how the game behaves. Blue arcade styling.">
+<meta name="description" content="Centipede in Killscreen: the environment is set up and no agent is trained on it yet. It is played with the trackball, and its luck comes from the sound chip.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <details class="menu">
+      <summary>Games <span>Centipede</span></summary>
+      <ul>
+        <li><a href="pac-man.html">Pac-Man</a></li>
+        <li><a href="donkey-kong.html">Donkey Kong</a></li>
+        <li><a href="qbert.html">Q*bert</a></li>
+        <li><a href="burgertime.html">BurgerTime</a></li>
+        <li><a href="donkey-kong-jr.html">Donkey Kong Jr.</a></li>
+        <li><a href="frogger.html">Frogger</a></li>
+        <li><a href="centipede.html" aria-current="page">Centipede</a></li>
+        <li><a href="ms-pac-man.html">Ms. Pac-Man</a></li>
+      </ul>
+    </details>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>Centipede</h1>
+    <p>Centipede is set up to play, but no agent has been trained on it. It is the first game here played with a trackball.</p>
+    <p class="note">As of Dec 22, 2026.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What it looks like</h2>
+  <ul class="shots">
+    <li><img width="240" height="256" alt="Centipede screenshot: the first wave, with the green centipede split in two at the upper left, and a spider and the shooter at the bottom" src="img/centipede-first-wave.png"><b>The first wave</b><span>A hit splits the centipede in two.</span></li>
+    <li><img width="240" height="256" alt="Centipede screenshot: the second wave in pink and turquoise, with a flea near the upper left and a spider at the right" src="img/centipede-flea.png"><b>A flea</b><span>It falls and leaves mushrooms when few are left low down.</span></li>
+    <li><img width="240" height="256" alt="Centipede screenshot: the fourth wave in blue and orange, with a scorpion in the middle next to mushrooms it has poisoned" src="img/centipede-scorpion.png"><b>A scorpion</b><span>It poisons the mushrooms it crosses, here in another colour.</span></li>
+    <li><img width="240" height="256" alt="Centipede screenshot: the fifth wave in purple and turquoise, with three short pieces of centipede, a scorpion at the right and a spider at the bottom" src="img/centipede-fifth-wave.png"><b>The fifth wave</b><span>Loose heads fill the wave up to 12 pieces.</span></li>
+  </ul>
+  <p class="note">All four screens are from play by a simple scripted player, not a trained agent. That player is not part of the repository.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>What is set up</h2>
+    <p>The game definition lives in <code>games/centiped.toml</code>. The memory addresses were checked against the screen in 33 games. They cover the score, lives, the shooter and its shot, the 12 centipede pieces, the spider, the flea or scorpion, and all 870 tiles that can hold a mushroom.</p>
+    <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 3,239 ± 295 over 20 games and clears the first wave in 4 of them.</p>
+    <p>Not done: there is no view made for Centipede like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+  </div>
+  <div>
+    <h2>Played with the trackball</h2>
+    <p>An action turns the ball a fixed number of counts before every frame. Four counts move the shooter 2 pixels a frame.</p>
+    <p>Turning faster only helps up to a point: 7 counts a frame work both ways, and at 12 the shooter goes backwards.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>How the game behaves</h2>
+  <div class="two log">
+    <p><b>Real luck</b> The random numbers come from the sound chip, which never stops. Moving for one frame changes what comes next.</p>
+    <p><b>The field changes</b> The mushrooms are laid out when the game begins, so the random start delay comes before the start button. 60 seeds gave 37 different fields.</p>
+    <p><b>Shorter, then long again</b> The centipede loses a piece every two waves. By the program it starts again at 12 pieces after 1.</p>
+    <p><b>No kill screen in the program</b> None was found when reading it. The furthest any game got was wave 17, by a rough look-ahead player.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>

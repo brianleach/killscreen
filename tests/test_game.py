@@ -2,7 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from killscreen.game import BlankRom, FieldSpec, GameDefError, load_game
+from killscreen.env import _field_max
+from killscreen.game import (
+    BlankRom,
+    FieldSpec,
+    GameDefError,
+    SumSpec,
+    TotalByField,
+    load_game,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dummy.toml"
 
@@ -59,6 +67,102 @@ def test_complement_field():
     assert field.decode([10]) == 234
 
 
+def test_add_wraps_at_the_field_size():
+    field = FieldSpec(0, 1, add=1)
+    assert [field.decode([raw]) for raw in (2, 1, 0, 0xFF)] == [3, 2, 1, 0]
+    assert FieldSpec(0, 2, add=1).decode([0xFF, 0x00]) == 0x100
+
+
+def test_complement_can_depend_on_another_field(tmp_path):
+    path = tmp_path / "game.toml"
+    path.write_text(
+        FIXTURE.read_text().replace(
+            "[ram]",
+            "[ram]\nboard = { address = 1 }\nleft = { address = 2, "
+            'complement = { field = "board", values = [9, 10, 20], repeat = 2 } }',
+            1,
+        )
+    )
+    game = load_game(path)
+    assert game.state_keys()[:2] == ["board", "left"]
+
+    def left(board):
+        return game.decode_state([board, 3] + [0] * (len(game.read_specs()[0]) - 2))["left"]
+
+    # 9 and 10, then 20 and 10 by turns.
+    assert [left(board) for board in range(6)] == [6, 7, 17, 7, 17, 7]
+
+
+@pytest.mark.parametrize(
+    ("complement", "match"),
+    [
+        ('{ field = "nothing", values = [1], repeat = 1 }', "must be a plain RAM field"),
+        ('{ field = "left", values = [1], repeat = 1 }', "must be a plain RAM field"),
+        ('{ field = "score", values = [], repeat = 1 }', "values must be"),
+        ('{ field = "score", values = [1], repeat = 2 }', "repeat must be"),
+        ('{ field = "score", values = [1], repeat = 0 }', "repeat must be"),
+        ("{ field = 3, values = [1], repeat = 1 }", "field must be a string"),
+        ('{ field = "score", values = [1] }', "must have field, values and repeat"),
+    ],
+)
+def test_rejects_invalid_complement_tables(tmp_path, complement, match):
+    path = tmp_path / "game.toml"
+    path.write_text(
+        FIXTURE.read_text().replace(
+            "[ram]", f"[ram]\nleft = {{ address = 2, complement = {complement} }}", 1
+        )
+    )
+    with pytest.raises(GameDefError, match=match):
+        load_game(path)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("lives = { address = 0x110 }", "lives = { sum = [{ address = 1, TABLE }] }"),
+        ("x = { address = 0x200 }", "x = { address = 0x200, TABLE }"),
+        (
+            "[reward]",
+            "[[ram_records]]\nname = 'r'\nbase = 1\ncount = 1\nstride = 1\n"
+            "fields = { x = { offset = 0, TABLE } }\n\n[reward]",
+        ),
+    ],
+)
+def test_complement_tables_belong_to_plain_ram_fields(tmp_path, old, new):
+    table = 'complement = { field = "score", values = [1], repeat = 1 }'
+    text = BASE.replace(old, new.replace("TABLE", table))
+    with pytest.raises(GameDefError, match="complement must be a non-negative integer"):
+        load_game(_write(tmp_path, text))
+
+
+def test_complement_tables_cannot_look_up_a_sum(tmp_path):
+    text = BASE.replace(
+        "[ram]",
+        "[ram]\ntotal = { sum = [{ address = 1 }] }\nleft = { address = 2, "
+        'complement = { field = "total", values = [1], repeat = 1 } }',
+        1,
+    )
+    with pytest.raises(GameDefError, match="must be a plain RAM field"):
+        load_game(_write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    ("field", "most"),
+    [
+        (FieldSpec(0, 2), 0xFFFF),
+        (FieldSpec(0, 2, encoding="bcd"), 9999),
+        (FieldSpec(0, mask=0x0C), 3),
+        (FieldSpec(0, complement=300), 300),
+        (FieldSpec(0, add=1), 255),
+        (FieldSpec(0, complement=TotalByField("level", (240, 300), 1)), 300),
+        (SumSpec(((FieldSpec(0, 2, encoding="bcd"), 10),)), 99990),
+        (SumSpec(((FieldSpec(0), 1), (FieldSpec(1, mask=1, complement=1), 1))), 256),
+    ],
+)
+def test_field_max_covers_every_kind_of_field(field, most):
+    assert _field_max(field) == most
+
+
 def test_mask_keeps_bits_and_moves_them_down():
     field = FieldSpec(0, 1, mask=0xE6)
     assert field.decode([0x19]) == 0
@@ -105,7 +209,13 @@ BASE = FIXTURE.read_text()
         ('op = "=="', 'op = "=>"', "op must be"),
         ('value = 0', 'value = "zero"', "value must be"),
         ('encoding = "bcd"', 'encoding = "bcd", mask = 1', "mask does not work with bcd"),
-        ("size = 3, encoding", "size = 3, mask = 0, encoding", "mask"),
+        ("address = 0x110 }", "address = 0x110, mask = 0 }", "mask must be a positive"),
+        ("address = 0x110 }", "address = 0x110, mask = 256 }", "mask must be a positive"),
+        ("address = 0x110 }", 'address = 0x110, mask = "1" }', "mask must be a positive"),
+        ('encoding = "bcd"', 'encoding = "bcd", add = 1', "add does not work with bcd or mask"),
+        ("address = 0x110 }", "address = 0x110, add = 1, mask = 1 }", "add does not work with"),
+        ("address = 0x110 }", "address = 0x110, add = 256 }", "add must be a non-negative"),
+        ("address = 0x110 }", "address = 0x110, add = -1 }", "add must be a non-negative"),
     ],
 )
 def test_rejects_invalid_definitions(tmp_path, old, new, match):
@@ -148,6 +258,114 @@ def test_loads_blank_roms(tmp_path):
 def test_rejects_invalid_blank_roms(tmp_path, section, match):
     with pytest.raises(GameDefError, match=match):
         load_game(_write(tmp_path, BASE + "\n[[blank_roms]]\n" + section + "\n"))
+
+
+@pytest.mark.parametrize(
+    ("value", "match"),
+    [("3", "must be an array"), ("[3]", "must be a table with exactly")],
+)
+def test_rejects_blank_roms_that_are_not_tables(tmp_path, value, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, f"blank_roms = {value}\n" + BASE))
+
+
+def test_sum_field_adds_weighted_parts(tmp_path):
+    low = FieldSpec(0xA8, encoding="bcd")
+    field = SumSpec(((low, 1), (FieldSpec(0xAA, encoding="bcd"), 100)))
+    assert field.read_specs() == [(0xA8, 1), (0xAA, 1)]
+    assert field.decode([0x34, 0x12]) == 1234
+
+    text = BASE.replace(
+        "lives = { address = 0x110 }",
+        "lives = { sum = [{ address = 0x110, weight = 10 }, { address = 0x120, size = 2 }] }",
+    )
+    game = load_game(_write(tmp_path, text))
+    reads, offsets = game.read_specs()
+    start = dict(offsets)["lives"]
+    assert reads[start : start + 3] == [(0x110, 1), (0x120, 1), (0x121, 1)]
+    values = [0] * len(reads)
+    values[start : start + 3] = [2, 1, 1]
+    values[dict(offsets)["level"]] = 7
+    state = game.decode_state(values)
+    assert (state["lives"], state["level"]) == (2 * 10 + 257, 7)
+
+
+@pytest.mark.parametrize(
+    ("lives", "match"),
+    [
+        ("{ sum = [] }", "sum must be a non-empty array"),
+        ("{ sum = [{ address = 1 }], size = 2 }", "no other keys next to sum"),
+        ("{ sum = [{ address = 1, weight = 0 }] }", "weight must be a positive integer"),
+        ("{ sum = [{ weight = 2 }] }", "address must be"),
+    ],
+)
+def test_rejects_invalid_sums(tmp_path, lives, match):
+    text = BASE.replace("lives = { address = 0x110 }", f"lives = {lives}")
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, text))
+
+
+AXES = '\n[axes]\nroll = [":TRACK", "Trackball X"]\n'
+
+
+def test_loads_axes(tmp_path):
+    assert load_game(FIXTURE).axes == {}
+    text = BASE + AXES + '\n[[actions]]\nname = "roll_up"\ninputs = ["up"]\naxes = { roll = -3 }\n'
+    game = load_game(_write(tmp_path, text))
+    assert game.axes == {"roll": (":TRACK", "Trackball X")}
+    assert game.action_input_string("roll_up") == "up+roll:-3"
+
+
+@pytest.mark.parametrize(
+    ("section", "match"),
+    [
+        ('[axes]\nroll = [":TRACK"]', "must be .port, field."),
+        ('[axes]\nup = [":TRACK", "Trackball X"]', "in both"),
+        (AXES + '[[actions]]\nname = "a"\naxes = { spin = 1 }', "unknown axis 'spin'"),
+        (AXES + '[[actions]]\nname = "a"\naxes = { roll = 0 }', "nonzero integer"),
+        (AXES + '[[actions]]\nname = "a"\naxes = [1]', "axes must be a table"),
+    ],
+)
+def test_rejects_invalid_axes(tmp_path, section, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, BASE + "\n" + section + "\n"))
+
+
+def test_start_delay_place(tmp_path):
+    assert load_game(FIXTURE).start.delay_before_start is False
+    text = BASE.replace("ready_frames = 5", "ready_frames = 5\ndelay_before_start = true")
+    assert load_game(_write(tmp_path, text)).start.delay_before_start is True
+    with pytest.raises(GameDefError, match="true or false"):
+        load_game(_write(tmp_path, text.replace("= true", "= 1")))
+
+
+def test_loads_counters(tmp_path):
+    assert load_game(FIXTURE).counters == {}
+    text = BASE + '\n[counters]\nwaves = { field = "lives", op = "==", value = 3 }\n'
+    counter = load_game(_write(tmp_path, text)).counters["waves"]
+    assert (counter.is_done({"lives": 3}), counter.is_done({"lives": 2})) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("counter", "match"),
+    [
+        ('waves = { field = "nope", op = "==", value = 3 }', "not a RAM field"),
+        ('waves = { field = "lives", op = "==" }', "value must be an integer"),
+        ('level = { field = "lives", op = "==", value = 3 }', "repeats RAM fields"),
+    ],
+)
+def test_rejects_invalid_counters(tmp_path, counter, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, BASE + "\n[counters]\n" + counter + "\n"))
+
+
+def test_loads_broken_conditions(tmp_path):
+    assert load_game(FIXTURE).broken == ()
+    text = BASE + '\n[[broken]]\nfield = "lives"\nop = ">"\nvalue = 5\n'
+    (condition,) = load_game(_write(tmp_path, text)).broken
+    assert (condition.is_done({"lives": 6}), condition.is_done({"lives": 5})) == (True, False)
+    with pytest.raises(GameDefError, match="broken.. must be an array"):
+        load_game(_write(tmp_path, BASE + "\n[broken]\nfield = 1\n"))
 
 
 def test_rejects_duplicate_actions(tmp_path):

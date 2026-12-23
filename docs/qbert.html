@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q*bert - Killscreen</title>
+<meta name="claude:search" content="Q*bert status for Killscreen. The environment is set up and no agent is trained. Shows screenshots, what is read from memory, how the game behaves and why the speech is wrong. Blue arcade styling.">
+<meta name="description" content="Q*bert in Killscreen: the environment is set up and no agent is trained on it yet. How the game behaves, and why its speech is wrong.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <details class="menu">
+      <summary>Games <span>Q*bert</span></summary>
+      <ul>
+        <li><a href="pac-man.html">Pac-Man</a></li>
+        <li><a href="donkey-kong.html">Donkey Kong</a></li>
+        <li><a href="qbert.html" aria-current="page">Q*bert</a></li>
+        <li><a href="burgertime.html">BurgerTime</a></li>
+        <li><a href="donkey-kong-jr.html">Donkey Kong Jr.</a></li>
+        <li><a href="frogger.html">Frogger</a></li>
+        <li><a href="centipede.html">Centipede</a></li>
+        <li><a href="ms-pac-man.html">Ms. Pac-Man</a></li>
+      </ul>
+    </details>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>Q*bert</h1>
+    <p>Q*bert is the third game. It is set up to play, but no agent has been trained on it.</p>
+    <p class="note">As of Dec 22, 2026.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What it looks like</h2>
+  <ul class="shots">
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 1, with Coily the snake next to Q*bert on the right side of the pyramid and two red balls" src="img/qbert-coily.png"><b>Coily follows</b><span>The snake is the one enemy that follows Q*bert.</span></li>
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 2, with Q*bert on a disc off the right edge of the pyramid and Coily at the edge" src="img/qbert-disc.png"><b>On a disc</b><span>He has hopped off the edge onto one of the discs.</span></li>
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 3, with two purple side walkers, a purple ball, and Q*bert near the bottom left" src="img/qbert-ugg-and-wrongway.png"><b>Ugg and Wrongway</b><span>These two walk on the sides of the cubes.</span></li>
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 2 round 1, with a green enemy and Coily near the top of the pyramid and two purple enemies at the bottom right" src="img/qbert-slick.png"><b>Slick</b><span>The green one at the top. Slick or Sam pays 300 points.</span></li>
+  </ul>
+  <p class="note">All four screens are from play by a rough look-ahead player, not a trained agent. That player is not part of the repository.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>What is set up</h2>
+    <p>The game definition lives in <code>games/qbert.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and round, the colour of all 28 cubes and the target, the discs, Q*bert's cube and hop timer, and ten enemy slots with kind and position.</p>
+    <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 101 ± 14 over 20 games and never clears a round.</p>
+    <p>Not done: there is no view made for Q*bert like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+  </div>
+  <div>
+    <h2>The speech is wrong, on purpose</h2>
+    <p>MAME will not start Q*bert without the ROM inside its speech chip, which has no authorized source. Killscreen puts a blank file in its place, so the speech comes out wrong.</p>
+    <p>The program that runs the game does not use that ROM. Three games played the same with random bytes in its place. You still need your own <code>qbert</code> ROM set.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>How the game behaves</h2>
+  <div class="two log">
+    <p><b>Almost no luck</b> The random number starts the same every game, so the same moves meet the same enemies. Repeated moves and a random start delay provide the variety.</p>
+    <p><b>Hops are slow</b> A hop takes 35 frames: 25 in the air, then 10 until the next can start. Input during a hop is ignored, so at four frames a step most steps do nothing.</p>
+    <p><b>Finished cubes can come undone</b> From level 3 on, hopping on a finished cube changes it back. On level 3 the cube then pays 25 points again each time, so an agent paid only for score could keep collecting there.</p>
+    <p><b>No kill screen in the round counter</b> Four rounds make a level. After level 9 round 4, level 9 repeats.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>

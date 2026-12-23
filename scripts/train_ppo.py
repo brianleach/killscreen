@@ -11,8 +11,11 @@ import argparse
 import json
 import shutil
 import time
+from functools import partial
 from pathlib import Path
 
+from killscreen.dkong_rivet_route import RivetScreen
+from killscreen.dkong_rivet_view import rivet_feature_count
 from killscreen.dkong_route import BarrelScreen
 from killscreen.env import resolve_game
 from killscreen.eval import (
@@ -23,7 +26,14 @@ from killscreen.eval import (
     parse_seeds,
 )
 from killscreen.features import dkong_feature_count, feature_count
-from killscreen.ppo import PPOConfig, auto_device, load_checkpoint, save_checkpoint, train
+from killscreen.ppo import (
+    PPOConfig,
+    auto_device,
+    join_checkpoints,
+    load_checkpoint,
+    save_checkpoint,
+    train,
+)
 from killscreen.vec import make_vector_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +46,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
     parser.add_argument(
-        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze", "dkong"]
+        "--obs-mode",
+        default="pixels+ram",
+        choices=["pixels", "pixels+ram", "maze", "dkong", "rivets"],
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -70,6 +82,21 @@ def main() -> None:
         action="store_true",
         help="Donkey Kong: train on the first screen alone, paid for following the way up",
     )
+    parser.add_argument(
+        "--rivet-screen",
+        type=Path,
+        metavar="ARRIVALS",
+        help="Donkey Kong: train on the rivet screen alone, from the states in this folder",
+    )
+    parser.add_argument(
+        "--partly-cleared",
+        type=float,
+        default=0.5,
+        help="with --rivet-screen: share of episodes that start with some rivets taken",
+    )
+    parser.add_argument(
+        "--barrel-net", help="with --rivet-screen: checkpoint that plays the barrels in the gate"
+    )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument(
@@ -89,6 +116,25 @@ def main() -> None:
     game_def = resolve_game(args.game)
     if args.barrel_screen and "mario_x" not in game_def.ram:
         raise SystemExit(f"--barrel-screen is for Donkey Kong, not {game_def.name}")
+    if len({args.obs_mode == "rivets", bool(args.rivet_screen), bool(args.barrel_net)}) > 1:
+        raise SystemExit("--obs-mode rivets, --rivet-screen and --barrel-net go together")
+    if args.rivet_screen and args.barrel_screen:
+        raise SystemExit("train on --barrel-screen or --rivet-screen, not both")
+    wrapper = BarrelScreen if args.barrel_screen else None
+    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
+    if args.rivet_screen:
+        arrivals = sorted(args.rivet_screen.glob("*.sta"))
+        if not arrivals:
+            raise SystemExit(f"no saved arrivals in {args.rivet_screen}: run save_arrivals.py")
+        wrapper = partial(RivetScreen, arrivals=arrivals, partly=args.partly_cleared)
+        if Path(args.barrel_net).resolve() == champion_path.resolve():
+            # A promoted candidate is a joined checkpoint, which cannot be joined again.
+            raise SystemExit(
+                f"--barrel-net is {champion_path}, which the gate may overwrite: give a copy"
+            )
+        barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
+        if barrel_mode != "dkong":
+            raise SystemExit(f"--barrel-net plays from {barrel_mode}, not dkong")
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
     )
@@ -118,13 +164,12 @@ def main() -> None:
         log_file.write(json.dumps(record) + "\n")
         log_file.flush()
 
-    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
     if champion_path.exists():
         # Found out now, not by the first gate hours into the run.
         _, champion_meta = load_checkpoint(str(champion_path))
-        if champion_meta["obs_mode"] == "dkong" and champion_meta["obs_shape"] != [
-            dkong_feature_count()
-        ]:
+        shape = champion_meta["obs_shape"]
+        barrels = shape["dkong"] if isinstance(shape, dict) else shape
+        if champion_meta["obs_mode"].startswith("dkong") and barrels != [dkong_feature_count()]:
             raise SystemExit(f"{champion_path} plays from an older dkong view: move it away")
 
     run_meta = {
@@ -136,6 +181,8 @@ def main() -> None:
         "downscale": args.downscale,
         "obs_shape": [dkong_feature_count()]
         if args.obs_mode == "dkong"
+        else [rivet_feature_count()]
+        if args.obs_mode == "rivets"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [args.stack_frames, obs_h, obs_w],
@@ -166,6 +213,11 @@ def main() -> None:
     def on_checkpoint(step: int, model, cfg: PPOConfig) -> None:
         cand_path = ckpt_dir / f"step_{step:07d}.pt"
         save_checkpoint(str(cand_path), model, cfg, meta=run_meta)
+        if args.rivet_screen:
+            # The gate plays full games, which need the barrel net too.
+            nets = {"dkong": args.barrel_net, "rivets": str(cand_path)}
+            cand_path = ckpt_dir / f"step_{step:07d}_joined.pt"
+            join_checkpoints(nets, str(cand_path))
         candidate = eval_checkpoint(cand_path, str(cand_path.relative_to(ROOT)))
         champion = None
         champion_label = None
@@ -212,7 +264,7 @@ def main() -> None:
         return make_vector_env(
             args.game,
             num_envs=args.num_envs,
-            wrapper=BarrelScreen if args.barrel_screen else None,
+            wrapper=wrapper,
             obs_mode=args.obs_mode,
             frame_skip=args.frame_skip,
             stack_frames=args.stack_frames,
