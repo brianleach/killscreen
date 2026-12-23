@@ -193,7 +193,12 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path, view, values):
     plan_games = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plan_games)
     settings = {"policy": None, "policy_share": 0.0, "hide_luck": False}
-    settings |= {"barrel_level": None, "elevator_level": None, "maze_view": view}
+    settings |= {
+        "barrel_level": None,
+        "elevator_level": None,
+        "conveyor_level": None,
+        "maze_view": view,
+    }
     plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert rows[view].shape == (12, values)

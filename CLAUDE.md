@@ -313,7 +313,12 @@ Verified API details (0.289):
   115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
   Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
 - Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
-  quote the 95 alone. No net plays the conveyors, where every game past level 3's barrels ends.
+  quote the 95 alone.
+- With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
+  (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
+  cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
+  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/5, 4-3 3/0
+  (5 reached level 4's second barrel screen and 3 cleared it).
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -388,6 +393,9 @@ Verified API details (0.289):
   planner's scores, so `--score-temperature` does nothing), weights rows in mid-jump 0.1,
   teaches the critic the `--barrel-screen` reward cut at lost lives, and keeps the actor
   and the critic that did best on the held-out games. `--examples` takes several folders.
+  It does so for every Donkey Kong screen and view. A merge had narrowed that to `dkong` and the
+  rivets for a few hours of Dec 23; no kept net was made then (the logs of the elevator and
+  conveyor copies show the best being kept).
 - `run_episode` records `first_screen_lives` (lives when the first screen is cleared,
   else None); `summarize` and `eval_policy.py` report `first_screen_clears`,
   `first_screen_two_plus_lives` and `first_screen_clean` from it.
@@ -599,6 +607,31 @@ Verified API details (0.289):
   cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge (measured before the
   view left out springs that do not show yet). With three lives it cleared 40 of 40 on level 2 and
   24 of 24 on level 3, losing 3 of 43 and 6 of 30 lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
+- On paper that ledge can be crossed. A table of the best moves against springs every 15 steps
+  (their exact paths, entry places at random, sticky actions, no jumps, fireballs or lifts) gets
+  from R10 to the last ladder in 84 to 99% of tries within 200 steps, 41 to 77% within 100 and none
+  within 50. The planner looks 40 steps ahead. Not tried in the game.
+- Conveyors (screen 2, first on level 3): `dkong_conveyor_route` (map, belts, side ladders, cost
+  of the way up), `dkong_conveyor_forecast` (17 plans played 120 frames ahead, and `Rules`, which
+  plays by it alone), `dkong_conveyor_view` (`obs_mode="conveyors"`, 342 values; add new ones only
+  as a part at the end, and `PLANS` are values too), `dkong_conveyor_planner`. In a joined mode
+  `conveyors` comes just before `elevators` and needs it.
+- A record's bytes +9 and +$0A are its size, which the game adds to Mario's: a pie kills from 12 px
+  off sideways, a fireball from 7. A pie written into an empty slot without them kills from 8.
+- The lower belt turns every 510 frames. The middle ones run to the oil while Mario is above about
+  y 196 and turn every 384 below. A side ladder is up for 256 frames, sinks for 122 to 124, stays down as
+  long as luck has it (2 to 124 frames in 257 cases, half of them 20 or less) and rises for 68.
+  RAM holds a new pie for up to 6 frames before it shows; the view leaves
+  it out.
+- Teach that net only from a planner whose plain way is the rules. With another plain way the two
+  differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
+  with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 (test), 164000-164099 (practice),
+  180000-181079 and 184000-186079 (recorded games).
+- The kept net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`) cleared
+  182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives a game.
+  Its view holds clocks that are not drawn (`belt_count`, the side ladders' `count`, `difficulty`).
+  `pretrain.py --conveyor-screen` counts moves that do nothing on a
+  ladder as noop.
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in

@@ -11,7 +11,7 @@ up to the next lost life, and the actor always copies the recorded action. The s
 actor and critic are each the ones that did best on the held-out games. --barrel-view picks
 one of the wider barrel views. --rivet-screen
 trains one for the rivet screen in the same way, from its rows of the same games, and
---elevator-screen one for the elevator screen.
+--elevator-screen or --conveyor-screen one for that screen.
 
 A folder with a `learn.npy` is a part of a game: only its rows marked True teach the actor, and
 none teach the critic, as what followed is not known.
@@ -29,6 +29,8 @@ import numpy as np
 import torch
 from torch import nn
 
+from killscreen.dkong_conveyor_route import conveyor_reward, on_conveyors
+from killscreen.dkong_conveyor_view import ConveyorView
 from killscreen.dkong_elevator_route import elevator_reward, on_elevators
 from killscreen.dkong_elevator_view import ElevatorView
 from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
@@ -115,6 +117,30 @@ def elevator_screen_rows(
     return {"elevators": seen, "returns": returns, "live": live, "weight": weight}
 
 
+def conveyor_screen_rows(
+    states: list[dict[str, int]], actions: np.ndarray, held: np.ndarray, gamma: float
+) -> dict[str, np.ndarray]:
+    view = ConveyorView()
+    seen = np.stack([view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)])
+    live = np.array([on_conveyors(s) for s in states[:-1]])
+    total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
+    for i in reversed(np.flatnonzero(live)):
+        reward, over = conveyor_reward(states[i], states[i + 1])
+        total = reward + (0.0 if over else gamma * total)
+        returns[i] = total
+    # The planner waits on a ladder with any move that does nothing there. As six labels against
+    # one for "up", waiting is never the commonest, and the net climbs into what it sees coming.
+    climbing = np.array([bool(s["mario_on_ladder"]) for s in states[:-1]])
+    waits = climbing & ~np.isin(actions, [MOVES.index("up"), MOVES.index("down")])
+    return {
+        "conveyors": seen,
+        "actions": np.where(waits, MOVES.index("noop"), actions),
+        "returns": returns,
+        "live": live,
+        "weight": jump_weights(states),
+    }
+
+
 def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str, np.ndarray]:
     view = FroggerView()
     seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
@@ -130,6 +156,7 @@ def load_game_rows(
     rivet_screen: bool,
     barrel_view: str,
     elevator_screen: bool,
+    conveyor_screen: bool,
 ) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
@@ -148,6 +175,9 @@ def load_game_rows(
                 f"{folder} was recorded without the held actions the elevator view needs"
             )
         return {**rows, **elevator_screen_rows(states, rows["held"], gamma), "level": level}
+    if conveyor_screen:
+        seen = conveyor_screen_rows(states, rows["actions"], rows["held"], gamma)
+        return {**rows, **seen, "level": level}
     if "mario_x" in keys and "frames" not in rows:
         if barrel_view != "dkong" and "held" not in rows:
             raise SystemExit(f"{folder} was recorded without the held actions {barrel_view} needs")
@@ -250,6 +280,11 @@ def main() -> None:
         action="store_true",
         help="Donkey Kong: train on the elevator screen instead of the barrels",
     )
+    screen.add_argument(
+        "--conveyor-screen",
+        action="store_true",
+        help="Donkey Kong: train on the conveyor screen instead of the barrels",
+    )
     parser.add_argument(
         "--barrel-view",
         choices=list(BARREL_VIEWS),
@@ -279,6 +314,7 @@ def main() -> None:
             rivet_screen=args.rivet_screen,
             barrel_view=args.barrel_view,
             elevator_screen=args.elevator_screen,
+            conveyor_screen=args.conveyor_screen,
         )
         for f in folders
     ]
@@ -290,13 +326,13 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     # A saved dkong.npy holds an old view, so the other screens come first.
-    kinds = ("maze_ahead", "maze", "rivets", "elevators", *BARREL_VIEWS, "frogger")
+    kinds = ("maze_ahead", "maze", "rivets", "elevators", "conveyors", *BARREL_VIEWS, "frogger")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(
             f"examples mix {feature_kind}-view games and frame games: train on one kind"
         )
-    dkong = feature_kind in ("rivets", "elevators", *BARREL_VIEWS)
+    dkong = feature_kind in ("rivets", "elevators", "conveyors", *BARREL_VIEWS)
     columns = ("actions", "scores", "returns", "live", "level", "learn", "whole")
     columns += ("weight",) if dkong else ()
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
@@ -415,7 +451,7 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
-    keeps_best = feature_kind in ("rivets", "dkong", "frogger")
+    keeps_best = dkong or feature_kind == "frogger"
     if keeps_best:
         keep_best(0)
     for update in range(1, args.updates + 1):

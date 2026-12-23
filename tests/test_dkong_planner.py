@@ -282,7 +282,12 @@ def _plan_games():
 @needs_rom
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
     settings = {"policy": None, "policy_share": 0.0, "hide_luck": False}
-    settings |= {"barrel_level": None, "elevator_level": None, "maze_view": "maze"}
+    settings |= {
+        "barrel_level": None,
+        "elevator_level": None,
+        "conveyor_level": None,
+        "maze_view": "maze",
+    }
     _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
@@ -355,6 +360,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     monkeypatch.setattr(module, "DkongPlanner", barrel_planner)
     monkeypatch.setattr(module, "RivetPlanner", lambda env, seed: planner("rivets", 1))
     monkeypatch.setattr(module, "ElevatorPlanner", elevator_planner)
+    monkeypatch.setattr(module, "ConveyorPlanner", lambda env, seed, sees_luck: planner("pies", 6))
     if "view" in options:
         policy = (lambda obs: 5, options["view"])
 
@@ -364,7 +370,10 @@ def _recorded(tmp_path, monkeypatch, script, **options):
 
         monkeypatch.setattr(module, "load_policy", load_policy)
     settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
-    settings |= {key: options.get(key) for key in ("barrel_level", "elevator_level", "hide_luck")}
+    settings |= {
+        key: options.get(key)
+        for key in ("barrel_level", "elevator_level", "conveyor_level", "hide_luck")
+    }
     settings["maze_view"] = "maze"
     log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
     return log
@@ -413,6 +422,15 @@ def test_the_elevators_of_a_level_are_recorded_alone_until_the_clear(tmp_path, m
     assert not log.elevators_see_luck
     assert log.played == [3, 3, 3]
     assert log.result["events"] == [["died", 2, 0, 1], ["cleared_elevators", 2, 2, 2]]
+
+
+def test_the_conveyors_of_a_level_are_recorded_alone_until_the_clear(tmp_path, monkeypatch):
+    start = _state(60, 240, level=3, screen=2)
+    script = [start, start, start | {"step": 0x16}, start]
+    log = _recorded(tmp_path, monkeypatch, script, conveyor_level=3, view="conveyors")
+    assert log.started == (3, 2) and log.views[0] == "conveyors"
+    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [6, 6]
+    assert log.result["events"] == [["cleared_conveyors", 3, 3, 1]]
 
 
 def test_an_elevator_policy_plays_only_games_of_that_screen(tmp_path, monkeypatch):
