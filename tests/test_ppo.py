@@ -100,7 +100,7 @@ def _vector_checkpoint(path, obs_mode, values, **meta):
     return model
 
 
-@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide"])
+@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide", "dkong_levels"])
 def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path, barrels):
     one = _vector_checkpoint(tmp_path / "one.pt", barrels, 6, stack_frames=4, downscale="area")
     two = _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, extra=1)
@@ -131,14 +131,63 @@ def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path, barrels):
     assert torch.allclose(logits[2], two.actor(torch.ones(1, 9))[0], atol=1e-6)
 
 
-def test_join_nets_refuses_a_rivet_net_for_the_barrels(tmp_path, monkeypatch):
-    path = Path(__file__).resolve().parents[1] / "scripts" / "join_nets.py"
-    _vector_checkpoint(tmp_path / "two.pt", "rivets", 9)
+def _join_nets(monkeypatch, tmp_path, **nets):
     argv = ["join_nets.py", "--out", str(tmp_path / "both.pt")]
-    argv += ["--barrels", str(tmp_path / "two.pt"), "--rivets", str(tmp_path / "two.pt")]
+    for flag, name in nets.items():
+        argv += [f"--{flag.replace('_', '-')}", str(tmp_path / name)]
     monkeypatch.setattr("sys.argv", argv)
+    path = Path(__file__).resolve().parents[1] / "scripts" / "join_nets.py"
+    runpy.run_path(str(path), run_name="__main__")
+
+
+def test_join_nets_refuses_a_rivet_net_for_the_barrels(tmp_path, monkeypatch):
+    _vector_checkpoint(tmp_path / "two.pt", "rivets", 9)
     with pytest.raises(SystemExit, match="plays from rivets, not a barrel view"):
-        runpy.run_path(str(path), run_name="__main__")
+        _join_nets(monkeypatch, tmp_path, barrels="two.pt", rivets="two.pt")
+
+
+def test_a_third_net_plays_the_later_barrel_screens(tmp_path, monkeypatch):
+    first = _vector_checkpoint(tmp_path / "first.pt", "dkong_wide", 6)
+    later = _vector_checkpoint(tmp_path / "later.pt", "dkong_levels", 8)
+    rivets = _vector_checkpoint(tmp_path / "rivets.pt", "rivets", 9)
+    _join_nets(
+        monkeypatch, tmp_path, barrels="first.pt", later_barrels="later.pt", rivets="rivets.pt"
+    )
+    joined, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+dkong_levels+rivets"
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        obs = {
+            name: rng.normal(size=n).astype(np.float32)
+            for name, n in (("dkong_wide", 6), ("dkong_levels", 8), ("rivets", 9))
+        }
+        turns = [
+            greedy_action(joined, obs | {"turn": np.array([turn], dtype=np.float32)})
+            for turn in range(4)
+        ]
+        alone = [
+            greedy_action(net, seen)
+            for net, seen in zip((first, later, rivets), obs.values(), strict=True)
+        ]
+        assert turns == [0, *alone]
+    _vector_checkpoint(tmp_path / "elevators.pt", "elevators", 7)
+    four = {"barrels": "first.pt", "later_barrels": "later.pt", "rivets": "rivets.pt"}
+    _join_nets(monkeypatch, tmp_path, **four, elevators="elevators.pt")
+    _, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+dkong_levels+elevators+rivets"
+    assert list(meta["obs_shape"].values()) == [[6], [8], [7], [9]]
+    _vector_checkpoint(tmp_path / "conveyors.pt", "conveyors", 5)
+    five = {**four, "conveyors": "conveyors.pt"}
+    _join_nets(monkeypatch, tmp_path, **five, elevators="elevators.pt")
+    _, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+dkong_levels+conveyors+elevators+rivets"
+    with pytest.raises(SystemExit, match="needs --elevators"):
+        _join_nets(monkeypatch, tmp_path, **five)
+    for wrong in ("first.pt", "later.pt"):
+        with pytest.raises(SystemExit, match="no wider than --barrels' view"):
+            _join_nets(
+                monkeypatch, tmp_path, barrels="later.pt", later_barrels=wrong, rivets="rivets.pt"
+            )
 
 
 def test_nets_that_do_not_fit_together_are_not_joined(tmp_path):

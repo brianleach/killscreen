@@ -24,6 +24,7 @@ from killscreen.eval import (
     random_policy,
     summarize,
 )
+from killscreen.features import BARREL_VIEWS
 from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +72,7 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide", "frogger", "qbert"],
+        choices=["pixels", "pixels+ram", "maze", "maze_ahead", *BARREL_VIEWS, "frogger", "qbert"],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -173,6 +174,9 @@ def main() -> None:
             f"with 2+ lives {summary['first_screen_two_plus_lives']}  "
             f"clean {summary['first_screen_clean']}"
         )
+    for name, reached in summary["reached_by_screen"].items():
+        cleared = summary["cleared_by_screen"][name]
+        print(f"level-screen {name}: reached {reached}, cleared {cleared}")
     print(
         f"return         mean {summary['mean_return']:.1f}  "
         f"per-seed highest {unit}s: {[e['highest_level'] for e in summary['episodes']]}"

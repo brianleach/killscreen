@@ -159,6 +159,20 @@ def test_a_try_plays_its_set_moves_then_walks_unless_the_last_action_sticks(
     assert env.held == _inputs(*held)
 
 
+def test_only_a_planner_kept_from_the_luck_draws_a_random_number_for_each_try(monkeypatch):
+    monkeypatch.setattr(dkong_planner, "HORIZON", 1)
+    start = _state(100, 240)
+    for sees_luck in (True, False):
+        env, written = _Scripted(start, [start] * 20), []
+        env._bridge.write = written.append
+        planner = DkongPlanner(env, seed=0, sees_luck=sees_luck)
+        for _ in range(5):
+            planner._play((0, []), "noop", start)
+        assert len(written) == (0 if sees_luck else 5)
+        assert all(list(draw) == [0x6018] for draw in written)
+    assert len({draw[0x6018] for draw in written}) > 1
+
+
 def test_a_try_does_not_jump_a_barrel_it_saw_roll_away(monkeypatch):
     monkeypatch.setattr(dkong_planner, "HORIZON", 2)
     start, later = _state(100, 240, barrel=(110, 238)), _state(100, 240, barrel=(120, 238))
@@ -225,14 +239,15 @@ def test_other_screens_are_refused():
 
 
 @needs_rom
-def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be():
+@pytest.mark.parametrize("sees_luck", [True, False])
+def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be(sees_luck):
     planned = KillscreenEnv("dkong", obs_mode="dkong")
     plain = KillscreenEnv("dkong", obs_mode="dkong", sticky_action_prob=0.0)
     ram = (0x6000, 0xC00)
     try:
         planned.reset(seed=1)
         plain.reset(seed=1)
-        planner = DkongPlanner(planned, seed=1, plans=2)
+        planner = DkongPlanner(planned, seed=1, plans=2, sees_luck=sees_luck)
         plans = 0
         for _ in range(12):
             held = planned.game.actions[planned._last_action].name
@@ -266,7 +281,14 @@ def _plan_games():
 
 @needs_rom
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
-    _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0)
+    settings = {"policy": None, "policy_share": 0.0, "hide_luck": False}
+    settings |= {
+        "barrel_level": None,
+        "elevator_level": None,
+        "conveyor_level": None,
+        "maze_view": "maze",
+    }
+    _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
     assert rows["states"].shape == (8, len(GAME.state_keys()))
@@ -280,7 +302,8 @@ def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
 
 def _recorded(tmp_path, monkeypatch, script, **options):
     """Records a game whose env goes through the states in `script`, with a barrel planner that
-    always wants to go right and a rivet planner that always wants to go left."""
+    always wants to go right, a rivet planner that always wants to go left and an elevator planner
+    that always wants to go up."""
     log = SimpleNamespace(held=[], forgotten=[], played=[], modes=[])
 
     class Env:
@@ -319,14 +342,39 @@ def _recorded(tmp_path, monkeypatch, script, **options):
             scores={"right": 1.0},
         )
 
+    def barrel_planner(env, seed, sees_luck):
+        log.sees_luck = sees_luck
+        return planner("barrels", 2)
+
+    def elevator_planner(env, seed, sees_luck):
+        log.elevators_see_luck = sees_luck
+        return planner("elevators", 3)
+
+    def start_at(env, level, screen):
+        log.started = (level, screen)
+        return np.zeros(3), env._info()
+
     module = _plan_games()
     monkeypatch.setattr(module, "KillscreenEnv", Env)
-    monkeypatch.setattr(module, "DkongPlanner", lambda env, seed: planner("barrels", 2))
+    monkeypatch.setattr(module, "start_at", start_at)
+    monkeypatch.setattr(module, "DkongPlanner", barrel_planner)
     monkeypatch.setattr(module, "RivetPlanner", lambda env, seed: planner("rivets", 1))
+    monkeypatch.setattr(module, "ElevatorPlanner", elevator_planner)
+    monkeypatch.setattr(module, "ConveyorPlanner", lambda env, seed, sees_luck: planner("pies", 6))
     if "view" in options:
         policy = (lambda obs: 5, options["view"])
-        monkeypatch.setattr(module, "load_policy", lambda path, views: policy)
+
+        def load_policy(path, views):
+            log.views = views
+            return policy
+
+        monkeypatch.setattr(module, "load_policy", load_policy)
     settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
+    settings |= {
+        key: options.get(key)
+        for key in ("barrel_level", "elevator_level", "conveyor_level", "hide_luck")
+    }
+    settings["maze_view"] = "maze"
     log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
     return log
 
@@ -356,8 +404,54 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_level_is_cleared(tmp
     assert log.held == [4] * 5
 
 
+def test_one_barrel_screen_of_a_later_level_is_recorded_alone(tmp_path, monkeypatch):
+    start = _state(100, 240, level=2)
+    script = [start, start, start | {"screen": 3}, start | {"screen": 3}, start]
+    log = _recorded(tmp_path, monkeypatch, script, barrel_level=2, hide_luck=True)
+    assert log.started == (2, 1)
+    assert not log.sees_luck
+    assert log.result["events"] == [["cleared_barrels", 2, 3, 1]]
+    assert log.result["steps"] == 2
+
+
+def test_the_elevators_of_a_level_are_recorded_alone_until_the_clear(tmp_path, monkeypatch):
+    start = _state(27, 224, level=2, screen=3)
+    script = [start, start, start | {"lives": 2}, start | {"step": 0x16, "lives": 2}, start]
+    log = _recorded(tmp_path, monkeypatch, script, elevator_level=2, hide_luck=True)
+    assert log.started == (2, 3)
+    assert not log.elevators_see_luck
+    assert log.played == [3, 3, 3]
+    assert log.result["events"] == [["died", 2, 0, 1], ["cleared_elevators", 2, 2, 2]]
+
+
+def test_the_conveyors_of_a_level_are_recorded_alone_until_the_clear(tmp_path, monkeypatch):
+    start = _state(60, 240, level=3, screen=2)
+    script = [start, start, start | {"step": 0x16}, start]
+    log = _recorded(tmp_path, monkeypatch, script, conveyor_level=3, view="conveyors")
+    assert log.started == (3, 2) and log.views[0] == "conveyors"
+    assert np.load(tmp_path / "5" / "actions.npy").tolist() == [6, 6]
+    assert log.result["events"] == [["cleared_conveyors", 3, 3, 1]]
+
+
+def test_an_elevator_policy_plays_only_games_of_that_screen(tmp_path, monkeypatch):
+    start = _state(27, 224, level=2, screen=3)
+    options = {"elevator_level": 2, "view": "elevators"}
+    log = _recorded(tmp_path / "a", monkeypatch, [start] * 3, **options)
+    assert log.modes == ["elevators"] and log.played == [5, 5]
+    assert np.load(tmp_path / "a" / "5" / "actions.npy").tolist() == [3, 3]
+    assert "elevators" in log.views and "dkong" not in log.views
+    log = _recorded(tmp_path / "b", monkeypatch, [_state(100, 240)] * 3, view="dkong")
+    assert "elevators" not in log.views
+
+
 @pytest.mark.parametrize(
-    ("view", "on_rivets"), [("dkong", 1), ("dkong+rivets", 5), ("dkong_wide+rivets", 5)]
+    ("view", "on_rivets"),
+    [
+        ("dkong", 1),
+        ("dkong+rivets", 5),
+        ("dkong_wide+rivets", 5),
+        ("dkong_wide+dkong_levels+rivets", 5),
+    ],
 )
 def test_a_barrel_policy_leaves_the_rivets_to_the_planner(tmp_path, monkeypatch, view, on_rivets):
     start = _state(100, 240)

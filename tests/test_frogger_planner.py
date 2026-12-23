@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from frogger_board import GAME, board, rate
 
-from killscreen.frogger_planner import BEAT, MOVES, FroggerPlanner, Table
+from killscreen.frogger_planner import BEAT, HURRY, MOVES, FroggerPlanner, Table
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from plan_games import load_policy, play
@@ -78,10 +78,12 @@ def test_a_press_under_a_filled_bay_hops_once_the_river_carries_the_frog_out():
     unread = table.options(at, "up", read=False)
     assert unread["up"] == 0 and unread["noop"] == pytest.approx(0.75 * table.idle[at])
     assert table.options(at, "up")["up"] == table.idle_held[at]
-    # Five frames earlier the press is not read yet, but it sticks one time in four.
+    # Five frames earlier the press is not read yet, and is the last action when the step ends.
     before = Table(state | {"frog_x": 21, "log_top_0_x": 55, "log_top_1_x": 140}, 0.25, 400)
-    worth = before.options((0, 3, 21), "noop")
-    assert 0 < worth["up"] < worth["noop"] - 0.03
+    up = MOVES.index("up")
+    assert before.hops[up][0, 3, 21] == pytest.approx(HURRY * before.pressed[up][1, 3, 26])
+    best = max(before.options((1, 3, 26), "up", read=False).values())
+    assert best == pytest.approx(before.pressed[up][1, 3, 26]) and 0.74 < best < 0.75
 
 
 def test_the_planner_asks_the_game_whether_a_press_was_read(monkeypatch):
@@ -165,7 +167,14 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
-    result = play(1, game="frogger", out=tmp_path, max_steps=40, policy=None, policy_share=0.5)
+    settings = {"policy": None, "policy_share": 0.5, "hide_luck": False}
+    settings |= {
+        "barrel_level": None,
+        "elevator_level": None,
+        "conveyor_level": None,
+        "maze_view": "maze",
+    }
+    result = play(1, game="frogger", out=tmp_path, max_steps=40, **settings)
     assert result["steps"] == 40 and result["score"] > 600
     folder = tmp_path / "1"
     rows = {name: np.load(folder / f"{name}.npy") for name in ("actions", "held", "scores")}
