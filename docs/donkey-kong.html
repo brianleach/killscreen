@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Donkey Kong - Killscreen</title>
-<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on level 1, its barrel screen and its rivet screen, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
-<meta name="description" content="Donkey Kong status in Killscreen: two nets, one for each screen, clear level 1 in 95 of 100 test games. Level 2 is not cleared yet.">
+<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on levels 1 and 2 by screen, what each of the four nets does and sees, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
+<meta name="description" content="Donkey Kong status in Killscreen: four nets, switched by level and screen, clear level 2 in 145 of 200 full test games. No net plays the conveyors of level 3 yet.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -40,22 +40,88 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong</h1>
-    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best agent clears level 1 in 95 of 100 test games. Level 1 is two screens, and a net for each plays them. Level 2 is not cleared yet.</p>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best player clears level 2 in 145 of 200 full test games. It is four nets, switched by level and screen. Level 3 is not cleared yet.</p>
     <p class="note">Results as of Dec 23, 2026. Donkey Kong is in progress.</p>
   </div>
 </div></section>
 
+<section class="band" id="level-2"><div class="in">
+  <h2>Level 2 falls in 145 of 200 games</h2>
+  <p>The final test was 200 full games from level 1 that the nets had never played, run once on Dec 23, 2026. The mark was 130, set before the test and after practice games had given 153 of 200. The standard error of either count is about 6 games.</p>
+  <table>
+    <thead><tr><th>screen</th><th>reached</th><th>cleared</th><th>lives lost there</th></tr></thead>
+    <tbody>
+      <tr><td>Level 1 barrels</td><td data-l="reached">200</td><td data-l="cleared">197</td><td data-l="lives lost there">91</td></tr>
+      <tr><td>Level 1 rivets</td><td data-l="reached">197</td><td data-l="cleared">187</td><td data-l="lives lost there">82</td></tr>
+      <tr><td>Level 2 barrels</td><td data-l="reached">187</td><td data-l="cleared">180</td><td data-l="lives lost there">85</td></tr>
+      <tr><td>Level 2 elevators</td><td data-l="reached">180</td><td data-l="cleared">170</td><td data-l="lives lost there">54</td></tr>
+      <tr><td><b>Level 2 rivets</b></td><td data-l="reached">170</td><td data-l="cleared"><b>145</b></td><td data-l="lives lost there">99</td></tr>
+      <tr><td>Level 3 barrels</td><td data-l="reached">145</td><td data-l="cleared">115</td><td data-l="lives lost there">113</td></tr>
+      <tr><td>Level 3 conveyors, which no net plays</td><td data-l="reached">115</td><td data-l="cleared">0</td><td data-l="lives lost there">263</td></tr>
+    </tbody>
+  </table>
+  <p>It scored 27,048 on average. Every game that got past level 3's barrels ended on the conveyors. No net has learned that screen.</p>
+  <p><b>Level 1 is cleared in about 92 of 100 games.</b> The same barrel and rivet nets cleared it in 95 of 100 in an earlier final test, in 187 of 200 here, and in 178 of the 200 practice games. The 95 alone would promise too much.</p>
+  <h3>One practice game, up to level 3</h3>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 2, with Mario in the air between the second lift and a ledge, and a fireball on the ladders below" src="img/donkey-kong-lift-jump.png"><b>Off the lift</b><span>Mario rides one lift up, crosses to the one going down, and jumps off it here.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 2, with Mario on the top ledge next to the last ladder and a spring in the air right above him" src="img/donkey-kong-spring.png"><b>Under a spring</b><span>A spring passes right over Mario, next to the last ladder.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen on level 2, with Mario at the last rivet and a fireball just beyond it on the same floor" src="img/donkey-kong-level-2-last-rivet.png"><b>The last rivet of level 2</b><span>The next step takes it and clears the level.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the conveyor screen on level 3, with Mario standing at the bottom right and three fireballs above him" src="img/donkey-kong-conveyors.png"><b>Level 3, the conveyors</b><span>No net knows this screen. Mario stands at the bottom right.</span></li>
+  </ul>
+  <p class="note">Practice seed 159115. It lost no life before the conveyors, and all of them there.</p>
+  <h3>Four nets, and what each one is</h3>
+  <p>There is one net for the elevators, one for the rivets and two for the barrels. The conveyors have none. The level and the screen decide which one plays. All of them play from views made from the game's memory, not from the screen.</p>
+  <p><b>Level 1 barrels.</b> The <a href="#barrels">barrel net</a> of Dec 22.</p>
+  <p><b>Later barrels.</b> Trained further on the barrel screens of levels 2 to 5.</p>
+  <p><b>Elevators.</b> A copy of a look-ahead planner. It is given the move of hand-written rules, which alone cleared 198 of 200 screens started directly, against its 200. So the rules do most of the work there.</p>
+  <p><b>Rivets.</b> The <a href="#level-1">rivet net</a>, trained on level 1 only. On level 2 it lost 99 lives, 84 of them to fireballs.</p>
+  <h3>What they know before a player can</h3>
+  <p><b>Barrels:</b> that Kong's next throw is a wild barrel, 12 steps before the screen shows it. Both barrel nets have this. The later one also gets the game's difficulty counter, which is not drawn but follows from the level and the time.</p>
+  <p><b>Rivets:</b> how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.</p>
+  <p><b>Elevators:</b> the same difficulty counter, and a new spring one frame early. The memory holds new springs up to 11 frames early and the fireballs' next turns, and the view leaves those out.</p>
+  <p>Hiding this has been tested on level 1 alone, where it made little or no difference. The numbers are in the sections below.</p>
+</div></section>
+
+<section class="band soft" id="later-screens"><div class="in">
+  <h2>The later screens on their own</h2>
+  <p>These are direct starts, not full games: the game is sent to one screen of a level, with three lives.</p>
+  <h3>The first barrel screen of levels 2 to 5</h3>
+  <table>
+    <thead><tr><th>level</th><th>cleared</th><th>mark set beforehand</th><th>no life lost</th></tr></thead>
+    <tbody>
+      <tr><td>Level 2</td><td data-l="cleared"><b>189 of 200</b></td><td data-l="mark set beforehand">170</td><td data-l="no life lost">118</td></tr>
+      <tr><td>Level 3</td><td data-l="cleared"><b>179 of 200</b></td><td data-l="mark set beforehand">140</td><td data-l="no life lost">101</td></tr>
+      <tr><td>Level 4</td><td data-l="cleared"><b>174 of 200</b></td><td data-l="mark set beforehand">100</td><td data-l="no life lost">90</td></tr>
+      <tr><td>Level 5</td><td data-l="cleared"><b>174 of 200</b></td><td data-l="mark set beforehand">100</td><td data-l="no life lost">103</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The final test, run once on Dec 23, 2026. Levels 4 and 5 show the barrels again later, which was not measured.</p>
+  <p>The net that knows only level 1 cleared 50 of 100 practice starts on level 2 and none on levels 3 to 5, where the first wild barrel took every life. The new net copied some planner games and was then trained on the later levels. The last 6 million steps of that took level 3 from 50 to 93 of 100 practice starts and level 4 from 30 to 80.</p>
+  <h3>The elevators</h3>
+  <table>
+    <thead><tr><th>level 2 elevators</th><th>cleared</th><th>no life lost</th><th>lives lost</th></tr></thead>
+    <tbody>
+      <tr><td>The net</td><td data-l="cleared"><b>200 of 200</b></td><td data-l="no life lost">168</td><td data-l="lives lost">38</td></tr>
+      <tr><td>Hand-written rules, no net</td><td data-l="cleared">198 of 200</td><td data-l="no life lost">159</td><td data-l="lives lost">52</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Run once on Dec 23, 2026. The difference in lives lost is within chance.</p>
+  <p>On level 3 the same net cleared 35 of 40. Level 4's elevators are not solved: the net cleared 1 of 40, and the look-ahead planner does not get past the springs on the top ledge there either.</p>
+  <p>An earlier four-net player, with an older later-barrel net and the first rivet net, cleared level 2 in 24 of 100 full games on the same day.</p>
+</div></section>
+
 <section class="band" id="level-1"><div class="in">
-  <h2>Level 1 falls in 95 of 100 games</h2>
-  <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets. Both play from views made from the game's memory, not from the screen.</p>
-  <p>The final test was 100 games the nets had never played, run once. The mark set beforehand was 60. The pair reached the rivets in 99 games and cleared level 1 in 95: 83 with two or more of the three starting lives, and 61 without losing one. It lost 34 lives on the barrels and 27 on the rivets, 21 of those to fireballs, 4 in gaps and 2 off a floor end.</p>
+  <h2>The rivet net: level 1 in 95 of 100</h2>
+  <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets.</p>
+  <p>The final test on Dec 23, 2026 was 100 games the nets had never played, run once. The mark set beforehand was 60. The pair reached the rivets in 99 games and cleared level 1 in 95: 83 with two or more of the three starting lives, and 61 without losing one. It lost 34 lives on the barrels and 27 on the rivets, 21 of those to fireballs, 4 in gaps and 2 off a floor end.</p>
   <h3>One practice game on the rivets</h3>
   <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen with one rivet left, Mario in the air right above a fireball on the fourth floor, and four more fireballs around him" src="img/donkey-kong-fireball-jump.png"><b>Over a fireball</b><span>All five fireballs are out and one rivet is left.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen, with Mario on the top floor at the last rivet and a fireball under Kong" src="img/donkey-kong-last-rivet.png"><b>The last rivet</b><span>The next step takes it.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario and Pauline on the top floor under a heart, with Kong upside down on the fallen floors and a bonus of 3,200" src="img/donkey-kong-level-1-cleared.png"><b>Level 1 cleared</b><span>No life lost, with 3,200 bonus left.</span></li>
   </ul>
-  <p class="note">The new pair of nets on practice seed 145010.</p>
+  <p class="note">The pair of nets on practice seed 145010.</p>
   <h3>What the rivet net learned from</h3>
   <p>It started from an earlier net, not the one in the <a href="#rivets">first pair</a>, that had copied a look-ahead planner, and was trained further with three changes made at once, so how much each one helped is not known. It now sees the odds that standing, walking, jumping or climbing meets a fireball. Many of its training games start shortly before a lost life. And waiting too long without getting further costs it points in training.</p>
   <table>
@@ -68,14 +134,13 @@
     </tbody>
   </table>
   <p class="note">Practice games on seeds 145000-145299, which picked the net, all with the same barrel net. The gain over the earlier net is well outside chance. The lead over the other two checkpoints is not. Clears levelled off from about 2M steps.</p>
-  <p>The rivet view holds two counters a player cannot see: how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn. Which direction a fireball will pick is not in the view. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
-  <p>Next is level 2, which has barrels, elevators and rivets. No agent of ours plays the elevators yet.</p>
+  <p>The rivet view holds the two counters named <a href="#level-2">above</a>, but not which direction a fireball will pick. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
 </div></section>
 
-<section class="band soft"><div class="in">
+<section class="band soft" id="barrels"><div class="in">
   <h2>The barrels: the first screen in 99 of 100</h2>
   <p>The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>In a final test on 100 games it had never played, on Dec 22, 2026, the barrel net cleared the first screen in 99: 95 with two or more lives left, and 67 without losing one. The mark set before training was 85. It plays only this screen, and is the barrel half of the pair above. We have not tested it on later levels.</p>
+  <p>In a final test on 100 games it had never played, on Dec 22, 2026, the barrel net cleared the first screen in 99: 95 with two or more lives left, and 67 without losing one. The mark set before training was 85. It plays only level 1's barrels.</p>
   <table>
     <thead><tr><th>agent</th><th>seeds</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
     <tbody>
@@ -134,9 +199,9 @@
     </div>
     <div>
       <h3>What we tried</h3>
-      <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
+      <p>We added <code>jump_left</code> and <code>jump_right</code>, as the first action set could only jump in place. That alone was not enough.</p>
       <p>A raw RAM view gave the agent every barrel, fireball and ladder slot. Copying a good teacher from it cleared 0 of 100 games. A view of the route, with the next ladder, the distance left and the nearest barrels, cleared 29 from the same teacher games. Rounds where the agent played and the teacher corrected it took that to 50-60%, and PPO took it to about 80% on Dec 22, 2026.</p>
-      <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
+      <p>Public MARP recordings of high-score games go out of sync on MAME 0.289 and finish far below their listed scores, because the random numbers depend on CPU timing. They show routes, not exact moves.</p>
       <p>The hand-written teacher went up a broken ladder and stopped there. The look-ahead planner that replaced it tries moves from a save state before choosing one, and cleared 158 of 160 games. The agent plays without it. The first agent lost most lives at one ladder on the fourth girder. Showing the agent when barrels arrive and practising near lost lives took it from 157 to 192 of 200 practice games.</p>
     </div>
   </div>

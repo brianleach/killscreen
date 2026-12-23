@@ -409,6 +409,8 @@ def test_dkong_levels_view_says_where_wild_barrels_will_land():
     assert far[2] == pytest.approx(164 / 4 / 60, abs=0.03)
     assert far[4] == pytest.approx((206 - 150) / 120, abs=0.04)
     assert not _levels(_dkong_state(150, 238, barrels=((170, 212),)))[WILD:DROP].any()
+    held = {"level": 3, "barrel_0_wild": 1, "barrel_0_status": 2}
+    assert not _levels(_dkong_state(150, 238, barrels=((59, 77),), **held))[WILD:DROP].any()
 
 
 def test_dkong_levels_view_says_when_barrels_may_come_down_each_ladder():
