@@ -327,6 +327,9 @@ def test_dkong_wide_view_starts_with_the_dkong_view():
     state = _dkong_state(100, 206, barrels=((160, 209), (90, 176)), fireballs=((60, 236),))
     wide = _wide(state)
     assert len(wide) == dkong_wide_feature_count(ACTIONS) == HERE + 9
+    # The bottom girder has one ladder, so the other ladder's values are zeros.
+    bottom = _wide(_dkong_state())
+    assert len(bottom) == len(wide) and not bottom[OTHER:HERE].any()
     np.testing.assert_array_equal(wide[:WIDE], DkongView().observe(state))
 
 

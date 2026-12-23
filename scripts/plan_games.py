@@ -3,7 +3,8 @@
 Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
 action held at each. A Donkey Kong game stops once level 1 is cleared, as its two
-planners know no other screens than the barrels and the rivets.
+planners know no other screens than the barrels and the rivets. Frogger has one row for each
+time the frog can hop, also without its view, and stops when level 4 is cleared.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
@@ -29,9 +30,12 @@ from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import BARREL_VIEWS
+from killscreen.frogger_planner import BEAT, FroggerPlanner
+from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 
 TURN = 40
+FROGGER_LEVELS = 4
 
 
 def load_policy(path: Path, views: tuple[str, ...]):
@@ -49,13 +53,15 @@ def load_policy(path: Path, views: tuple[str, ...]):
 def play(
     seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
 ) -> dict:
-    dkong = "mario_x" in resolve_game(game).ram
+    dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = tuple(BARREL_VIEWS)
     joined = tuple(f"{view}+rivets" for view in barrels)
-    views = (*barrels, *joined) if dkong else ("maze",)
+    views = (*barrels, *joined) if dkong else ("frogger",) if frogger else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
-    env = KillscreenEnv(game, obs_mode=view)
-    planner = (DkongPlanner if dkong else Planner)(env, seed=seed)
+    timing = {"frame_skip": BEAT, "until_ready": True} if frogger else {}
+    env = KillscreenEnv(game, obs_mode=view, **timing)
+    kind = DkongPlanner if dkong else FroggerPlanner if frogger else Planner
+    planner = kind(env, seed=seed)
     rivet_planner = RivetPlanner(env, seed=seed) if dkong else None
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
@@ -71,6 +77,8 @@ def play(
             rivets = state["screen"] == RIVET_SCREEN
             live = on_rivets(state) if rivets else playing(state)
             judge = rivet_planner if rivets else planner
+        elif frogger:
+            rivets, live, judge = False, True, planner  # a step ends only when the frog can hop
         else:
             rivets = False
             live = state["level_substate"] == 3 and not state["death_flag"]
@@ -89,7 +97,11 @@ def play(
         obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
         level_cleared = info["level"] > state["level"]
-        if info["lives"] < state["lives"]:
+        if frogger:
+            dying = next((s for s in env.step_states if s["dying"]), None)
+            if dying:
+                events.append(["died", state["level"], cause_of_death(dying), step])
+        elif info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
             events.append(["died", info["level_display"], left, step])
         if dkong and state["screen"] == 1 and states[-1]["screen"] != 1:
@@ -97,7 +109,7 @@ def play(
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        if over or (dkong and level_cleared):
+        if over or (dkong and level_cleared) or (frogger and info["level"] > FROGGER_LEVELS):
             break
     env.close()
     folder = out / str(seed)
@@ -108,7 +120,7 @@ def play(
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
     }
-    if dkong:
+    if dkong or frogger:
         rows["held"] = np.array(held, dtype=np.int64)
     else:
         rows["maze"] = np.array(seen, dtype=np.float32)

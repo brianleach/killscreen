@@ -106,7 +106,6 @@ def main() -> None:
     parser.add_argument(
         "--start-prob",
         type=float,
-        default=0.5,
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
@@ -161,6 +160,8 @@ def main() -> None:
     if args.starts:
         if not args.barrel_screen:
             raise SystemExit("--starts needs --barrel-screen")
+        if args.start_prob is None:
+            raise SystemExit("--starts needs --start-prob")
         levels = [int(level) for level in args.levels.split(",")]
         wrapper = partial(
             BarrelStarts, starts=args.starts, start_prob=args.start_prob, levels=levels

@@ -407,7 +407,10 @@ def dkong_wide_feature_count(actions: int) -> int:
 
 class DkongWideView(DkongView):
     """DkongView's values, then what it leaves out: Mario's last move, what each barrel shown
-    is doing, and when barrels will pass over his next ladder and reach him."""
+    is doing, and when barrels will pass over his next ladder and reach him.
+
+    Kong's throw is ahead of the screen: RAM says a barrel is wild 48 frames before he lets
+    it go, and until then a wild throw looks like any other."""
 
     def __init__(self, actions: int) -> None:
         super().__init__()

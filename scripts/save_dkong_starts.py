@@ -5,7 +5,7 @@ and one at a random step of every life. The files hold the game's memory: never 
 
 Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/save_dkong_starts.py \
-      --policy checkpoints/dkong_champion.pt --seeds 250000-250299 --out data/dkong_starts
+      --policy checkpoints/dkong_champion.pt --seeds 250000-250249 --out data/dkong_starts
 """
 
 from __future__ import annotations
