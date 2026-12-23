@@ -150,6 +150,18 @@ def test_the_planner_keeps_its_table_until_the_board_changes():
     assert planner.table is not table
 
 
+def test_a_new_frog_with_a_full_clock_gets_a_new_table():
+    env = FakeEnv(board((120, 14), RAFTS, time_left=1))
+    planner = FroggerPlanner(env)
+    planner.choose(0)
+    assert planner.scores["up"] == 0
+    # An otter alone would have only the near future worked out, over a table that ends sooner.
+    otter = {"otter_state": 1, "otter_x": 5, "otter_y": 0x60}
+    env.last_state = env.last_state | otter | {"time_left": 60}
+    planner.choose(0)
+    assert planner.table.steps == 128 and planner.scores["up"] > 0.7
+
+
 def test_the_planner_needs_its_timing():
     env = FakeEnv(board())
     env.until_ready = False
