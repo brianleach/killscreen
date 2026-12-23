@@ -127,6 +127,19 @@ def test_a_start_that_is_no_longer_in_play_gives_a_whole_game(play):
     assert env.step(2)[1] == 1
 
 
+def test_a_seed_gives_a_whole_game(play):
+    env = play([EATEN] * 30 + [DEAD, EATEN], [START, EATEN], start_prob=1.0)
+    _steps(env, 30)
+    assert env.reset(seed=2)[1]["practice_start"] == 0
+    assert env.unwrapped.started[1] == "power on"
+
+
+def test_starts_are_drawn_from_the_states_still_kept(play):
+    env = play([START])
+    env.own = 3 * PacmanLives.KEPT
+    assert {env._own_start() for _ in range(1000)} == {f"own{n}" for n in range(PacmanLives.KEPT)}
+
+
 def test_without_a_lost_life_or_a_share_every_game_is_whole(play):
     env = play([START], [START], start_prob=1.0)
     assert env.reset()[1]["practice_start"] == 0

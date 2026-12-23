@@ -116,7 +116,7 @@ Verified API details (0.289):
   (targets, speeds, turning round when the clock says so). The last two values are scatter
   and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
   ghosts stand still in it. It costs about 1.3 ms a step, where the bridge to MAME takes 0.8, and up to
-  about 20 MB per env for the runs and ghosts' exits it has worked out. Its sums must keep their order: a
+  about 24 MB per env for the runs and ghosts' exits it has worked out. Its sums must keep their order: a
   hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
   `tests/fixtures/pacman_ahead.npz` pins the values to the last bit on made-up states.
 - The view's ghosts are close to the real ones, not the same: over 18 games (seeds

@@ -176,6 +176,19 @@ def test_the_values_are_the_same_to_the_last_bit():
         assert seen.tobytes() == saved["values"][row].tobytes(), f"row {row}"
 
 
+def test_a_new_maze_starts_with_nothing_worked_out_for_the_old_one():
+    # Two rings with a way across, in another place each: as many tiles, numbered alike up to it.
+    mazes = [_vram([RING[0], *[line] * 3, RING[4]]) for line in (" ##.### ", " ####.# ")]
+    view = AheadView(GAME, mazes[0])
+    for pacman in ((1, 0), (1, 4), (0, 2)):
+        for blinky in ((3, 0), (3, 4), (5, 0), (5, 4), (7, 2)):
+            state = _state(pacman=pacman, blinky=blinky) | {"mode_timer": 1000}
+            for vram in mazes:
+                view.forget()
+                alone = AheadView(GAME, vram).observe(state, vram)
+                assert view.observe(state, vram).tobytes() == alone.tobytes()
+
+
 def _goal(who, way, scatter=False, tile=(0, 0), blinky=(0, 0)):
     view = AheadView(GAME, _vram([" " * 28] * 31))
     number = view.number
