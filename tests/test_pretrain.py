@@ -3,6 +3,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from frogger_board import GAME as FROGGER
+from frogger_board import board
 
 torch = pytest.importorskip("torch")
 
@@ -10,6 +12,7 @@ from killscreen.dkong_rivet_route import MOVES  # noqa: E402
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
 from killscreen.features import DkongView, dkong_feature_count  # noqa: E402
+from killscreen.frogger_view import FroggerView, frogger_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -110,7 +113,7 @@ MAZE = {"obs_mode": "maze", "obs_shape": [6], "ram_dim": 0}
 def _checkpoint(path, downscale, kind=PIXELS, n_actions=5):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
-    meta = kind | {"n_actions": n_actions, "downscale": downscale}
+    meta = {"frame_skip": 4} | kind | {"n_actions": n_actions, "downscale": downscale}
     model = ActorCritic(_space_from_meta(meta), n_actions)
     save_checkpoint(str(path), model, PPOConfig(), meta=meta)
     return model
@@ -378,6 +381,59 @@ def test_maze_and_frame_games_cannot_be_mixed(tmp_path, monkeypatch):
     (tmp_path / "frames" / "a").rename(tmp_path / "games" / "c")
     with pytest.raises(SystemExit, match="mix maze-view games and frame games"):
         _pretrain(monkeypatch, tmp_path, None)
+
+
+def _frogger_game(folder):
+    """A frog hops up twice and dies; the last step has no frog in play."""
+    folder.mkdir(parents=True)
+    states = [board((128, 13)), board((128, 12), score=10), board((128, 12), score=10, dying=1)]
+    states.append(board((128, 14), score=10, lives=2))
+    keys = FROGGER.state_keys()
+    np.save(folder / "keys.npy", np.array(keys))
+    np.save(folder / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+    np.save(folder / "actions.npy", np.array([1, 3, 0]))
+    np.save(folder / "held.npy", np.array([0, 1, 0]))
+    nan = float("nan")
+    scores = [[0.9, 0.91, 0.9, 0.9, 0.9], [0.2, 0.2, 0.2, 0.9, 0.2], [nan] * 5]
+    np.save(folder / "scores.npy", np.array(scores, dtype=np.float32))
+    return states
+
+
+def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp_path):
+    states = _frogger_game(tmp_path / "a")
+    rows = pretrain.load_game_rows(tmp_path / "a", FROGGER, gamma=0.5, rivet_screen=False)
+    view = FroggerView()
+    seen = [view.observe(s, h) for s, h in zip(states[:-1], ("noop", "up", "noop"), strict=True)]
+    assert np.array_equal(rows["frogger"], seen)
+    assert rows["live"].tolist() == [True, True, False]
+    lost = FROGGER.reward.death_penalty
+    assert rows["returns"].tolist() == [10 + 0.25 * lost, 0.5 * lost, lost]
+
+
+def test_frogger_examples_train_a_frogger_policy_with_its_steps(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    states = [_frogger_game(tmp_path / "games" / name) for name in ("a", "b")][0]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=["--game", "frogger"])
+    out = capsys.readouterr().out
+    assert "2 games, 2 training steps, 2 test steps" in out
+    assert "update 200: best actor so far" in out
+    model, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("frogger", [frogger_feature_count()])
+    assert (meta["frame_skip"], meta["until_ready"]) == (5, True)
+    # A hundredth of a chance counts, so the best move is all but the only one copied.
+    for state, held, best in ((states[0], "noop", 1), (states[1], "up", 3)):
+        seen = torch.tensor(FroggerView().observe(state, held))
+        assert model.actor(seen[None]).softmax(1)[0, best] > 0.9
+
+
+def test_resume_refuses_a_checkpoint_trained_on_other_steps(tmp_path, monkeypatch):
+    _frogger_game(tmp_path / "games" / "a")
+    _frogger_game(tmp_path / "games" / "b")
+    kind = {"obs_mode": "frogger", "obs_shape": [frogger_feature_count()]}
+    _checkpoint(tmp_path / "start.pt", "area", kind | {"frame_skip": 4, "until_ready": True})
+    with pytest.raises(SystemExit, match="frame_skip=4, examples 5"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", extra=["--game", "frogger"])
 
 
 def test_scored_only_needs_scored_steps(tmp_path, monkeypatch):
