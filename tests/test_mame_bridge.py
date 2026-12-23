@@ -40,6 +40,35 @@ def test_ram_reads_widths_and_consistency(bridge):
     assert word == lo | (hi << 8)
 
 
+def test_write_sets_ram_without_advancing(bridge):
+    ram = [(0x4C00 + i, 1) for i in range(0x3C0)]
+    bridge.reset()
+    # Into the attract mode, where every frame changes some of this RAM.
+    bridge.step("noop", 600)
+    before = bridge.read(ram)
+    # Unused work RAM on Pac-Man's board; both bytes change.
+    new = {0x4C00 + i: before[i] ^ 0xFF for i in (0x3A0, 0x3A1)}
+    bridge.write(new)
+    after = bridge.read(ram)
+    assert {0x4C00 + i: v for i, v in enumerate(after) if v != before[i]} == new
+
+
+@pytest.mark.parametrize("values", [{-0x4FA0: 5}, {0x4FA0: 0x100}, {0x4FA0: 1, 0x4FA1: -1}])
+def test_write_refuses_what_is_not_an_address_and_a_byte(bridge, values):
+    ram = [(0x4FA0, 1), (0x4FA1, 1)]
+    bridge.write({0x4FA0: 0x55, 0x4FA1: 0x55})
+    with pytest.raises(MameBridgeError, match="bad WRITE"):
+        bridge.write(values)
+    assert bridge.read(ram) == [0x55, 0x55]
+
+
+def test_write_reports_a_reply_that_is_not_ok(bridge, monkeypatch):
+    monkeypatch.setattr(bridge, "_send", lambda line: None)
+    monkeypatch.setattr(bridge, "_read_line", lambda: "ERR")
+    with pytest.raises(MameBridgeError, match="WRITE failed"):
+        bridge.write({0x4C00: 0})
+
+
 def test_reset_is_deterministic(bridge):
     bridge.reset()
     _, a, _ = bridge.step("noop", 60)
