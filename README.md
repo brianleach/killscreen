@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 988 tests; some need the ROMs or torch
+uv run pytest                          # 1008 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -402,10 +402,9 @@ that was one game, repeated on every seed because all randomness was off.
   view has too). How much either helps on its own was not tested.
 - **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
   Pac-Man does not speed up while they are frightened, and every turn he tries works, although
-  sticky actions sometimes repeat the last move. From level 6 on it has Blinky speed up later
-  than the game does: it keeps level 5's counts of 40 and 20 dots, where the game's table goes
-  on to 50 and 25 and beyond. Its frightened time is wrong from level 19 and Pac-Man's speed
-  from level 21, which no game here has reached.
+  sticky actions sometimes repeat the last move. In the final test it also kept level 5's
+  tables from level 6 on, so Blinky sped up later in it than in the game. The tables now follow
+  the game's own at `$0796` for every level.
 - **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
   (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
   and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
@@ -428,7 +427,78 @@ that was one game, repeated on every seed because all randomness was off.
   them (95% interval -17 to +27). That is the agent in the final test. After a second round,
   2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
   corrected got 189 and `maze3` 91.
-- **No reinforcement learning.** The agent only copies the planner. PPO from it has not been tried.
+- **No reinforcement learning.** The agent only copies the planner. PPO from it is the next section.
+
+### December 23: PPO from starts just before lost lives
+
+The setup and the rules, written down before the training run.
+
+- **Question.** Does PPO improve `pacman_ahead_best.pt`, which only copied the planner? The
+  comparison plays both nets with the corrected level tables.
+- **What looked wrong in the earlier runs.** PPO trains the net as it plays when its moves are
+  drawn at random by their odds, and tests play the likeliest move. A copy that shares its odds
+  among nearly equal moves plays far worse when drawn. In 40 games each this net cleared level 2
+  in 27 playing the likeliest move, and in 0, 10, 19 and 26 with its last layer multiplied by 1,
+  2, 4 and 8. The two one-level runs used 2, and the two before them 1.
+- **Episodes.** 95% start 15 to 60 steps before a life that env lost itself, on whatever level,
+  and end after 120 steps or when the life is lost again. The rest are whole games, which take
+  more than half of the steps. In a short first run these starts lasted until the next lost life,
+  about 500 steps, so training saw no more of the moments before a death than plain games show.
+- **Reward.** 5 for all the dots of a level together, 5 for clearing it and -5 for a lost life,
+  each when it happens. Nothing for score or ghosts. Nothing earned after a lost life counts for
+  the moves before it.
+- **Learner.** Last layer times 6, learning rate 5e-5, clip 0.1, entropy bonus 0.001, gamma
+  0.997 (the wait for the next life or level counts as one step), 8 envs of 512 steps an update,
+  and 20 updates of the critic alone. The critic starts from one fitted to this reward on 120
+  recorded games.
+- **Trial.** 1M steps, the critic's own updates included, with a checkpoint about every 200,000. The one
+  that clears most levels (1, 2 and 3 added up) on seeds 146000-146099 is measured against the
+  start net on seeds 147500-147799. Ties go to more level 2 clears, then to the later one.
+- **Stop** if it does not clear level 2 in more of those 300 games than the start net.
+- **Pass** if it clears level 2 in at least 12 more, about one standard error of the difference,
+  and does not reach level 2 with two or more lives in fewer. In between, the gain counts as not
+  shown and no full run is advised.
+
+**Result: in between, so no full run.** The rule chose the last of five checkpoints (198 levels
+cleared on the 100 choosing games, the start net 177). On the 300 others, the same games for both nets:
+
+| agent | level 1 cleared | level 2 cleared | level 3 cleared | level 2 with 2+ lives | level 1 without dying | mean score |
+|---|---:|---:|---:|---:|---:|---:|
+| `pacman_ahead_best.pt` | 296 | 189 | 72 | 222 | 83 | 8,529 ± 185 |
+| after 1M steps of PPO | 288 | 195 | 80 | 226 | 92 | 8,872 ± 195 |
+
+The difference on level 2 is 6 games with a standard error of 12, on level 3 8 ± 10 and on level 1
+-8 ± 4. This is one run at one setting.
+
+What seems to be in the way:
+
+- **The view calls most deaths safe until they happen.** In 254 lost lives of the start net, the
+  way it wanted half a second before (8 steps) still lived for 24 tiles in the view in 82% of
+  cases. Over all steps that is 99%. PPO cannot learn from the view what the view does not show.
+- **Repeated moves cost lives, and the view does not know of them.** With sticky actions at 0.05
+  instead of 0.25 the start net cleared level 2 in 84 of 100 other games and level 1 without dying in
+  55. At 0.25 it was 189 and 83 of 300. With none at all, 100 seeds gave only four
+  different scores, so that says little.
+- **What a life will still bring is hard to foresee.** The critic fitted to recorded games
+  explained 19% of the variance of the returns in games it had not seen. In training, 58% of 250 starts
+  near a lost life outlived 60 steps while the actor was frozen, 69% up to step 700,000 and 64%
+  after it. The starts change with the agent, so these shares are not the same test.
+
+Not tried, and next: let the view's ghosts choose their turn a tile earlier, as the game does,
+give the first step after a reset, a lost life or a new level its real headings, and let some of the view's
+runs miss a turn.
+
+```sh
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game pacman --obs-mode maze_ahead \
+    --near-deaths 0.95 --life-loss-ends-return --resume data/nets/ahead_lives_critic.pt \
+    --resume-logit-scale 6 --critic-warmup 20 --num-envs 8 --num-steps 512 \
+    --num-minibatches 8 --update-epochs 4 --total-timesteps 1000000 --learning-rate 5e-5 \
+    --gamma 0.997 --ent-coef 0.001 --clip-coef 0.1 --checkpoint-every 200000 --no-gate \
+    --run-name near_deaths_trial
+```
+
+`ahead_lives_critic.pt` is `pacman_ahead_best.pt` with the fitted critic. The script that fitted
+it is not in the repository.
 
 ### Reproducing the maze-view agent
 

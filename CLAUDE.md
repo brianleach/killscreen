@@ -115,18 +115,18 @@ Verified API details (0.289):
   dots eaten by a run that lives. The runs are played against the ghosts' own rules
   (targets, speeds, turning round when the clock says so). The last two values are scatter
   and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
-  ghosts stand still in it. It costs about 10 ms a step. Its sums must keep their order: a
+  ghosts stand still in it. It costs about 1.3 ms a step, where the bridge to MAME takes 0.8, and up to
+  about 24 MB per env for the runs and ghosts' exits it has worked out. Its sums must keep their order: a
   hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
+  `tests/fixtures/pacman_ahead.npz` pins the values to the last bit on made-up states.
 - The view's ghosts are close to the real ones, not the same: over 18 games (seeds
   310000-310017) a ghost was on the tile the view put it on in 92% of cases after 16 frames
   and 57% after 256 (within one tile: 96% and 78%). The early misses are another turn at the
   first junction: the view picks a ghost's turn on arrival, the game a tile before. On the
   first step after a reset, a lost life or a new level the headings are unknown and every
-  ghost counts as going up, which was right in 3 of 22 cases. Its `SPEEDS` table stops at level 5: the
-  game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
-  60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
-  19. The nets were trained and tested with the tables as they are; correct them only together
-  with a new training run, since that changes what the view says on those levels.
+  ghost counts as going up, which was right in 3 of 22 cases. `SPEEDS` and `FRIGHTENED` follow
+  the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
+  `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -223,6 +223,11 @@ Verified API details (0.289):
   episodes from states each env saved when `[practice].field` dropped to a
   `save_at` value (last 40 kept per env). Evaluation never uses them. Episode
   records carry `practice_start`, and the printed averages skip those episodes.
+- `train_ppo.py --near-deaths SHARE` (Pac-Man, `killscreen.pacman_lives`) pays only for dots,
+  clears and lost lives and starts that share of the episodes 15 to 60 steps before a life the
+  env lost itself. These end after 120 steps, and an episode cut short like that is credited
+  with the critic's value of its last observation. `killscreen.near_death` saves the states, for
+  Donkey Kong's `--starts` too.
 - `--life-loss-ends-return` cuts returns at each lost life in the learner only;
   episodes, records and evaluation still run to game over.
 
@@ -276,10 +281,15 @@ Verified API details (0.289):
   net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
   measurable: nets trained on them do better on those segments and no better on held-out ones.
   Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
-  `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
-  `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
+  `data/pacman_near.toml` needs `mode_timer` for this view. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
   `data/tools/pacman_corrections` (gitignored).
+- PPO from `pacman_ahead_best.pt` with `--near-deaths` (1M steps, `near_deaths_trial`): level 2
+  in 195 of 300 against 189 on 147500-147799, 12 more needed for a full run, so none was started.
+  Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
+  level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
+  lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
+  actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
 - Heavy jobs (training, recording planner games, long evaluations) go through
   `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
   in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
