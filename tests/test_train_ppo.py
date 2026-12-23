@@ -153,6 +153,8 @@ def test_frogger_is_trained_with_the_steps_of_its_view(run, tmp_path):
     _checkpoint(tmp_path / "start.pt", frogger_feature_count(), "frogger")
     with pytest.raises(SystemExit, match="frame_skip=4, args give 5"):
         run(*argv, "--resume", str(tmp_path / "start.pt"))
+    with pytest.raises(SystemExit, match="until_ready=False, args give True"):
+        run(*argv, "--frame-skip", "4", "--resume", str(tmp_path / "start.pt"))
 
 
 def test_clip_coef_reaches_the_learner(run):

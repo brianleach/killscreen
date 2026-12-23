@@ -218,8 +218,7 @@ def main() -> None:
     if dkong:
         data["targets"] = nn.functional.one_hot(data["actions"], len(game.actions)).float()
     else:
-        # Recorded players have no scores, so for them any temperature will do.
-        temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 1.0)
+        temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 4.0)
         data["targets"] = action_targets(data["actions"], data["scores"], temperature)
     scored = data["scores"].isfinite().any(1)
     use = data["live"] & (scored | (not args.scored_only))

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from frogger_board import GAME, board, rate
 
-from killscreen.frogger_planner import BEAT, MOVES, FroggerPlanner, Table
+from killscreen.frogger_planner import BEAT, HURRY, MOVES, FroggerPlanner, Table
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from plan_games import load_policy, play
@@ -78,10 +78,12 @@ def test_a_press_under_a_filled_bay_hops_once_the_river_carries_the_frog_out():
     unread = table.options(at, "up", read=False)
     assert unread["up"] == 0 and unread["noop"] == pytest.approx(0.75 * table.idle[at])
     assert table.options(at, "up")["up"] == table.idle_held[at]
-    # Five frames earlier the press is not read yet, but it sticks one time in four.
+    # Five frames earlier the press is not read yet, and is the last action when the step ends.
     before = Table(state | {"frog_x": 21, "log_top_0_x": 55, "log_top_1_x": 140}, 0.25, 400)
-    worth = before.options((0, 3, 21), "noop")
-    assert 0 < worth["up"] < worth["noop"] - 0.03
+    up = MOVES.index("up")
+    assert before.hops[up][0, 3, 21] == pytest.approx(HURRY * before.pressed[up][1, 3, 26])
+    best = max(before.options((1, 3, 26), "up", read=False).values())
+    assert best == pytest.approx(before.pressed[up][1, 3, 26]) and 0.74 < best < 0.75
 
 
 def test_the_planner_asks_the_game_whether_a_press_was_read(monkeypatch):

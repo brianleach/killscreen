@@ -776,8 +776,12 @@ set beforehand were 60 for level 1 and 30 for level 2. Those games stopped after
 to game over, it usually ends on level 5 (below).
 
 The agent copied a planner that reads the game's memory. It also plays from a view made from that
-memory, which says what each hop would do, and not from the screen. No reinforcement learning was
-used. A random policy scores 19.5 ± 2.1 over 20 games and never leaves the road.
+memory, which says what each hop would do, and not from the screen. The view works out the next
+second and a half by the game's fixed rules. It holds no luck still to come: not when a snake or the
+otter will appear, nor which bay the next crocodile or fly will take. It does hold things the screen
+does not show exactly, such as when the turtles will dive and where a snake on a log will turn. No
+reinforcement learning was used. A random policy scores 19.5 ± 2.1 over 20 games and never leaves
+the road.
 
 - **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
   car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
