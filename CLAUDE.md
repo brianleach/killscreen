@@ -532,16 +532,16 @@ Verified API details (0.289):
   (186 after copying, so most of the loss came from PPO).
   Check level 1 on every checkpoint. Seeds 142000-142199 are kept for
   the final test of a full run.
-- The second trial (`dklevel2_third/step_0475136.pt`, levels 2 to 5 only) cleared 74 of 100 level
+- The earlier pick (`dklevel2_third/step_0475136.pt`, levels 2 to 5 only) cleared 74 of 100 level
   2 barrel screens on 149000-149099 against 50 for `dkong_barrels_best.pt`. It resumed a light
   copy (600 updates at 3e-5) with `--resume-logit-scale 2`. A copy at 3e-4 fitted the planner
   better but played worse, dying to the opening barrel on levels 3 to 5 in greedy play. A likely
   cause, not tested, is that the planner jumps it at varying times. PPO straight from the first trial did not improve level 2 in 508k steps. Compare
   nets on at least 100 starts: a choice made on 40 was wrong.
-- The full run (`dklevel2_full`, 6M steps from the second trial, lr 5e-5 falling to 0, 8 envs) is
+- The full run (`dklevel2_full`, 6M steps from the earlier pick, lr 5e-5 falling to 0, 8 envs) is
   the best on later barrels: `step_5996544.pt`, copied to `checkpoints/dkong_later_barrels_best.pt`,
   cleared 191 of 200 on level 2 (157000-157199) and 93, 80 and 84 of 100 on levels 3 to 5
-  (157000-157099), against 129, 50, 30 and 31 for the second trial. Steps 5,586,944 (193, 88, 84,
+  (157000-157099), against 129, 50, 30 and 31 for the earlier pick. Steps 5,586,944 (193, 88, 84,
   84) and 4,571,136 (189, 87, 75, 81) are within the noise. Most lives go to barrels on or just off
   a ladder and to rolling ones, mostly on the fourth and fifth girders. Seeds 142000-142199 are
   still unplayed.

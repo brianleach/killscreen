@@ -821,21 +821,21 @@ screens cleared on seeds from 149000, 3 lives, 100 games on levels 2 and 3 and 4
 |---|---:|---:|---:|---:|
 | trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
 | first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
-| second trial, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
+| earlier pick, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
 
 The standard error is about 5 games in 100 and 3 in 40. A full run of 6M steps then went on from
-the second trial. Its last checkpoint against that trial, on seeds from 157000:
+the earlier pick. Its last checkpoint against that pick, on seeds from 157000:
 
 | agent | level 2 | level 3 | level 4 | level 5 |
 |---|---:|---:|---:|---:|
-| second trial | 129/200 | 50/100 | 30/100 | 31/100 |
+| earlier pick | 129/200 | 50/100 | 30/100 | 31/100 |
 | full run | 191/200 | 93/100 | 80/100 | 84/100 |
 
 These seeds also chose it, from three checkpoints that played almost alike. Joined with the level
 1 and rivet nets it got past the level 2 barrels in 33 of 40 full games (seeds 158000-158039), and
 all 33 ended on the elevators, which no net has learned.
 
-The second trial copied 136 planner
+The earlier pick copied 136 planner
 games (32 of them by a planner that saw the game's luck) lightly onto the first and trained
 475k steps from there. The first trial had got worse
 at level 1 (165 of 200 games against 192), so a joined checkpoint keeps the level 1 net there
