@@ -117,7 +117,8 @@ def run_episode(
     ladder_steps = 0
     screens_cleared = 0
     first_screen_lives = None
-    # Every (level, screen) in the order it was first played, where the game has screens.
+    # Every (level, screen) in the order it was played, where the game has screens. Level 4 of
+    # Donkey Kong shows its barrels twice, and they are in it twice.
     screens_played: list[str] = []
     frogger = isinstance(state, dict) and "frog_x" in state
     frogs_lost: list[list] = []
@@ -184,7 +185,7 @@ def run_episode(
                     prev_screen = screen
                     if "mario_alive" in state and playing(state):
                         at = f"{level}-{screen}"
-                        if at not in screens_played:
+                        if screens_played[-1:] != [at]:
                             screens_played.append(at)
             if writer is not None:
                 writer.write(env.render())
