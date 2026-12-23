@@ -81,7 +81,33 @@ def test_rivet_screen_wraps_the_training_envs(run, rivets, tmp_path):
     wrapper = run(*rivets, "--partly-cleared", "0.25")["env"]["wrapper"]
     assert wrapper.func is RivetScreen
     arrivals = [tmp_path / "arrivals" / name for name in ("1.sta", "2.sta")]
-    assert wrapper.keywords == {"arrivals": arrivals, "partly": 0.25}
+    given = {"arrivals": arrivals, "partly": 0.25, "start_prob": 0.5}
+    assert wrapper.keywords == given | {"starts": []}
+    with pytest.raises(SystemExit, match="no .sta files"):
+        run(*rivets, "--starts", str(tmp_path))
+    kw = run(*rivets, "--starts", str(tmp_path / "arrivals"))["env"]["wrapper"].keywords
+    assert kw["starts"] == arrivals
+
+
+@pytest.mark.parametrize("values", [214, 322])
+def test_an_older_rivet_net_resumes_into_the_wider_view_with_the_same_play(
+    run, rivets, tmp_path, values
+):
+    start = _checkpoint(tmp_path / "start.pt", values, "rivets")
+    given = run(*rivets, "--resume", str(tmp_path / "start.pt"))["init_state_dict"]
+    wide = rivet_feature_count()
+    model = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [wide]}), 8)
+    model.load_state_dict(given)
+    old = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [values]}), 8)
+    old.load_state_dict(start)
+    seen = torch.randn(5, wide)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :values]))
+
+
+def test_a_net_that_does_not_end_with_a_part_of_the_view_cannot_be_resumed(run, rivets, tmp_path):
+    _checkpoint(tmp_path / "odd.pt", 215, "rivets")
+    with pytest.raises(SystemExit, match=r"obs_shape=\[215\]"):
+        run(*rivets, "--resume", str(tmp_path / "odd.pt"))
 
 
 def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, tmp_path):

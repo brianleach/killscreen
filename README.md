@@ -506,10 +506,10 @@ them while fireballs hunt him, and must jump the gaps they leave. One net plays 
 floor end and one to Kong.
 
 The net copied a look-ahead planner for this screen and was then trained with PPO for 6M
-steps. The training ran from prototype scripts. The code here gives the same views, moves and
-rewards (checked on their recorded games), but no net has been trained with it yet, and it
-differs in two ways: it has no warm-up in which only the critic learns, and each life is an
-episode of its own.
+steps. The training ran from prototype scripts. The code here plays their nets the same. Its
+`rivets` view has since grown from 214 to 377 values: what the game itself notes for each
+fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one. A shorter
+net still plays, and `--resume` widens it with the same play.
 
 ```sh
 uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
@@ -543,6 +543,10 @@ uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
     --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
     --clip-coef 0.1 --run-name ppo_dkong_rivets
 ```
+
+`--starts DIR --start-prob P` starts that share of the episodes just before a life was lost
+there, from machines that `save_dkong_starts.py --rivets` saved or that the env saved itself.
+More than 80 steps without getting further costs 0.01 a step.
 
 The gate plays each checkpoint joined to the barrel net and may promote that joined checkpoint
 to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, so
