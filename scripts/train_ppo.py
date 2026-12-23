@@ -29,6 +29,7 @@ from killscreen.eval import (
 from killscreen.features import dkong_feature_count, dkong_wide_feature_count, feature_count
 from killscreen.frogger_view import frogger_feature_count
 from killscreen.pacman_ahead import ahead_feature_count
+from killscreen.pacman_lives import PacmanLives
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -129,6 +130,13 @@ def main() -> None:
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
+        "--near-deaths",
+        type=float,
+        metavar="SHARE",
+        help="Pac-Man: pay for dots, clears and lost lives alone, and start this share of the "
+        "episodes just before lives the env lost",
+    )
+    parser.add_argument(
         "--critic-warmup", type=int, default=0, help="updates that train the critic alone"
     )
     parser.add_argument(
@@ -157,7 +165,11 @@ def main() -> None:
         raise SystemExit("--obs-mode rivets, --rivet-screen and --barrel-net go together")
     if args.rivet_screen and args.barrel_screen:
         raise SystemExit("train on --barrel-screen or --rivet-screen, not both")
+    if args.near_deaths is not None and "level_substate" not in game_def.ram:
+        raise SystemExit(f"--near-deaths is for Pac-Man, not {game_def.name}")
     wrapper = BarrelScreen if args.barrel_screen else None
+    if args.near_deaths is not None:
+        wrapper = partial(PacmanLives, start_prob=args.near_deaths)
     champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
     if args.rivet_screen:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))

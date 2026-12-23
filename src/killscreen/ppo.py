@@ -271,6 +271,12 @@ def train(
             if "idle" in infos:
                 idle = infos["idle"].astype(bool)
             buf_rewards[step] = torch.as_tensor(reward, dtype=torch.float32)
+            cut = truncations & ~terminations
+            if cut.any():
+                # The game would have gone on, so what the critic expects of it still counts.
+                with torch.no_grad():
+                    beyond = model.get_value(_obs_to_tensor(next_obs, device)).cpu()
+                buf_rewards[step] += config.gamma * beyond * torch.as_tensor(cut)
             return_ends = done
             if config.life_loss_ends_return:
                 lives = _info_array(infos, "lives", num_envs)
