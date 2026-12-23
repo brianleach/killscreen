@@ -76,6 +76,12 @@ supplies. The bridge writes that many zero bytes to its session temp folder and 
 folder to the end of `-rompath`, so a real file in the user's folder wins. Use it only for
 chips the game's program does not depend on, such as speech.
 
+`[axes]` in a game file names trackball and dial fields. MAME's `set_value` on them sets the
+position, not the speed, so the bridge keeps each position and adds the action's turn before
+every frame. The position is not in MAME's save state: `SAVE` writes it to `<state>.axes` and
+`LOAD` reads it back, as a soft reset restarts the script. `keep_state` and `add_state` take
+both files.
+
 Verified API details (0.289):
 - `emu.wait_next_frame()` works inside the `-autoboot_script` coroutine.
 - `screen:pixels()` returns a binary string of 32-bit 0xAARRGGBB pixels in
@@ -104,12 +110,17 @@ Verified API details (0.289):
   Checkpoints and recorded examples depend on the meaning and order of its values. After
   changing either, recompute the examples from their saved states and train again.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
-  starts). `summarize` and `scripts/eval_policy.py` report `level1_clears`,
-  `two_plus_lives`, `clean_level1` and `level2_clears` from it, plus `mean_level1_dots`
+  starts) and `lives_lost_by_level`. `summarize` and `scripts/eval_policy.py` report
+  `level1_clears`, `two_plus_lives`, `clean_level1` and `level2_clears`, plus `mean_level1_dots`
   from `dots_by_level`. It also records `max_height` (excluding jumps), `ladder_steps`
   and `screens_cleared` from `env.last_state` for Donkey Kong. `eval_policy.py
   --workers N` evaluates a checkpoint's seeds in parallel; use `--sticky-action-prob
   0.25 --start-delay-max-frames 30 --max-steps 30000` for the 100-game Pac-Man tests.
+- `[counters]` in a game file adds state the env counts itself. A reset starts them at 0, also
+  one from a saved state (`options`); practice starts bring theirs back.
+- `[[broken]]` in a game file names conditions under which the machine no longer runs the game.
+  The step that meets one ends the episode and returns the observation and info of the step
+  before, with reward 0; `last_state` stays the step before's too, `last_vram` does not.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -153,7 +164,8 @@ Verified API details (0.289):
   loads back as a machine that resets again, so `MameBridge` steps one frame
   before any of the three.
   `LOAD <path>` advances until `emu.add_machine_post_load_notifier` fires. State
-  files stay in the session temp dir and are deleted on close; never commit them.
+  files stay in the session temp dir and are deleted on close (`keep_state` copies one out,
+  `add_state` makes one loadable); never commit them.
 
 - Recordings: `killscreen.recordings` runs `-playback` through the bridge and reads
   the player's inputs with `HELD`. Recordings from WolfMAME 0.177 and later replay
@@ -340,8 +352,11 @@ Verified API details (0.289):
   leaves the live game exactly one frame on. It plays about 2.6 env steps/s
   per process with 6 running.
 - `plan_games.py --game dkong` records its games as
-  `{actions,scores,states,keys}.npy` and stops each at the first screen clear.
-  Events are `["died", level, bonus_left, step]` and `["cleared", level, lives, step]`;
+  `{actions,held,scores,states,keys}.npy` and stops each when level 1 is cleared (games
+  recorded before the rivet planner existed stop at the first screen clear and have no
+  `held`, the action the game was last given at each state). Events are
+  `["died", level, bonus_left, step]`, `["cleared_barrels", level, lives, step]` and
+  `["cleared", level, lives, step]`, which used to mean the barrel screen;
   deaths come from the lives counter, as a bonus-timer death does not show in
   `mario_alive`. Scores are in pixels left to the top (deaths below -260, a
   clear up to 400).
@@ -372,6 +387,61 @@ Verified API details (0.289):
 - Do not edit `games/pacman.toml` or the training-imported modules while a
   training run is alive: the gate reloads the TOML with the already-imported
   loader and will crash on new keys (happened once).
+
+### Rivet screen
+
+- Final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
+  the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
+  life there. The nets are `checkpoints/dkong_route/ppo1/step_05996544.pt` (barrels) and
+  `checkpoints/dkong_rivets/rivets_best.pt` (PPO step 5,999,616; 61 of 100 on 92000-92099 and
+  115 of 200 on 92100-92299, both used to pick it). Do not use 30000-30099 again.
+- `killscreen.dkong_rivet_route` holds the map, the cost of the shortest way (in frames, over
+  every set of rivets left), `walk`, `guard`, `rivet_reward` and the `RivetScreen` wrapper.
+  `guard` keeps every planned move out of gaps, off the floor ends and Kong, and lets go of
+  the jump button before the next jump, as the game jumps only when it goes down.
+- `killscreen.dkong_rivet_planner` follows `dkong_planner`'s rules for saves and loads. It
+  takes the plain walk without a search when four tries of it all live and gain over 96
+  frames, and no fireball is straight above or below Mario. Its `scores` are in frames left
+  (a death below -4000, a clear up to 4000), not the barrel planner's pixels. The prototype with the same moves cleared the screen in 42 of the 43 games that
+  reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
+  sees the game's random number.
+- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 214 values) is zeros whenever Mario is not
+  in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
+  checkpoint reads the first values its net was trained with, so older nets still play. New
+  RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
+  existed when they were made.
+- `obs_mode="dkong+rivets"` is a Dict of both views and `turn`: 1 barrel net (every other
+  screen too), 2 rivet net, 0 noop while Mario is not in play on the rivets.
+  `scripts/join_nets.py` saves two checkpoints as one (`killscreen.ppo.NetsByTurn`);
+  `load_checkpoint`, `eval_policy.py`, `gate.py` and `plan_games.py --policy` take it. A rivet
+  net alone cannot play a full game.
+- `train_ppo.py --rivet-screen DIR --barrel-net CKPT --obs-mode rivets` starts from the states
+  `save_arrivals.py` wrote to DIR (keep them under `data/`). Every checkpoint is saved alone and
+  as `step_N_joined.pt`, which the gate plays and may promote to `dkong_champion.pt`. A joined
+  checkpoint cannot be a `--barrel-net` or `join_nets.py --barrels`, so `train_ppo.py` refuses
+  the champion file as `--barrel-net`; give it `dkong_route/ppo1/step_05996544.pt`. An episode is
+  one life; the next reset plays on to the next life. The prototype's critic-only first
+  updates were not ported, and nothing has been trained with these commands yet.
+- The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
+  changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
+  The `dkong` view, saved games (they carry their keys) and the other games are not affected.
+- `two_plus_lives` and `clean_level1` count the starting lives less those lost on level 1,
+  since an extra life won on the way hid a lost one. `first_screen_*` still compare lives held.
+- The planner's live test needs a state: set `KILLSCREEN_DKONG_ARRIVAL` to a file from
+  `save_arrivals.py`, or it is skipped.
+
+- `killscreen.dkong_start.start_at(env, level, screen, visit=, lives=)` sends a game in play
+  to any screen of levels 1 to 21, through the bridge's `WRITE <addr>:<byte>,...` command. It
+  writes what the game's own "screen cleared" code writes, and Mario can be moved 274 or 275
+  frames later. The env then begins again as after a reset (frame stack, views, step count,
+  last action), and `start_at` returns what `reset` returns. `WRITE` adds no frame and
+  answers `ERR`, writing nothing, when its line is not all address and byte pairs. 52 real
+  arrivals (level 1 rivets, level 2 barrels and elevators) had the same level, bonus, timers,
+  difficulty, Mario and enemies; the random and frame bytes, score and lives differ. The score
+  starts where it was, so the extra Mario at 7,000 points (`$622D`) is still to come on any
+  level. Use it for practice and measurements, never in reported full games.
+- Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
+  1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
 ## Third game: Q*bert (a view and a planner, nothing trained)
 
@@ -444,17 +514,235 @@ Verified API details (0.289):
   before the life was lost. `pretrain.py`, `train_ppo.py`, `eval_policy.py` and
   `load_checkpoint` do not know the view or `until_ready` yet.
 
+## BurgerTime (environment only, nothing trained)
+
+- `games/btime.toml` holds the RAM map, read out of the game's own 6502 code and checked
+  against the screen. Checked in play on levels 1 and 2: score and pepper against the digits
+  in all 1,307 sampled steps, level and life icons, and the pieces. The map codes were right
+  in 2,592 of 2,592 moves tried on the six layouts. Levels 3 to 6, 27, 28 and 255 were reached
+  by writing the level into RAM, not played.
+- The program's opcodes are bit-swapped after a write (DECO CPU-7); MAME's driver says how.
+- The game counts lives left over and ends at 0xFF, so `lives` has `add = 1` and reads 3, 2, 1, 0.
+- Nothing is random. The same seed gave the same game after a reset (5 of 5) and in a new
+  process (3 of 3). Variety comes from the player, sticky actions and the start delay; the
+  delay alone gave 9 different games for 12 seeds.
+- Every 32 frames the game looks at one kind of enemy and sends one in if there are too few.
+  At a ladder they choose by where the chef is. They speed up every 1,280 frames of a life,
+  and faster ones start every 4 levels up to 28.
+- Six layouts repeat. On level 28 the enemies move about five times as often as on level 1,
+  but after about 5,100 frames of one life they all but stop. By setting the level-cleared
+  state, clearing level 255 gives level 0 with slow enemies: no hard kill screen.
+- The chef takes about 8 steps at `frame_skip=4` from one ladder to the next and climbs at about
+  half that speed. He turns onto a ladder only within a few pixels of its middle.
+- A piece falls when all four of its parts were walked on, and pushes down the one below. With
+  enemies on it, it falls two more floors for each.
+- Parts already walked on are only in video RAM, at an address that moves with the piece (see
+  the header of the game file). Only the pixels show them.
+- The random policy scored 98 ± 35 over 20 games (seeds 50000-50019) and cleared no level.
+- 168 of the 419 state fields are the map and do not change within a level.
+
+## Donkey Kong Jr. (environment only, nothing trained)
+
+- `games/dkongjr.toml` holds the RAM map, read out of the game's Z80 code. Score, level and
+  bonus matched the digits on the screen in all 1,967 sampled frames from five starts, on all
+  four screens. Snapjaws, platforms, ropes, keys and fruit always matched the sprites. Junior
+  was off in 53 of 3,921 samples (1 to 3 px in the ones looked at), birds in 14 of 4,775, eggs
+  in 39 of 461 and what Mario releases in 8 of 8,179.
+- `screen` is 1 springboard, 2 jungle, 3 chains, 4 electric. Level 1 is jungle, chains; level 2
+  jungle, springboard, chains; level 3 jungle, electric, chains; from level 4 all four.
+  `level` goes up only after the chains, so `level_clear_bonus` pays only there.
+- Only the jungle was cleared in play, once, on level 1. The other screens were reached by
+  writing the screen and level into RAM, and their endings by writing Junior's place or
+  `keys_left`. The jungle, springboard and electric screens end at the key at the top, the
+  chains when `keys_left` is 0.
+- A jump lasts 42 frames, rises 14 px and cannot be steered. A drop of 24 px or more kills. In
+  60 frames he climbs 16 px on one vine and 33 px holding two; in 24 frames he slides 33 px on
+  one and 12 px on two.
+- `release_*` is used only on the jungle and electric screens; on the other two it holds copies
+  of the eggs. Unused `fruit_*` slots keep old values.
+- Kill screen: at level 22 the one-byte bonus sum wraps and gives 4. With the level written to
+  22 the jungle bonus ran out after 713 frames and Junior died at 872; the one cleared jungle
+  took over 2,000. The other three screens of level 22 were not tried.
+- The random number (0x6018) adds up a count of idle loops, as in Donkey Kong. The same seeds in
+  the same order repeat exactly in a new process (4 of 4 games), but a seed played again after
+  a reset does not, so results depend on `--workers`.
+- Save and load replay exactly on all four screens (2,400 steps) only with the same input held
+  for one frame before every load.
+- The random policy scored 0 in all 20 games (seeds 50000-50019) and cleared no screen.
+
+## Frogger (environment, planner and a trained copy)
+
+- `games/frogger.toml` holds the RAM map, read out of the game's own Z80 code and checked
+  against the screen in one planned game of 12,384 frames, levels 1 to 5. Levels 6, 15 to 17
+  and 255, the bays and every hit box were checked by writing to RAM.
+- The score is stored in tens and the spare frogs read 0 while the last one plays, so `score`
+  and `lives` are sums.
+- A hop is 16 pixels and takes 10 frames. Holding the stick hops once; the same direction needs
+  a release after the landing. Use `frame_skip=5`: a hop is then the direction plus one step of
+  anything else. With 4 it takes three steps.
+- MAME draws the picture three times too wide (768x224, upright 224x768). The 84x84 view hides
+  it; for a screenshot take every third row.
+- `lives` drops about 95 frames after a frog dies, 200 for the last one, and the death penalty
+  comes then. `dying` marks the hit.
+- Five frogs home clear the level. Each has 60 units of 32 frames. Five lane layouts repeat.
+  Crocodiles come from level 2, snakes and the otter from level 3, a second snake from level 6.
+- By the code the chance of a snake or otter overflows at level 16. On levels written into RAM
+  the otter was out 97% of the time on 15, 4% on 16 and 19% on 17. Level 255 clears to 0 and
+  still plays, and the score goes from 99,990 to 0: no kill screen was found.
+- Levels 1 and 2 have no luck in them. The random numbers for snakes and the otter start the
+  same after every boot. The same seed plays the same game after a reset and in a new process.
+- Save and load replay exactly (3,000 of 3,000 steps) if the same input is held on the frame
+  before the load; with another input there, 2 of 11 replays differed.
+- The random policy scored 19.5 ± 2.1 over 20 games (seeds 50000-50019). All 60 frogs died on
+  the road.
+- `KillscreenEnv(until_ready=True)` repeats noop steps after the action until the `[[ready]]`
+  conditions of the game file hold, and `env.step_states` has the state after each. Use it with
+  `frame_skip=5`. On the frame a hop ends RAM does not show whether the stick is still held (a
+  sticky action), and that direction then does nothing until it is let go. So the view and the
+  planner also take the action the env played last. `max_episode_steps` counts decisions.
+  Pressing the direction the stick still holds makes a step of 10 frames, not 5: the hop field
+  shows 9 after the first 5, which is not ready. The planner's table counts 5 for it.
+- Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
+  stays 0, and if the stick is still held when the river carries the frog out, it hops. The
+  view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
+  set, and `Table.options` takes that flag as `read`. Before it did, the planner scored a press
+  there like waiting and the first copy learned to press: 37 of its 288 lost frogs hopped into
+  the bank that way.
+- `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
+  state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
+  641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
+  forecast from when they appear, with a margin. 120 frames later the marked zone covered the
+  otter in 285 of 302 looks, a snake on the strip in 304 of 328 and one on a log in 88 of 102
+  (one recorded game, the one the rules were worked out on).
+  By the code the lane speeds also change within a level now and then; none did in these games.
+- Snakes move every 4 frames, from level 6 every 8. `otter_left` was named `otter_right` before:
+  its flag is the other way round from the snakes'.
+- `obs_mode="frogger"` (`killscreen.frogger_view`, 183 values) is made from one state and the last
+  action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
+  of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
+  as nothing held. It is zeros while no frog is
+  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  order of its values.
+- `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
+  chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
+  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
+- `plan_games.py --game frogger` stops at the end of level 4 and writes
+  `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
+  choice, `held` the action the env really played before it, and `scores` the chance of getting
+  home after each action (NaN where there is no such hop). The 100 games in
+  `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
+  busy machine.
+- Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
+  games. 66000-66099 are kept for the final test of trained agents and have not been played.
+  68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
+  are the correction rounds.
+- Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
+  frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
+  `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
+  `until_ready` plays as it always did. A new view with its own step only needs a line there.
+- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+  (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
+  lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
+  and of round 1 were worked out again after the planner was mended
+  (`data/tools/frogger_train/rescore.py`).
+- `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
+  0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
+  round 1 (79 and 87 frogs lost in 100 games).
+- Known gaps, left alone: pressing the direction still held takes 10 frames and the planner
+  counts 5 (81 presses in round 3, not looked at one by one), and in round 3 the last move
+  of 7 of the frogs lost to snakes was a wait the view called safe for the next 5 frames.
+
+## Centipede (environment only, nothing trained)
+
+- `games/centiped.toml` was checked against the screen in 8,134 frames of 33 games, up to wave
+  11: score digits, reserve shooters (3 frames differed, not looked into), mushroom tiles and
+  the place of every enemy. In about 6 million tiles that RAM calls empty, 46 showed something
+  no known object explained. Leads were the public disassembly at 6502disassembly.com and the
+  MAME driver.
+- It is played with the trackball. Positive X is left and positive Y is down, half a pixel per
+  count. 7 counts a frame work both ways, 8 only in one direction, 12 goes backwards. The
+  set also reads a joystick, which takes about 6 frames to get up to speed, so it is not used.
+- `x` grows to the left and `y` grows up: screen x is about 247 - x, screen y about 252 - y.
+- The game keeps no wave number. `level` is a `[counters]` entry: how often `segments_left` has
+  reached 0. It lives in the env, so a planner that calls `load_state` on the bridge has to watch
+  `segments_left` itself.
+- `lives` drops when the next life starts, 28 to 86 steps after the explosion begins.
+- Fleas come from wave 2, scorpions from wave 4, and a life is added every 12,000 points. The
+  centipede gets one piece shorter every two waves; by the program every wave from 40,000
+  points, and after 1 it starts again at 12, so there is no kill screen in the program. The
+  furthest a game got was wave 17.
+- Random numbers come from the POKEY sound chip, which runs on with the CPU clock, so moving
+  for one frame changes what comes later. A save state replays exactly only with the same
+  inputs (102 replays of 75 steps did).
+- The mushrooms are laid out when the game begins, so the start delay is spent before the start
+  press: 60 seeds gave 37 different fields.
+- A reset does not put the sound chip back. The same seed after a reset is often a different
+  game (2 of 3 repeats differed); the same seeds in the same order in a new process repeat exactly
+  (6 of 6).
+- `pixels+ram` divides signed speeds by 255, so -1 shows as 1.0. `recordings.py` does not know
+  axes, so it cannot import Centipede recordings.
+- The random policy scored 3,239 ± 295 over 20 games and cleared the first wave in 4.
+
+## Ms. Pac-Man (environment only, nothing trained)
+
+- `games/mspacman.toml` is Pac-Man's map checked again on this set, plus the fruit and the
+  directions of the player and the ghosts. Score equalled the digits on the screen in all
+  25,424 frames of two whole games, which ended on levels 4 and 3. Of 65,706 looks at a ghost,
+  49 showed eyes where RAM said alive, and `<ghost>_dir` missed the movement in 43 of 64,789.
+  Later levels were reached by setting the dot count.
+- The mazes have 224, 244, 242 and 238 dots and energizers: levels 1-2, 3-5, 6-9, 10-13, then
+  the third and fourth by turns, four levels each. `dots_remaining` looks its total up by level.
+- `MazeView` builds itself again when a board with dots shows floor where it had none. The maze,
+  text and planner code is Pac-Man's; none of them knows the fruit.
+- Random: where Blinky and Pinky go in the first seconds of each life, and which fruit comes
+  from level 8. Pressing start 1 to 7 frames later gave seven other ghost paths. The same
+  seeds in the same order in a new process repeat exactly (7 of 7), but a seed played again
+  after a reset often does not; the cause was not found.
+- Loading a state is exact (10 of 10 saves). As on Pac-Man, a load runs one frame.
+- The machine restarts some time after level 133, on level 134 in most runs and 137 in one.
+  This was only reached by setting the dot count. Its memory test then fills RAM with nonsense,
+  and the step that sees `game_state` leave 3 has already read some (a score of 120,906 or
+  131,007 in 12 of 12 runs, at `frame_skip` 1, 3 and 4). `[[broken]]` throws that step away,
+  so the episode ends with the score and level of the step before and no reward (checked in 4
+  restarts, at `frame_skip` 4, 3 and 1). `game_state` stayed 3 in 10 whole games, two of them
+  through 20 cleared levels and the intermissions.
+- `checkpoints/teach/maze3.pt` (Pac-Man's planner copy, no training here) on seeds 63000-63019,
+  sticky 0.25, start delay 0-30, `--workers 1`: score 6,504 ± 428, level 1 cleared in 20 of 20,
+  14 with two or more lives, level 2 in 10, one game to level 5. The random policy scored
+  653 ± 52 (seeds 50000-50019) and cleared no level.
+
+## Results site
+
+- GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
+  plain HTML with no build step: `index.html` is the home page, each game has its own page
+  (such as `pac-man.html`), `style.css` and `menu.js` are shared and pictures are PNG
+  files in `docs/img/` at the game's own size. Keep the numbers in step with the README,
+  on the home page's cards too.
+- To add a game: copy `qbert.html` to a new page and change its title, descriptions and
+  text; add one card to "The games" in `index.html` and name the game in that page's
+  `description`; add one link to the "Games" menu in the header. There is no shared header file,
+  so paste that same line into every page, with `aria-current="page"` only on the page's own.
+  A game page also names its game in the menu's `<summary>`.
+  A picture takes its shape from its `width` and `height`. On phones a results table drops its
+  header row, so every cell but the first in a row needs its column name in `data-l`.
+- The menu is a `<details>` that works without scripts. `menu.js` only closes it on Escape,
+  on a press or Tab elsewhere, and on leaving the page.
+- Links between pages are relative, because the site lives under `/killscreen/`. Keep the
+  `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
+- `tests/test_site.py` checks links, anchors, pictures and their sizes, alt text, heading
+  order, column names, the menu on every page, that it names each game as its page's
+  heading does, and that each game has a card.
+
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze and Donkey Kong views, planners, distill, eval, PPO)
+  maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
   gameplay eval, Flywheel scorer)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
-- `docs/` - Flywheel integration design and proposals, plus `index.html`, the
-  GitHub Pages landing page (keep its numbers in step with the README), and the logo
-  and favicon files that it and the README use
+- `docs/` - Flywheel integration design and proposals, plus the results site (see above)
+  and the logo and favicon files that it and the README use
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup

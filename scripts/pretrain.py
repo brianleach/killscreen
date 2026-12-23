@@ -8,7 +8,11 @@ plan_games.py and writes a checkpoint for `train_ppo.py --resume`.
 Donkey Kong games without frames train a policy for the barrel screen alone: the view
 comes from the saved states, the critic learns the `train_ppo.py --barrel-screen` reward
 up to the next lost life, and the actor always copies the recorded action. The saved
-actor and critic are each the ones that did best on the held-out games.
+actor and critic are each the ones that did best on the held-out games. --rivet-screen
+trains one for the rivet screen in the same way, from its rows of the same games.
+
+Frogger's view also comes from the saved states. Its scores are chances to get home, so
+moves are worth much less apart than Pac-Man's: see --score-temperature.
 """
 
 import argparse
@@ -20,9 +24,12 @@ import numpy as np
 import torch
 from torch import nn
 
+from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
+from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
-from killscreen.env import resolve_game
+from killscreen.env import resolve_game, view_timing
 from killscreen.features import DkongView
+from killscreen.frogger_view import FroggerView
 from killscreen.ppo import (
     ActorCritic,
     PPOConfig,
@@ -36,6 +43,13 @@ from killscreen.reward import compute_reward
 STACK = 4
 # The stick does nothing in the air, so what was held there says little.
 JUMPING_WEIGHT = 0.1
+SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001}
+
+
+def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
+    return np.array(
+        [JUMPING_WEIGHT if s["mario_jumping"] else 1.0 for s in states[:-1]], dtype=np.float32
+    )
 
 
 def barrel_screen_rows(states: list[dict[str, int]], gamma: float) -> dict[str, np.ndarray]:
@@ -52,24 +66,53 @@ def barrel_screen_rows(states: list[dict[str, int]], gamma: float) -> dict[str, 
         "dkong": seen,
         "returns": returns,
         "live": np.array([playing(s) and s["screen"] == 1 for s in states[:-1]]),
-        "weight": np.array(
-            [JUMPING_WEIGHT if s["mario_jumping"] else 1.0 for s in states[:-1]], dtype=np.float32
-        ),
+        "weight": jump_weights(states),
     }
 
 
-def load_game_rows(folder: Path, game, gamma: float) -> dict[str, np.ndarray]:
+def rivet_screen_rows(
+    states: list[dict[str, int]], held: np.ndarray, gamma: float
+) -> dict[str, np.ndarray]:
+    view = RivetView()
+    seen = np.stack([view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)])
+    live = np.array([on_rivets(s) for s in states[:-1]])
+    total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
+    for i in reversed(np.flatnonzero(live)):
+        reward, over = rivet_reward(states[i], states[i + 1])
+        total = reward + (0.0 if over else gamma * total)
+        returns[i] = total
+    return {"rivets": seen, "returns": returns, "live": live, "weight": jump_weights(states)}
+
+
+def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str, np.ndarray]:
+    view = FroggerView()
+    seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
+    # The view is zeros while no frog is in play.
+    return {"frogger": seen, "live": seen.any(1)}
+
+
+def load_game_rows(
+    folder: Path, game, gamma: float, *, rivet_screen: bool
+) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
     level = np.array([s["level"] for s in states[:-1]])
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
+    if rivet_screen:
+        if "held" not in rows:
+            raise SystemExit(f"{folder} was recorded without the held actions the rivet view needs")
+        return {**rows, **rivet_screen_rows(states, rows["held"], gamma), "level": level}
     if "mario_x" in keys and "frames" not in rows:
         return {**rows, **barrel_screen_rows(states, gamma), "level": level}
     total, returns = 0.0, np.zeros(len(states) - 1, dtype=np.float32)
     for i in range(len(returns) - 1, -1, -1):
         total = compute_reward(states[i], states[i + 1], game.reward) + gamma * total
         returns[i] = total
+    if "frog_x" in keys and "frames" not in rows:
+        names = game.action_names()
+        view_rows = frogger_view_rows(states, [names[a] for a in rows["held"]])
+        return {**rows, **view_rows, "returns": returns, "level": level}
     if "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     elif "mode" in states[0] and "step" in states[0]:
@@ -127,11 +170,17 @@ def main() -> None:
     parser.add_argument(
         "--score-temperature",
         type=float,
-        default=4.0,
-        help="Pac-Man: score gap, in dots, that makes a move e times less likely to be copied",
+        help="score gap that makes a move e times less likely to be copied: default "
+        f"{SCORE_TEMPERATURE['maze']} dots for Pac-Man, a chance of {SCORE_TEMPERATURE['frogger']} "
+        "to get home for Frogger",
     )
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
+    )
+    parser.add_argument(
+        "--rivet-screen",
+        action="store_true",
+        help="Donkey Kong: train on the rivet screen instead of the barrels",
     )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
@@ -143,7 +192,7 @@ def main() -> None:
     missing = set(args.holdout) - {f.name for f in folders}
     if missing:
         raise SystemExit(f"no such game: {sorted(missing)}")
-    games = [load_game_rows(f, game, args.gamma) for f in folders]
+    games = [load_game_rows(f, game, args.gamma, rivet_screen=args.rivet_screen) for f in folders]
     held_out = [f.name in args.holdout for f in folders]
     test = np.concatenate(
         [np.full(len(g["live"]), out) for g, out in zip(games, held_out, strict=True)]
@@ -151,12 +200,14 @@ def main() -> None:
     first = np.concatenate(
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
-    feature_kind = next((k for k in ("maze", "dkong") if k in games[0]), None)
-    if any(next((k for k in ("maze", "dkong") if k in g), None) != feature_kind for g in games):
-        if feature_kind == "maze":
-            raise SystemExit("examples mix maze-view games and frame games: train on one kind")
-        raise SystemExit("examples mix dkong-view games and frame games: train on one kind")
-    dkong = feature_kind == "dkong"
+    # A saved dkong.npy holds an old view, so the rivets come first.
+    kinds = ("maze", "rivets", "dkong", "frogger")
+    feature_kind = next((k for k in kinds if k in games[0]), None)
+    if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
+        raise SystemExit(
+            f"examples mix {feature_kind}-view games and frame games: train on one kind"
+        )
+    dkong = feature_kind in ("rivets", "dkong")
     columns = ("actions", "scores", "returns", "live", "level", *(("weight",) if dkong else ()))
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
@@ -167,7 +218,9 @@ def main() -> None:
     if dkong:
         data["targets"] = nn.functional.one_hot(data["actions"], len(game.actions)).float()
     else:
-        data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
+        # Recorded players have no scores, so for them any temperature will do.
+        temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 1.0)
+        data["targets"] = action_targets(data["actions"], data["scores"], temperature)
     scored = data["scores"].isfinite().any(1)
     use = data["live"] & (scored | (not args.scored_only))
     train_rows = torch.nonzero(use & ~test).squeeze(1)
@@ -179,7 +232,7 @@ def main() -> None:
     meta = {
         "game": args.game,
         "obs_mode": feature_kind or "pixels+ram",
-        "frame_skip": 4,
+        **view_timing(feature_kind or "pixels+ram"),
         "stack_frames": STACK,
         "obs_size": [84, 84] if feature_kind else list(data["frames"].shape[1:]),
         "downscale": "area" if feature_kind else examples_downscale(games),
@@ -192,7 +245,7 @@ def main() -> None:
     model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
-        for key in ("obs_mode", "obs_shape", "downscale"):
+        for key in ("obs_mode", "obs_shape", "downscale", "frame_skip", "until_ready"):
             if start_meta[key] != meta[key]:
                 raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
         model.load_state_dict(start.state_dict())
@@ -247,8 +300,9 @@ def main() -> None:
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
                     "test_loss": round(policy_loss(logits, test_rows).item(), 4),
                     # How much worse the picked move was than the planner's best, in the
-                    # planner's units: dots for Pac-Man, pixels for Donkey Kong.
-                    "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
+                    # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
+                    # its rivets and the chance to get home for Frogger.
+                    "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
                 }
             ),
             flush=True,
@@ -256,7 +310,8 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
-    if dkong:
+    keeps_best = feature_kind in ("rivets", "dkong", "frogger")
+    if keeps_best:
         keep_best(0)
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
@@ -271,7 +326,7 @@ def main() -> None:
         optimizer.step()
         if update % max(1, args.updates // 10) == 0:
             report(update)
-        if dkong and update % max(1, args.updates // 20) == 0:
+        if keeps_best and update % max(1, args.updates // 20) == 0:
             keep_best(update)
     for part, weights in best_weights.items():
         getattr(model, part).load_state_dict(weights)

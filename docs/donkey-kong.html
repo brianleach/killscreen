@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donkey Kong - Killscreen</title>
+<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on the barrel screen and the rivet screen, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
+<meta name="description" content="Donkey Kong status in Killscreen: the best agent clears the first screen in 79 of 100 test games. With a second net it finished level 1 in 49 of 100, one short of the mark of 50.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <details class="menu">
+      <summary>Games <span>Donkey Kong</span></summary>
+      <ul>
+        <li><a href="pac-man.html">Pac-Man</a></li>
+        <li><a href="donkey-kong.html" aria-current="page">Donkey Kong</a></li>
+        <li><a href="qbert.html">Q*bert</a></li>
+        <li><a href="burgertime.html">BurgerTime</a></li>
+        <li><a href="donkey-kong-jr.html">Donkey Kong Jr.</a></li>
+        <li><a href="frogger.html">Frogger</a></li>
+        <li><a href="centipede.html">Centipede</a></li>
+        <li><a href="ms-pac-man.html">Ms. Pac-Man</a></li>
+      </ul>
+    </details>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>Donkey Kong</h1>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best agent clears the first screen in 79 of 100 test games. With a second net for the <a href="#rivets">rivet screen</a> it finished level 1 in 49 of 100 test games, one short of the mark of 50.</p>
+    <p class="note">Results as of Dec 22, 2026. Donkey Kong is in progress.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>The first screen falls in 79 of 100 games</h2>
+  <p>The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
+  <p>The best agent copied a look-ahead planner, then improved with PPO. In a final test on 100 games it had never played, it cleared the first screen in 79: 59 with two or more lives left, and 37 without losing one. The mark set before training was 60. Level 1 also has a <a href="#rivets">rivet screen</a>, which a second net plays.</p>
+  <table>
+    <thead><tr><th>agent</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
+    <tbody>
+      <tr><td>Look-ahead planner (the teacher)</td><td data-l="games">160</td><td data-l="first screen cleared">158</td><td data-l="no life lost">114</td></tr>
+      <tr><td>Copy of the planner</td><td data-l="games">300</td><td data-l="first screen cleared">181</td><td data-l="no life lost">66</td></tr>
+      <tr><td>PPO from that copy, practice games</td><td data-l="games">300</td><td data-l="first screen cleared">245</td><td data-l="no life lost">111</td></tr>
+      <tr><td><b>The same agent, final test</b></td><td data-l="games">100</td><td data-l="first screen cleared"><b>79</b></td><td data-l="no life lost">37</td></tr>
+    </tbody>
+  </table>
+  <h3>One game, from the first barrel to the second screen</h3>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the start of the barrel screen, with Mario at the bottom left" src="img/donkey-kong-start.png"><b>The start</b><span>Three lives, and six girders to climb.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario in the air above a barrel on the fifth girder" src="img/donkey-kong-barrel-jump.png"><b>Over a barrel</b><span>It jumped five times on the way up.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart" src="img/donkey-kong-first-screen-cleared.png"><b>First screen cleared</b><span>No life lost, with 3,800 bonus left.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen, with Mario at the bottom right" src="img/donkey-kong-rivets.png"><b>The rivet screen</b><span>The other half of level 1. This agent was not trained here, so it walks to the right and stays there. A second net now plays this screen.</span></li>
+  </ul>
+  <p class="note">Practice seed 91001, with no life lost. In the final test 37 of 100 games cleared the first screen that way.</p>
+  <p>Earlier agents never cleared it. The first PPO runs learned to move right and jump for points. A raw RAM view and a small hand-written teacher got agents climbing, but no further than about 115 px. These rows sample the policy.</p>
+  <table>
+    <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
+    <tbody>
+      <tr><td>Random actions</td><td data-l="score">65</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO, score-only (800k steps)</td><td data-l="score">195 ± 43</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO, score + height shaping (800k steps)</td><td data-l="score">205 ± 29</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO with combined jump actions (1.2M steps)</td><td data-l="score">120 ± 24</td><td data-l="true height (px)">4.6</td><td data-l="ladder games">5/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>PPO with dkong RAM view (1.2M steps)</td><td data-l="score">165 ± 37</td><td data-l="true height (px)">3.2</td><td data-l="ladder games">6/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>Teacher imitation (dkong RAM view)</td><td data-l="score">225 ± 33</td><td data-l="true height (px)">112.2</td><td data-l="ladder games">20/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>PPO fine-tuned from the teacher (1.2M steps)</td><td data-l="score">410 ± 45</td><td data-l="true height (px)">114.5</td><td data-l="ladder games">20/20</td><td data-l="screens cleared">0</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; later rows use the default sticky actions and start delay. True height excludes jumps; the old 14.3 and 15.6 px figures were jump height. Greedy play scores 0 for the first four PPO rows, 280 for the imitation agent and 385 for the fine-tuned one.</p>
+  <div class="two">
+    <div>
+      <h3>What the game does</h3>
+      <p>Mario's jump is fixed: 42 frames, about 13 pixels up and 21 pixels forward, with no steering in the air. A fall of 15 pixels kills on landing. Climbing needs <code>up</code> at the right column; on level 1 the bottom ladder near x=99 is broken and the full one is near x=201-203.</p>
+      <p>Barrels roll along girders and sometimes turn down ladders. Holding the stick toward a barrel makes that more likely. The first barrel of a screen is always wild and lights the oil drum, the second and third are never wild, and later barrels are wild about 1 in 16 times.</p>
+    </div>
+    <div>
+      <h3>What we tried</h3>
+      <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
+      <p>A raw RAM view gave the agent every barrel, fireball and ladder slot. Copying a good teacher from it cleared 0 of 100 games. A view of the route, with the next ladder, the distance left and the nearest barrels, cleared 29 from the same teacher games. Rounds where the agent played and the teacher corrected it took that to 50-60%, and PPO took it to about 80%.</p>
+      <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
+      <p>The hand-written teacher went up a broken ladder and stopped there. The look-ahead planner that replaced it tries moves from a save state before choosing one, and cleared 158 of 160 games. The agent plays without it. It still loses most lives at one ladder on the fourth girder.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band soft" id="rivets"><div class="in two">
+  <div>
+    <h2>The rivet screen: one game short</h2>
+    <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets.</p>
+    <p>The final test was run once, on seeds 30000-30099. The mark set beforehand was 50 of 100 games, so this missed it by one.</p>
+  </div>
+  <div>
+    <p class="big">49 of 100</p>
+    <p>New games in which the two nets together cleared level 1.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>
