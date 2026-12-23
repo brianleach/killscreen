@@ -6,6 +6,8 @@ import pytest
 from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import (
+    QBERT_HOPS,
+    QBERT_LIVES_ON,
     DkongView,
     DkongWideView,
     MazeView,
@@ -16,6 +18,7 @@ from killscreen.features import (
     heading,
     qbert_feature_count,
 )
+from killscreen.qbert_forecast import chances
 from killscreen.qbert_route import CUBES, NUMBER, spot
 
 GAME = resolve_game("pacman")
@@ -392,6 +395,7 @@ OTHERS = SNAKE + 11
 QBERT_OTHER = 13
 DISC_FLAGS = OTHERS + 5 * QBERT_OTHER
 CLOCKS = DISC_FLAGS + 14
+LIVING = CLOCKS + 5
 
 
 def _qbert_state(row=5, col=3, todo=(), **fields):
@@ -485,12 +489,22 @@ def test_qbert_view_lists_the_nearest_enemies_first():
 
 def test_qbert_view_shows_the_clocks_and_what_he_is_doing():
     seen = _qbert_view(_qbert_state(frozen=1, freeze_timer=200, spawn_timer=80, greens_left=1))
-    assert seen[CLOCKS:].tolist() == _near([1, 0.5, 0.5, 0.25, 0.6])
+    assert seen[CLOCKS:LIVING].tolist() == _near([1, 0.5, 0.5, 0.25, 0.6])
     assert _qbert_view(_qbert_state())[CLOCKS : CLOCKS + 2].tolist() == [0, 0]
     assert seen[MODE : MODE + 4].tolist() == [1, 1, 0, 0]
     riding = _qbert_view(_qbert_state(4, 0, on_disc=1, qbert_timer=0))
     assert riding[MODE : MODE + 4].tolist() == [0, 0, 0, 1]
     assert riding[PLACE + NUMBER[4, 1]] == 1
+
+
+def test_qbert_view_ends_with_the_chances_to_live():
+    state = _qbert_state(6, 3, **_qbert_enemy(2, 17, 5, 3))
+    seen = _qbert_view(state)
+    assert seen[LIVING:].reshape(5, 2).tolist() == [list(pair) for pair in chances(state)]
+    # Down-left lives through the hop for certain, and through what follows only by chance.
+    assert seen[LIVING + 6] == 1 and seen[QBERT_LIVES_ON].tolist() == [1, 1, 1, 0.75, 0.5]
+    assert seen[QBERT_HOPS].any(1).all()
+    assert _qbert_view(_qbert_state(7, 1))[QBERT_HOPS].any(1).tolist() == [0, 0, 0, 1]
 
 
 def test_qbert_view_needs_qbert_fields():

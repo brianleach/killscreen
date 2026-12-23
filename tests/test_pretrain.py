@@ -11,7 +11,14 @@ torch = pytest.importorskip("torch")
 from killscreen.dkong_rivet_route import MOVES  # noqa: E402
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
-from killscreen.features import DkongView, QbertView, dkong_feature_count, qbert_feature_count  # noqa: E402
+from killscreen.features import (  # noqa: E402
+    QBERT_HOPS,
+    QBERT_LIVES_ON,
+    DkongView,
+    QbertView,
+    dkong_feature_count,
+    qbert_feature_count,
+)
 from killscreen.frogger_view import FroggerView, frogger_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
@@ -433,6 +440,7 @@ def _qbert_game(folder, rounds=(0, 0, 0)):
     folder.mkdir(parents=True)
     keys = QBERT.state_keys()
     blank = dict.fromkeys(keys, 0) | {"qbert_col": 1, "qbert_timer": 16, "color_target": 2}
+    blank["spawn_timer"] = 500
     done = {f"cube_{i}_color": 2 for i in range(28)}
     left, right = ({f"cube_{i}_color": 0} for i in (2, 1))
     states = [blank | done | {"qbert_row": 1, "lives": 3} | todo for todo in (left, right, right)]
@@ -445,6 +453,17 @@ def _qbert_game(folder, rounds=(0, 0, 0)):
     scores = [[-20, nan, -22, -12, nan], [-20, nan, -12, -22, nan], [nan] * 5]
     np.save(folder / "scores.npy", np.array(scores, dtype=np.float32))
     return states
+
+
+def test_qbert_hops_that_look_deadly_are_not_copied_however_they_were_scored():
+    seen = np.zeros((2, qbert_feature_count()), dtype=np.float32)
+    seen[:, QBERT_HOPS[:3, 0]] = 1  # there is nothing to land on up-left
+    seen[:, QBERT_LIVES_ON] = [1, 0.5, 1, 1, 0]
+    nan = float("nan")
+    scores = np.array([[0, 10, nan, 5, nan], [nan] * 5], dtype=np.float32)
+    judged = pretrain.judged_by_sight(scores, seen)
+    assert judged[0][:4].tolist() == [0, 10 - 150, -20, 5]
+    assert np.isnan(judged[0][4]) and np.isnan(judged[1]).all()
 
 
 def test_qbert_rows_skip_steps_without_scores_and_count_a_long_round_for_less(
