@@ -61,7 +61,9 @@ def test_a_screen_that_never_starts_raises(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
-def test_a_written_start_is_played_and_comes_back_after_a_death():
+def test_a_written_start_is_played_and_comes_back_after_a_death(monkeypatch):
+    # Without the wait the game's own code sets, the screen starts 208 frames later.
+    monkeypatch.setattr(dkong_start, "MOST_FRAMES", 275)
     env = KillscreenEnv("dkong", sticky_action_prob=0, start_delay_max_frames=0)
     try:
         env.reset(seed=0)
