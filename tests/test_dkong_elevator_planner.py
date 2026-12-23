@@ -182,7 +182,7 @@ def test_a_plan_is_kept_until_it_is_due_or_somebody_else_moves():
 @pytest.mark.parametrize("change", [{"screen": 1}, {"mario_alive": 0}])
 def test_other_screens_and_lost_lives_are_refused(change):
     planner = ElevatorPlanner(_Scripted(START | change), seed=0)
-    with pytest.raises(ValueError, match="only knows the elevator screen"):
+    with pytest.raises(ValueError, match="only knows its own screen"):
         planner.choose(0)
 
 

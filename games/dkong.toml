@@ -93,6 +93,12 @@ mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
 mario_on_lift = { address = 0x6398 }
+# The lower conveyor belt: 1 or 2 runs right, 254 or 255 left, and half the frames until it turns.
+belt_way = { address = 0x62A6 }
+belt_count = { address = 0x62A5 }
+# The left one of the two middle belts, which always run opposite ways.
+middle_belt_way = { address = 0x62A3 }
+middle_belt_count = { address = 0x62A2 }
 mario_past_apex = { address = 0x621F }
 # Sideways speed in the air (8.8 signed, high byte first), frames left of the landing pause,
 # and whether the fall was too far to live.
@@ -160,6 +166,23 @@ base = 0x6600
 count = 6
 stride = 0x10
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# The conveyor screen's pies. They lie 4 px lower than Mario stands.
+[[ram_records]]
+name = "pie"
+base = 0x65A0
+count = 6
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# Its two ladders to the top belt, left one first. phase: 0 up, 1 sinking, 2 down, 3 rising.
+# count: half the frames until it sinks. y: of its upper end.
+[[ram_records]]
+name = "side_ladder"
+base = 0x6280
+count = 2
+stride = 0x08
+fields = { phase = { offset = 0x00 }, count = { offset = 0x01 }, y = { offset = 0x03 } }
 
 # One flag per rivet, 1 while it is in place, from the top floor down and the left (x 75)
 # before the right (x 179). Leftovers of another screen may stand there off the rivet screen.
