@@ -377,8 +377,15 @@ that was one game, repeated on every seed because all randomness was off.
   (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
   and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
   in 92% of 12,175 cases after 16 frames and in 57% of 7,674 after 256 frames, about the
-  length of a run; it was on that tile or the next in 96% and 78%. The script is not in the
-  repository.
+  length of a run; it was on that tile or the next in 96% and 78%. About 3% were four to six
+  tiles off after 16 frames: the real ghost took another turn at the first junction than the
+  view expected. The game is known to choose a ghost's turn a tile before it gets there, and
+  the view chooses on arrival. Ghosts in the house at the start were not counted, stretches
+  cut short by a death, an energizer or a new level were left out, and the two ends of the
+  tunnel counted as far apart (under 3% of cases). On the first step after a reset, a lost
+  life or a new level no heading is known yet and the view takes every ghost to have come in
+  going up: in the 22 such cases a ghost was where it expected in 3. The script is not in
+  the repository.
 - **The gain came from the view.** The same network was copied from the same 789 planner games
   with each view. On seeds 99000-99299 the old view (`maze4`) cleared level 2 in 96 of 300
   games and the new one in 192; `maze3` got 99. Level 3 was cleared in 19, 87 and 12.
