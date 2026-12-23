@@ -712,8 +712,12 @@ Verified API details (0.289):
   the five nearest other enemies, discs and timers; last, for waiting and each hop, the chance
   to live through it and to live on after it. Checkpoints depend on the meaning and order of
   its values.
-- `killscreen.qbert_forecast` works those chances out for the next 108 frames from what a player
-  can see: a ball falls to either side and a side walker goes up or across with even chances,
+- The view holds clocks that are not on the screen: every enemy's hop timer, `spawn_timer` (when the
+  next enemy comes), `freeze_timer` and `greens_left`. It leaves out the random number, the
+  enemies' coming turns and what arrives next, so a new arrival counts as a harmful ball with a
+  chance of 0.35 on each cube of the second row.
+- `killscreen.qbert_forecast` works those chances out for the next 108 frames from the
+  same state: a ball falls to either side and a side walker goes up or across with even chances,
   Coily follows his rule, and a quarter of the inputs are not read (fixed at 0.25 there,
   whatever the env is given). Times in the air by round and kind were read from the game frame
   by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
@@ -731,7 +735,7 @@ Verified API details (0.289):
   793 seconds on average with five at once on a busy machine, 14 steps of 4 frames a second. An
   earlier version had played four of those seeds to the end, and its fault showed in them.
 - Seeds: 63000-63199 were used to build the planner, 61000-61099 are the recorded games, and
-  62000-62099 are for the final test of a trained agent and have not been played.
+  62000-62099 were the final test (Dec 23, 2026): do not use them again.
 - The 100 recorded games (`data/qbert_plans`, 212,679 rows) all cleared level 1, 79 without
   losing a life, and 95 cleared level 2. 184 lives were lost, 21 of them on level 1. One game
   (seed 61032) took 6,933 choices, so the planner can still put the last cubes off for long.
@@ -739,13 +743,19 @@ Verified API details (0.289):
   it `--max-steps 8000`. `["died", round, cause, step]` names the nearest harmful enemy just
   before the life was lost. `eval_policy.py` prints rounds and levels cleared and what lives
   were lost to; `--stop-after-level` counts levels of four rounds.
-- Known result: `checkpoints/qbert/copy2.pt` (gitignored) copied the planner and had two
-  correction rounds. On seeds 63200-63399 (sticky 0.25, start delay 0-30, greedy, to game
-  over or 8,000 choices, which 2 games reached) it cleared level 1 in 195 of 200 games, 164
-  with two or more lives and 89 without losing one, level 2 in 53 and level 3 in none. It
-  cleared 6.63 ± 0.10 rounds and scored 37,573 ± 1,090. It lost 1,087 lives: 404 to red
+- Known result (Dec 23, 2026): `checkpoints/qbert_best.pt` copied the planner and had two
+  correction rounds, no reinforcement learning. Final test, run once on 62000-62099 (sticky 0.25,
+  start delay 0-30, greedy, to game over or 8,000 choices): level 1 cleared in 99 of 100 (mark set
+  before training: 50), 83 with two or more lives and 46 without losing one, level 2 in 28, level 3
+  in 0; 6.77 rounds, score 39,487. 560 lives lost: 238 to red balls, 168 to Coily, 119 to side
+  walkers, 35 off the edge. Do not use those seeds again.
+- Practice before it, seeds 63200-63399 with the same settings (2 games reached 8,000 choices):
+  it cleared level 1 in 195 of 200 games, 164 with two or more lives and 89 without losing one,
+  level 2 in 53 and level 3 in none. It cleared 6.63 ± 0.10 rounds and scored 37,573 ± 1,090. It lost 1,087 lives: 404 to red
   balls, 336 to Coily, 289 to side walkers and 58 off the edge. Round 7 (level 2 round 3) took
   264 of them. No PPO was run: it was meant for copies below level 1 in 80 of 100.
+- Open: round 7 (91 games of the final test cleared round 6, 59 round 7, 28 round 8) and level 3
+  (4 of the 28 games that got there cleared its first round).
 - On the picking seeds 63000-63099 the three copies cleared 6.15, 6.57 and 6.84 rounds a game
   and level 2 in 6, 27 and 40 of 100. The gains of 0.42 (se 0.16) and 0.27 (se 0.19) passed the
   rule set beforehand, one standard error, so the second round's is not certain. A third was
@@ -768,7 +778,7 @@ Verified API details (0.289):
   with `--policy-share 0.8`. The planner had not played level 3 before: started there with the
   factory switch, it cleared 3 of 6 rounds in 900 choices and stalled on the others.
 - Seeds used: 63000-63099 to pick, 63200-63399 for the report, 68000-68005 to compare games after
-  the merge, 267000-267529 to look at deaths. 62000-62099 have still not been played.
+  the merge, 267000-267529 to look at deaths. 62000-62099 were the final test and are spent.
 
 ## BurgerTime (environment only, nothing trained)
 

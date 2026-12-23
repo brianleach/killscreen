@@ -1,4 +1,5 @@
-"""How likely Q*bert is to live through each move he can make now, by what a player can see.
+"""How likely Q*bert is to live through each move he can make now, by what a player can see
+and the clocks of the enemies, which he cannot.
 
 A ball falls to either side at each landing and a side walker goes up or across; which one is
 not in the state a player sees, so both count as even chances. Coily's hops follow a rule. All
