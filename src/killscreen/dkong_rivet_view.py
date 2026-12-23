@@ -15,8 +15,10 @@ from killscreen.dkong_rivet_forecast import (
     RIGHT,
     UP,
     Fireball,
+    Forecast,
     forecast,
     open_gaps,
+    pace,
 )
 from killscreen.dkong_rivet_route import (
     DOWN_COST,
@@ -64,10 +66,13 @@ PARTS = (
     ("ways", 20),
     ("plans", 33),
     ("progress", 2),
+    ("pace", 11),
+    ("paced_ways", 10),
+    ("paced_plans", 33),
 )
 # Where Mario jumps to take the hammers: x and floor, lower one first.
 HAMMERS = ((36, 2), (124, 3))
-RECORD = ("base", "way", "wait", "end")
+RECORD = ("base", "way", "wait", "end", "frozen")
 NEXT_PLAN = dict(zip(MOVES, MOVES, strict=True))
 NEXT_PLAN |= {"noop": "stand", "left": "walk_left", "right": "walk_right"}
 IDLE = 8  # moving less than so many pixels is standing still
@@ -286,7 +291,7 @@ class RivetView:
         another, its floor, and the end of its ladder."""
         ground = FLOOR_Y[self.floor]
         values: list[float] = []
-        for x, base, way, wait, end in self.records:
+        for x, base, way, wait, end, _ in self.records:
             left = way in (LEFT_SLOW, LEFT)
             values += [float(left), *(float(way == at) for at in (RIGHT, DOWN, UP))]
             values += [_part(wait, 43), float(wait <= 4), *_scales(base - self.y, 120, 32)]
@@ -355,8 +360,10 @@ class RivetView:
 
     def _ways(self) -> list[float]:
         """For each fireball: which way left it goes, as only way 2 takes ladders, and the odds
-        and the first moment that it gets him where he stands."""
-        self.ahead = forecast(self.state, self.records)
+        and the first moment that it gets him where he stands. These and `_plans` take every
+        fireball to be as fast as at difficulty 1, as nets were trained on; `_paced_ways` and
+        `_paced_plans` give the same at the real speed."""
+        self.ahead = forecast(self.state, [fire._replace(frozen=0) for fire in self.records], 1.0)
         values: list[float] = []
         for fire, (odds, first) in zip(self.records, self.ahead.standing, strict=True):
             values += [float(fire.way == LEFT_SLOW), float(fire.way == LEFT), odds]
@@ -366,9 +373,30 @@ class RivetView:
     def _plans(self) -> list[float]:
         """The odds that each plan ends on a fireball within 12 and 24 steps and the first
         moment it could, then the same for the one the shortest way begins with."""
-        ahead = self.ahead
+        return self._plan_rows(self.ahead)
+
+    def _plan_rows(self, ahead: Forecast) -> list[float]:
         rows = np.stack([ahead.soon, ahead.late, ahead.first / HORIZON], axis=1)
         return [*rows.ravel(), *rows[PLANS.index(NEXT_PLAN[next_move(self.state)])]]
 
     def _progress(self) -> list[float]:
         return _scales(self.waited.steps, 40, 200)
+
+    def _pace(self) -> list[float]:
+        """How much faster than at difficulty 1 the fireballs are, and for each whether it
+        stands still at the top of a ladder and for how long."""
+        self.pace = pace(self.state["difficulty"])
+        values = [self.pace - 1]
+        for fire in self.records:
+            values += [float(fire.frozen > 0), fire.frozen / 255]
+        return values + [0.0] * 2 * (5 - len(self.records))
+
+    def _paced_ways(self) -> list[float]:
+        self.paced = self.ahead
+        if self.pace > 1:
+            self.paced = forecast(self.state, self.records, self.pace)
+        values = [value for odds, first in self.paced.standing for value in (odds, first / HORIZON)]
+        return values + [0.0, 1.0] * (5 - len(self.records))
+
+    def _paced_plans(self) -> list[float]:
+        return self._plan_rows(self.paced)
