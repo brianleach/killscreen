@@ -143,6 +143,15 @@ def test_barrel_screen_is_refused_for_other_games(run):
         run("--barrel-screen")
 
 
+def test_qbert_is_trained_on_its_view_a_choice_for_each_hop(run, tmp_path):
+    argv = ("--game", "qbert", "--obs-mode", "qbert")
+    env = run(*argv)["env"]
+    assert (env["obs_mode"], env["frame_skip"], env["until_ready"]) == ("qbert", 4, True)
+    _checkpoint(tmp_path / "start.pt", 209, "qbert")
+    with pytest.raises(SystemExit, match=r"until_ready=False, args give True"):
+        run(*argv, "--resume", str(tmp_path / "start.pt"))
+
+
 def test_frogger_is_trained_with_the_steps_of_its_view(run, tmp_path):
     argv = ("--game", "frogger", "--obs-mode", "frogger")
     env = run(*argv)["env"]

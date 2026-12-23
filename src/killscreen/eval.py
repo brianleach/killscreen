@@ -13,6 +13,7 @@ import numpy as np
 
 from killscreen.env import KillscreenEnv
 from killscreen.frogger_route import cause_of_death
+from killscreen.qbert_route import lives_lost_to
 
 PolicyFn = Callable[[Any, dict], int]
 
@@ -118,6 +119,9 @@ def run_episode(
     first_screen_lives = None
     frogger = isinstance(state, dict) and "frog_x" in state
     frogs_lost: list[list] = []
+    qbert = isinstance(state, dict) and "qbert_row" in state
+    lives_lost: list[list] = []
+    rounds = env.game.rounds_per_level
     dying = 0
     dots_total = 0
     ghosts_total = 0
@@ -165,6 +169,9 @@ def run_episode(
                 if state["dying"] and not dying:
                     frogs_lost.append([state["level"], cause_of_death(state), steps])
                 dying = state["dying"]
+            if qbert:
+                causes = lives_lost_to((state, *env.step_states))
+                lives_lost += [[state["level"] + env.game.level_offset, c, steps] for c in causes]
             state = getattr(env, "last_state", None)
             if isinstance(state, dict):
                 if start_y is not None and "mario_y" in state:
@@ -183,7 +190,7 @@ def run_episode(
                 writer.write(env.render())
             if terminated or truncated:
                 break
-            if stop_after_level is not None and level > stop_after_level:
+            if stop_after_level is not None and level > stop_after_level * rounds:
                 break
     finally:
         if writer is not None:
@@ -207,6 +214,8 @@ def run_episode(
         "screens_cleared": int(screens_cleared),
         "first_screen_lives": first_screen_lives,
         "frogs_lost": frogs_lost,
+        "lives_lost": lives_lost,
+        "rounds_per_level": rounds,
     }
 
 
@@ -216,12 +225,14 @@ def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     reached = two_plus = clean = level2_clears = 0
     for episode in episodes:
         by_level = {int(k): v for k, v in (episode.get("lives_by_level") or {}).items()}
-        if by_level.get(2) is not None:
+        rounds = episode.get("rounds_per_level", 1)
+        if by_level.get(1 + rounds) is not None:
             reached += 1
-            lost = {int(k): v for k, v in episode["lives_lost_by_level"].items()}[1]
+            by_round = {int(k): v for k, v in episode["lives_lost_by_level"].items()}
+            lost = sum(by_round[n] for n in range(1, rounds + 1))
             two_plus += by_level[1] - lost >= 2
             clean += lost == 0
-        if episode.get("highest_level", 0) >= 3:
+        if episode.get("highest_level", 0) > 2 * rounds:
             level2_clears += 1
     return {
         "level1_clears": reached,
@@ -261,11 +272,14 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"max_{key}"] = float(vals.max())
     out.update(headline_metrics(episodes))
     out.update(first_screen_metrics(episodes))
-    levels = range(1, int(out["max_highest_level"]))
-    out["level_clears"] = {n: sum(e["highest_level"] > n for e in episodes) for n in levels}
-    out["frogs_lost"] = dict(
-        Counter(cause for e in episodes for _, cause, _ in e.get("frogs_lost", ())).most_common()
-    )
+    rounds = episodes[0].get("rounds_per_level", 1)
+    for name, size in (("level_clears", rounds), ("round_clears", 1)):
+        counted = range(1, (int(out["max_highest_level"]) - 1) // size + 1)
+        out[name] = {n: sum(e["highest_level"] > n * size for e in episodes) for n in counted}
+    out["rounds_per_level"] = rounds
+    for name in ("frogs_lost", "lives_lost"):
+        causes = Counter(cause for e in episodes for _, cause, _ in e.get(name, ()))
+        out[name] = dict(causes.most_common())
     out["mean_level1_dots"] = float(
         np.mean(
             [

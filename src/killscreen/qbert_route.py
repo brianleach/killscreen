@@ -8,6 +8,8 @@ counted from the right, so (2, 1) is down-right of the top cube. Cube numbers fo
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
+from itertools import pairwise
 
 State = dict[str, int]
 Cube = tuple[int, int]
@@ -147,6 +149,11 @@ def cause_of_death(state: State) -> str:
     if kind in COILY:
         return "coily"
     return "red ball" if kind in RED_BALL else "side walker"
+
+
+def lives_lost_to(states: Sequence[State]) -> list[str]:
+    """What took each life lost along these states, as the pause after a death shows it."""
+    return [cause_of_death(a) for a, b in pairwise(states) if b["lives"] < a["lives"]]
 
 
 def coily_hop(coily: Cube, prey: Cube) -> Cube:
