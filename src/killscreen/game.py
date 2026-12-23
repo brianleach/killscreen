@@ -10,6 +10,7 @@ import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -80,10 +81,11 @@ class FieldSpec:
             value = 0
             for b in ordered:
                 value = (value << 8) | b
-            value = (value + self.add) % 256**self.size
+            if self.add:
+                value = (value + self.add) % 256**self.size
         if self.mask is not None:
             value = (value & self.mask) // (self.mask & -self.mask)
-        if isinstance(self.complement, int):
+        if self.complement is not None and not isinstance(self.complement, TotalByField):
             value = self.complement - value
         return value
 
@@ -243,6 +245,8 @@ class GameDef:
     axes: dict[str, tuple[str, str]]
     # State keys KillscreenEnv adds: how often each condition has become true since reset.
     counters: dict[str, DoneCondition]
+    # The machine no longer runs the game: KillscreenEnv ends the episode without reading on.
+    broken: tuple[DoneCondition, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
 
@@ -292,10 +296,18 @@ class GameDef:
             raw = values[pos : pos + field.size]
             pos += field.size
             state[key] = field.decode(raw)
-        for key, field in self.ram.items():
-            if isinstance(field, FieldSpec) and isinstance(field.complement, TotalByField):
-                state[key] = field.complement.at(state[field.complement.field]) - state[key]
+        for key, total in self._totals:
+            state[key] = total.at(state[total.field]) - state[key]
         return state
+
+    @cached_property
+    def _totals(self) -> tuple[tuple[str, TotalByField], ...]:
+        """Found once: decode_state runs every step, mostly for games that have none."""
+        return tuple(
+            (key, field.complement)
+            for key, field in self.ram.items()
+            if isinstance(field, FieldSpec) and isinstance(field.complement, TotalByField)
+        )
 
     def is_done(self, state: dict[str, int]) -> bool:
         return any(cond.is_done(state) for cond in self.done)
@@ -624,6 +636,13 @@ def load_game(path: str | Path) -> GameDef:
     done = [
         _parse_condition(path, f"done[{i}]", entry, state_keys) for i, entry in enumerate(done_raw)
     ]
+    broken_raw = raw.get("broken", [])
+    if not isinstance(broken_raw, list):
+        raise _fail(path, "[[broken]] must be an array")
+    broken = tuple(
+        _parse_condition(path, f"broken[{i}]", entry, state_keys)
+        for i, entry in enumerate(broken_raw)
+    )
     counters_raw = raw.get("counters", {})
     if not isinstance(counters_raw, dict):
         raise _fail(path, "[counters] must be a table")
@@ -655,6 +674,7 @@ def load_game(path: str | Path) -> GameDef:
         blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
         axes=axes,
         counters=counters,
+        broken=broken,
         text=text,
         practice=practice,
     )

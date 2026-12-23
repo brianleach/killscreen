@@ -156,8 +156,9 @@ op = "=="
 value = 0
 
 # The machine restarts some time after level 133 and its memory test then fills RAM with
-# nonsense. The step that ends here has already read some: its score, level and reward are wrong.
-[[done]]
+# nonsense, which the step that sees this has already read. The episode ends on the state of
+# the step before, with no reward.
+[[broken]]
 field = "game_state"
 op = "!="
 value = 3

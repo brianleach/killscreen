@@ -49,7 +49,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 499 tests; some need the ROMs or torch
+uv run pytest                          # 501 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -742,8 +742,8 @@ first wave in 4 of them.
 - **The ghosts are less predictable than Pac-Man's.** Two of them wander at random at the start
   of each life, and one frame of delay changes their paths.
 - **It has a kill screen of sorts.** In MAME the machine restarts itself some time after level
-  133. This was reached by writing to memory, not by playing. The episode ends there, but its
-  last step already reads nonsense: over 120,000 points that nobody scored.
+  133. This was reached by writing to memory, not by playing. The episode ends there, with the
+  score and level of the step before.
 - **Not done:** the maze view does not show the fruit, and the reward weights are Pac-Man's,
   untested here.
 
@@ -806,7 +806,8 @@ first wave in 4 of them.
    (what to subtract the value from: a number, or a table `{ field, values, repeat }` that
    looks it up by another field). `{ sum = [...] }` adds up fields, each with an optional
    `weight`. `[counters]` adds state the game does not keep: how often a condition has become
-   true.
+   true. `[[broken]]` is like `[[done]]` for a machine that has stopped running the game: the
+   step that sees it is thrown away, and the episode ends on the step before with no reward.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.

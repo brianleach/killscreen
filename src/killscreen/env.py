@@ -421,6 +421,9 @@ class KillscreenEnv(gym.Env):
         action_str = self.game.action_input_string(self.game.actions[action].name)
         values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
         state = self._decode(values, vram)
+        if any(condition.is_done(state) for condition in self.game.broken):
+            # What this step read is not the game's, so the step before stands.
+            return self._obs(), 0.0, True, False, self._info(self._prev_state)
         self._count(state)
         reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
         terminated = self.game.is_done(state)

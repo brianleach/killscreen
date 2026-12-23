@@ -2,6 +2,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from killscreen.env import KillscreenEnv
@@ -28,12 +29,11 @@ def test_mspacman_definition_loads():
         assert expected in keys
 
 
-def test_mspacman_ends_when_the_machine_restarts():
-    game = load_game(MSPACMAN_TOML)
-    assert not game.is_done({"lives": 3, "game_state": 3})
-    assert game.is_done({"lives": 0, "game_state": 3})
-    # The first values seen in the memory test after the restart.
-    assert game.is_done({"lives": 8, "game_state": 15})
+def test_mspacman_knows_when_the_machine_restarts():
+    (restarted,) = load_game(MSPACMAN_TOML).broken
+    assert not restarted.is_done({"game_state": 3})
+    # The first value seen in the memory test after the restart.
+    assert restarted.is_done({"game_state": 15})
 
 
 def test_mspacman_dot_totals_follow_the_mazes():
@@ -101,3 +101,26 @@ def test_mspacman_games_end_when_the_last_life_is_lost(env):
             break
     assert lives == [3, 2, 1, 0]
     assert terminated
+
+
+@needs_roms
+def test_a_broken_machine_ends_the_episode_on_the_step_before(tmp_path):
+    # Play does not reach the restart, so a lost life stands in for it.
+    path = tmp_path / "mspacman.toml"
+    restart = 'field = "game_state"\nop = "!="\nvalue = 3'
+    lost_life = 'field = "lives"\nop = "<"\nvalue = 3'
+    path.write_text(MSPACMAN_TOML.read_text().replace(restart, lost_life))
+    assert load_game(path).broken[0].field == "lives"
+    e = KillscreenEnv(path, obs_mode="pixels+ram", sticky_action_prob=0.0, start_delay_max_frames=0)
+    try:
+        obs, _ = e.reset(seed=0)
+        for _ in range(2000):
+            before = obs
+            obs, reward, terminated, _, info = e.step(0)
+            if terminated:
+                break
+        assert terminated
+        assert (reward, info["lives"], e.last_state["lives"]) == (0.0, 3, 3)
+        assert all(np.array_equal(obs[key], before[key]) for key in obs)
+    finally:
+        e.close()

@@ -359,6 +359,15 @@ def test_rejects_invalid_counters(tmp_path, counter, match):
         load_game(_write(tmp_path, BASE + "\n[counters]\n" + counter + "\n"))
 
 
+def test_loads_broken_conditions(tmp_path):
+    assert load_game(FIXTURE).broken == ()
+    text = BASE + '\n[[broken]]\nfield = "lives"\nop = ">"\nvalue = 5\n'
+    (condition,) = load_game(_write(tmp_path, text)).broken
+    assert (condition.is_done({"lives": 6}), condition.is_done({"lives": 5})) == (True, False)
+    with pytest.raises(GameDefError, match="broken.. must be an array"):
+        load_game(_write(tmp_path, BASE + "\n[broken]\nfield = 1\n"))
+
+
 def test_rejects_duplicate_actions(tmp_path):
     text = BASE + '\n[[actions]]\nname = "up"\ninputs = ["up"]\n'
     with pytest.raises(GameDefError, match="duplicate action"):
