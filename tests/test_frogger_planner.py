@@ -1,6 +1,5 @@
 import os
 import sys
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +15,17 @@ needs_roms = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
     reason="KILLSCREEN_ROM_PATH not set",
 )
+PLAY = {
+    "policy": None,
+    "policy_share": 0.5,
+    "stop_after_level": 4,
+    "keep_lives": False,
+    "hide_luck": False,
+    "barrel_level": None,
+    "elevator_level": None,
+    "conveyor_level": None,
+    "maze_view": "maze",
+}
 RAFTS = {
     "log_top": [60, 145, 230],
     "pairs": [20, 60, 100, 140, 180],
@@ -180,12 +190,10 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
-    play_frogger = partial(
-        play, 1, game="frogger", out=tmp_path, policy=None, policy_share=0.5, keep_lives=False
-    )
     # A game starts on level 1, so one stopped after level 0 is over at once.
-    assert play_frogger(max_steps=40, stop_after_level=0)["steps"] == 1
-    result = play_frogger(max_steps=40, stop_after_level=4)
+    settings = PLAY | {"game": "frogger", "out": tmp_path, "max_steps": 40}
+    assert play(1, **settings | {"stop_after_level": 0})["steps"] == 1
+    result = play(1, **settings)
     assert result["steps"] == 40 and result["score"] > 600
     folder = tmp_path / "1"
     rows = {name: np.load(folder / f"{name}.npy") for name in ("actions", "held", "scores")}
@@ -201,15 +209,8 @@ def test_a_recorded_game_gets_a_frog_home(tmp_path):
 def test_lost_frogs_are_given_back(tmp_path, monkeypatch):
     up = lambda obs: GAME.action_names().index("up")  # noqa: E731
     monkeypatch.setattr("plan_games.load_policy", lambda path, views: (up, "frogger"))
-    result = play(
-        1,
-        game="frogger",
-        out=tmp_path,
-        max_steps=120,
-        policy="a.pt",
-        policy_share=1.0,
-        stop_after_level=4,
-        keep_lives=True,
-    )
+    own = {"game": "frogger", "out": tmp_path, "max_steps": 120}
+    own |= {"policy": "a.pt", "policy_share": 1.0, "keep_lives": True}
+    result = play(1, **PLAY | own)
     assert [event[0] for event in result["events"]].count("died") > 3
     assert result["steps"] == 120 and result["lives"] == 3
