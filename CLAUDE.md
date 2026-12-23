@@ -282,8 +282,8 @@ Verified API details (0.289):
   96000-96099 (95 with two or more lives, 67 clean, 39 lives lost; mark set beforehand: 85). Do
   not use those seeds again. Practice seeds 95100-95299: 192 of 200, against 157 for the net it
   started from; 97000-97299, which picked it among three checkpoints: 295 of 300. Each game had
-  its own MAME process and stopped at the clear. It plays only the barrels of level 1: joined
-  with a rivet net it is untested, and on later levels it is not measured (the net before it
+  its own MAME process and stopped at the clear. It plays only the barrels of level 1 (see
+  the rivet screen below for the pair), and on later levels it is not measured (the net before it
   cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
   file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
   confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
@@ -423,7 +423,21 @@ Verified API details (0.289):
 
 ### Rivet screen
 
-- Final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
+- Known result (Dec 23, 2026): `checkpoints/dkong_level1_best.pt` joins `dkong_barrels_best.pt`
+  with `dkong_rivets/rivets3_best.pt` (377 values, step 5,999,616 of `rivets3_full`). Final
+  test, run once on seeds 40000-40099: level 1 cleared in 95 of 100 (mark set beforehand: 60), 99
+  reached the rivets, 83 with two or more lives, 61 clean, 34 lives lost on the barrels and 27 on
+  the rivets (21 fireball, 4 gap, 2 floor end). Do not use those seeds again. Picked on
+  145000-145299: 277 of 300, against 242 for `rivets2_best.pt` under the same barrel net. Clears
+  levelled off from about 2M steps. The view, the starts and the waiting charge changed
+  together. Commands are in the README, the test script and per-game results in
+  `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py` with as
+  many workers as seeds gives the same games). Level 2 is not cleared; its elevators have no agent.
+- The view holds two counters that are not on the screen: `fireball_<i>_wait` (also in the
+  forecast's odds) and `frame_clock` (the next fireball). Held at 22 and 128, the pair cleared 90
+  of seeds 145000-145099 against 91 with them. A new fireball was in memory a step before it was
+  drawn in 5 of 35 cases. The random number is not in the view.
+- First pair (Dec 22, 2026), final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
   the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
   life there. The nets are `checkpoints/dkong_route/ppo1/step_05996544.pt` (barrels) and
   `checkpoints/dkong_rivets/rivets_best.pt` (PPO step 5,999,616; 61 of 100 on 92000-92099 and
@@ -462,7 +476,11 @@ Verified API details (0.289):
 - A 500k-step trial with the 377 values, starts near deaths and the charge, from
   `dkong_rivets/rivets2_best.pt` (322 values): on seeds 98000-98199 its last checkpoint cleared
   level 1 in 127 of 200 games against 117, and lost 103 lives to fireballs against 121. That
-  is within chance (26 games against 16 went only one way).
+  is within chance (26 games against 16 went only one way). The full run went on from it.
+- `save_dkong_starts.py --rivets` (needs a joined checkpoint) keeps only machines from before
+  lost lives, as `RivetScreen` treats every `--starts` file as near a death. The 232 files
+  `rivets3_full` used are in `data/dkong_rivet_starts` of its worktree and came from a scratch
+  script (`dkrivets3/full.py`: one lost life per game, 15-60 steps before it).
 - The lower hammer (x 27, y 140) is taken by a jump on the spot from x 31 or less on the third
   floor. From 48 saved moments near it, the planner without the game's luck cleared the screen
   in 34 lives when left alone and 36 when told to fetch it, so no net is taught to.

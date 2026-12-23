@@ -1,8 +1,9 @@
 """Save machines from a checkpoint's Donkey Kong games, for train_ppo.py --starts.
 
-For every life lost on the first screen, or with --rivets on the rivet screen, it keeps the
-machine at each of --leads steps before, and one at a random step of every life. The files hold
-the game's memory: never commit them.
+For every life lost on the first screen it keeps the machine at each of --leads steps before,
+and one at a random step of every life. With --rivets it keeps those of the rivet screen, and
+only the ones before a lost life, as `RivetScreen` ends an episode with the life for every start
+file. The files hold the game's memory: never commit them.
 
 Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/save_dkong_starts.py \
@@ -53,7 +54,7 @@ def play(policy: str, seed: int, out: Path, leads: tuple[int, ...], *, rivets: b
                 life.append(step)
             obs, _, over, _, _ = env.step(greedy_action(model, obs))
             state = env.last_state
-            if in_play(before) and len(life) == any_step:
+            if in_play(before) and len(life) == any_step and not rivets:
                 keep(step, "any")
             if state["screen"] != before["screen"] and (before["screen"] == 4 or not rivets):
                 break

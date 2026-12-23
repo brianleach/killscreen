@@ -287,4 +287,5 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(
     assert kept == {
         f"7_{step + late:04d}_{why}.sta": f"step {step + late}"
         for step, why in ((2, "any"), (4, "lost2"), (2, "lost4"), (11, "any"), (9, "lost2"))
+        if not (rivets and why == "any")
     }
