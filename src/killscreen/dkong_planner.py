@@ -37,6 +37,7 @@ BARRELS = tuple(tuple(f"barrel_{i}_{part}" for part in ("status", "x", "y")) for
 FIELDS = ("mario_alive", "mario_x", "mario_y", "mario_on_ladder", "mario_jumping")
 FIELDS += ("step", "lives", "screen", *(key for barrel in BARRELS for key in barrel))
 DYING = 0x0D
+RANDOM = 0x6018
 
 Plan = tuple[int, list[str]]
 
@@ -72,12 +73,17 @@ def walk(state: State, before: State | None, reach: int) -> str:
 
 
 class DkongPlanner:
-    """Plans for one env. Call `choose` before each step, while Mario is in play."""
+    """Plans for one env. Call `choose` before each step, while Mario is in play. A loaded state
+    holds the game's random number, so the tries meet the barrels the live game will. With
+    `sees_luck` off each try writes a random number of its own."""
 
-    def __init__(self, env: KillscreenEnv, *, seed: int, plans: int = 14) -> None:
+    def __init__(
+        self, env: KillscreenEnv, *, seed: int, plans: int = 14, sees_luck: bool = True
+    ) -> None:
         self.env, self.game = env, env.game
         self.rng = random.Random(seed)
         self.plans = plans
+        self.sees_luck = sees_luck
         self.index = {a.name: i for i, a in enumerate(self.game.actions)}
         self.reads = [spec for key in FIELDS for spec in self.game.ram[key].read_specs()]
         self.forget()
@@ -143,6 +149,8 @@ class DkongPlanner:
         """Play a plan from the saved state and score it: near the top, and alive."""
         env, (reach, moves) = self.env, plan
         self._rewind(last)
+        if not self.sees_luck:
+            env._bridge.write({RANDOM: self.rng.randrange(256)})
         state, before = start, None
         for step in range(HORIZON):
             move = moves[step] if step < len(moves) else WALK
