@@ -57,7 +57,7 @@
   </ul>
   <p class="note">The new pair of nets on practice seed 145010.</p>
   <h3>What the rivet net learned from</h3>
-  <p>It started from an earlier net that had copied a look-ahead planner, and was trained further with three changes made at once, so how much each one helped is not known. It now sees the odds that standing, walking, jumping or climbing meets a fireball. Many of its training games start shortly before a lost life. And it pays for waiting too long without getting further.</p>
+  <p>It started from an earlier net, not the one in the <a href="#rivets">first pair</a>, that had copied a look-ahead planner, and was trained further with three changes made at once, so how much each one helped is not known. It now sees the odds that standing, walking, jumping or climbing meets a fireball. Many of its training games start shortly before a lost life. And waiting too long without getting further costs it points in training.</p>
   <table>
     <thead><tr><th>rivet net</th><th>games</th><th>level 1 cleared</th><th>two or more lives</th><th>no life lost</th><th>lives lost on the rivets</th></tr></thead>
     <tbody>
@@ -68,7 +68,7 @@
     </tbody>
   </table>
   <p class="note">Practice games on seeds 145000-145299, which picked the net, all with the same barrel net. The gain over the earlier net is well outside chance. The lead over the other two checkpoints is not. Clears levelled off from about 2M steps.</p>
-  <p>The rivet view holds two counters a player cannot see: how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn. Which direction a fireball will pick is not in the view. With both counters held at a fixed value, the pair cleared 90 of 100 practice games, against 91 with them. Training without them was not tried.</p>
+  <p>The rivet view holds two counters a player cannot see: how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn. Which direction a fireball will pick is not in the view. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
   <p>Next is level 2, which has barrels, elevators and rivets. No agent of ours plays the elevators yet.</p>
 </div></section>
 
@@ -92,7 +92,7 @@
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the ladder, with the barrel on the girder above now to his left" src="img/donkey-kong-ladder-climb.png"><b>Then up</b><span>The barrel has passed, and he climbs.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart, with a bonus of 3,600" src="img/donkey-kong-new-agent-cleared.png"><b>First screen cleared</b><span>No life lost, with 3,600 bonus left.</span></li>
   </ul>
-  <p class="note">The new agent on practice seed 95101.</p>
+  <p class="note">The new barrel net on practice seed 95101.</p>
   <h3>The first agent, earlier on Dec 22, 2026</h3>
   <p>It copied a look-ahead planner, then improved with PPO. In its own final test it cleared the first screen in 79 of 100 games: 59 with two or more lives left, and 37 without losing one. The mark was 60.</p>
   <table>

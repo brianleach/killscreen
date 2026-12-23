@@ -431,14 +431,15 @@ Verified API details (0.289):
   145000-145299: 277 of 300, against 242 for `rivets2_best.pt` under the same barrel net. Clears
   levelled off from about 2M steps. The view, the starts and the waiting charge changed
   together. Commands are in the README, the test script and per-game results in
-  `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py` with as
-  many workers as seeds gives the same games). Level 2 is not cleared; its elevators have no agent.
+  `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py`
+  with 6 workers gave the same clears and lives lost on seeds 145000-145005). Level 2 is not
+  cleared; its elevators have no agent.
 - The view holds two counters that are not on the screen: `fireball_<i>_wait` (also in the
   forecast's odds) and `frame_clock` (the next fireball). Held at 22 and 128, the pair cleared 90
-  of seeds 145000-145099 against 91 with them. A new fireball was in memory a step before it was
+  of seeds 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with them. A new fireball was in memory a step before it was
   drawn in 5 of 35 cases. The random number is not in the view.
-- First pair (Dec 22, 2026), final test, run once: on seeds 30000-30099, 49 of 100 games cleared level 1, one short of
-  the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
+- First pair (Dec 22, 2026), final test, run once: on seeds 30000-30099, 49 of 100 games cleared
+  level 1, one short of the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
   life there. The nets are `checkpoints/dkong_route/ppo1/step_05996544.pt` (barrels) and
   `checkpoints/dkong_rivets/rivets_best.pt` (PPO step 5,999,616; 61 of 100 on 92000-92099 and
   115 of 200 on 92100-92299, both used to pick it). Do not use 30000-30099 again.
