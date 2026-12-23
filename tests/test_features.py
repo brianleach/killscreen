@@ -7,9 +7,11 @@ from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import (
     DkongView,
+    DkongWideView,
     MazeView,
     QbertView,
     dkong_feature_count,
+    dkong_wide_feature_count,
     feature_count,
     heading,
     qbert_feature_count,
@@ -308,18 +310,87 @@ def test_the_dkong_view_fetches_the_screen_only_to_render_it(render_mode):
         env.close()
 
 
+ACTIONS = len(DKONG.actions)
+# Where the parts of the wide view's added values start.
+WIDE = dkong_feature_count()
+KONG = WIDE + 3 + ACTIONS
+DOING = KONG + 4
+BEST = DOING + 3 * 13
+OTHER = BEST + 17
+HERE = OTHER + 17
+
+
+def _wide(state, last_action=0):
+    return DkongWideView(ACTIONS).observe(state, last_action)
+
+
+def test_dkong_wide_view_starts_with_the_dkong_view():
+    state = _dkong_state(100, 206, barrels=((160, 209), (90, 176)), fireballs=((60, 236),))
+    wide = _wide(state)
+    assert len(wide) == dkong_wide_feature_count(ACTIONS) == HERE + 9
+    # The bottom girder has one ladder, so the other ladder's values are zeros.
+    bottom = _wide(_dkong_state())
+    assert len(bottom) == len(wide) and not bottom[OTHER:HERE].any()
+    np.testing.assert_array_equal(wide[:WIDE], DkongView().observe(state))
+
+
+def test_dkong_wide_view_gives_marios_jump_and_last_move_and_kongs_next_barrel():
+    state = _dkong_state(mario_landing=2, mario_fell=1, mario_jump_dx=0xFF80)
+    seen = _wide(state, last_action=3)[WIDE:KONG]
+    assert list(seen) == [0.5, 1, -1, *(float(i == 3) for i in range(ACTIONS))]
+    assert _wide(_dkong_state(mario_jump_dx=0x80))[WIDE + 2] == 1
+    seen = _wide(_dkong_state(throw_wanted=1, next_barrel=0x81))
+    assert list(seen[KONG:DOING]) == [1, 0, 1, 1]
+
+
+def test_dkong_wide_view_says_what_the_barrels_shown_are_doing():
+    fields = {"barrel_0_motion": 8, "barrel_1_motion": 5, "barrel_2_wild": 1}
+    # Falling right of Mario, coming down the ladder at 115, and wild over his head.
+    barrels = ((180, 209), (115, 190), (100, 150))
+    seen = _wide(_dkong_state(100, 206, barrels=barrels, **fields))[DOING:BEST].reshape(13, 3)
+    assert list(seen[0]) == list(seen[6]) == [1, 0, 0]
+    assert list(seen[1]) == [0, 0, 1]
+    assert list(seen[4]) == list(seen[8]) == [0, 1, 0]
+    assert not seen[2:4].any()
+
+
+def test_dkong_wide_view_says_when_barrels_pass_over_the_ladders_and_reach_mario():
+    # At the foot of the ladder at 115: two barrels roll left on the girder above, one past it.
+    barrels = ((155, 175), (195, 172), (100, 177))
+    motion = {f"barrel_{i}_motion": 4 for i in range(3)}
+    seen = _wide(_dkong_state(115, 206, barrels=barrels, **motion))
+    climb = (206 - 174) / 1.75
+    assert list(seen[BEST : BEST + 2]) == [1, 0]
+    assert list(seen[BEST + 2 : BEST + 7]) == _near(
+        [1, 10 / 60, 10 / 16, (10 - climb) / 16, 10 / 16]
+    )
+    assert list(seen[BEST + 7 : BEST + 9]) == _near([1, 20 / 60])
+    assert not seen[BEST + 12 : OTHER].any()
+    # All three pass over the ladder at 51, and later come back to Mario's girder.
+    assert list(seen[[OTHER, OTHER + 1]]) == _near([1, -64 / 150])
+    assert seen[OTHER + 3] == pytest.approx(49 / 4 / 60)
+    assert seen[HERE + 1] == pytest.approx((100 - 28 + 56 + 115 - 44) / 4 / 60)
+
+
+def test_dkong_wide_view_expects_no_arrival_of_wild_or_waiting_barrels():
+    barrels = ((155, 175), (195, 172))
+    fields = {"barrel_0_motion": 4, "barrel_0_wild": 1, "barrel_1_motion": 4, "barrel_1_status": 2}
+    seen = _wide(_dkong_state(115, 206, barrels=barrels) | fields)
+    assert seen[BEST + 2] == seen[OTHER + 2] == seen[HERE] == 0
+
+
 QBERT = resolve_game("qbert")
 HOP = 11
 UP_RIGHT, DOWN_RIGHT, DOWN_LEFT, UP_LEFT = (slice(i * HOP, (i + 1) * HOP) for i in range(4))
-HERE = 4 * HOP
-TODO = HERE + 3
+QBERT_HERE = 4 * HOP
+TODO = QBERT_HERE + 3
 PLACE = TODO + 28
 BOARD = PLACE + 28
 MODE = BOARD + 8
 SNAKE = MODE + 4
 OTHERS = SNAKE + 11
-OTHER = 13
-DISC_FLAGS = OTHERS + 5 * OTHER
+QBERT_OTHER = 13
+DISC_FLAGS = OTHERS + 5 * QBERT_OTHER
 CLOCKS = DISC_FLAGS + 14
 
 
@@ -384,8 +455,8 @@ def test_qbert_view_shows_coily_and_his_next_hop():
     where = [2 / 12, -2 / 6, -2 / 6, -1 / 6, -1 / 6, 1, 0.5]
     assert seen[SNAKE + 2 : SNAKE + 9].tolist() == _near(where)
     assert seen[UP_RIGHT][8:10].tolist() == _near([1 / 12, 0])
-    assert seen[HERE + 2] == pytest.approx(1 / 12)
-    assert not seen[OTHERS : OTHERS + OTHER].any()
+    assert seen[QBERT_HERE + 2] == pytest.approx(1 / 12)
+    assert not seen[OTHERS : OTHERS + QBERT_OTHER].any()
     # As a purple ball he is one of the others.
     ball = _qbert_view(_qbert_state(5, 3, coily=1, **_qbert_enemy(3, 49, 3, 1)))
     assert ball[SNAKE : SNAKE + 11].tolist() == [1] + [0] * 10
@@ -396,8 +467,8 @@ def test_qbert_view_shows_where_balls_are_and_may_come():
     seen = _qbert_view(_qbert_state(6, 3, **_qbert_enemy(2, 17, 5, 2, timer=22)))
     # The ball stands up-right of him and may come down onto his cube.
     assert seen[UP_RIGHT][6] == 0 and seen[UP_RIGHT][7] > 0
-    assert seen[HERE + 1] == 0 and seen[HERE] > 0
-    assert seen[OTHERS : OTHERS + OTHER].tolist() == pytest.approx(
+    assert seen[QBERT_HERE + 1] == 0 and seen[QBERT_HERE] > 0
+    assert seen[OTHERS : OTHERS + QBERT_OTHER].tolist() == pytest.approx(
         [1, 0, 1, 0, 0, 0, 0, 16 / 128, 24 / 128, 0.5, 24 / 32, 1, 6 / 16], abs=0.04
     )
     # A green ball does him no harm.
@@ -408,8 +479,8 @@ def test_qbert_view_shows_where_balls_are_and_may_come():
 def test_qbert_view_lists_the_nearest_enemies_first():
     walker = _qbert_enemy(1, 18, 1, 1, x=20, y=40)
     seen = _qbert_view(_qbert_state(6, 3, **walker, **_qbert_enemy(2, 32, 6, 4)))
-    assert seen[OTHERS + 5] == 1 and seen[OTHERS + OTHER + 3] == 1
-    assert not seen[OTHERS + 2 * OTHER : DISC_FLAGS].any()
+    assert seen[OTHERS + 5] == 1 and seen[OTHERS + QBERT_OTHER + 3] == 1
+    assert not seen[OTHERS + 2 * QBERT_OTHER : DISC_FLAGS].any()
 
 
 def test_qbert_view_shows_the_clocks_and_what_he_is_doing():

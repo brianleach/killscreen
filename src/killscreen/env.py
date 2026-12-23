@@ -14,9 +14,11 @@ from killscreen.dkong_rivet_route import RIVET_SCREEN
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
 from killscreen.features import (
     DkongView,
+    DkongWideView,
     MazeView,
     QbertView,
     dkong_feature_count,
+    dkong_wide_feature_count,
     feature_count,
     qbert_feature_count,
 )
@@ -30,7 +32,7 @@ from killscreen.text import action_prompt
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
-DKONG_MODES = ("dkong", "rivets", "dkong+rivets")
+DKONG_MODES = ("dkong", "dkong_wide", "rivets", "dkong+rivets", "dkong_wide+rivets")
 # The steps the views were made for, where they are not the usual 4 frames: how their games are
 # recorded, trained and played. Checkpoints carry their own.
 VIEW_TIMING = {
@@ -95,9 +97,10 @@ class KillscreenEnv(gym.Env):
     ghosts (killscreen.features), and no screen is read unless it is rendered.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
-    obs_mode="rivets" is the like for the rivet screen, zeros off it, and "dkong+rivets" is
-    a Dict of both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's,
-    while the rivet screen is up and Mario cannot be moved.
+    "dkong_wide" is the same with more values after those. obs_mode="rivets" is the like for
+    the rivet screen, zeros off it, and "dkong+rivets" or "dkong_wide+rivets" is a Dict of
+    both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's, while
+    the rivet screen is up and Mario cannot be moved.
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen.
     obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
@@ -187,7 +190,11 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
-        self._dkong_view = DkongView()
+        self._dkong_view = (
+            DkongWideView(len(self.game.actions))
+            if obs_mode.startswith("dkong_wide")
+            else DkongView()
+        )
         self._rivet_view = RivetView()
         self._frogger_view = FroggerView()
         self._qbert_view = QbertView()
@@ -268,14 +275,20 @@ class KillscreenEnv(gym.Env):
                 -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
             )
         elif self.obs_mode in DKONG_MODES:
-            barrels = spaces.Box(-np.inf, np.inf, (dkong_feature_count(),), np.float32)
-            rivets = spaces.Box(-np.inf, np.inf, (rivet_feature_count(),), np.float32)
-            turn = spaces.Box(0, 2, (1,), np.float32)
-            self.observation_space = {
-                "dkong": barrels,
-                "rivets": rivets,
-                "dkong+rivets": spaces.Dict({"dkong": barrels, "rivets": rivets, "turn": turn}),
-            }[self.obs_mode]
+            wide = self.obs_mode.startswith("dkong_wide")
+            count = (
+                dkong_wide_feature_count(len(self.game.actions)) if wide else dkong_feature_count()
+            )
+            views = {
+                "dkong_wide" if wide else "dkong": count,
+                "rivets": rivet_feature_count(),
+            }
+            boxes = {
+                name: spaces.Box(-np.inf, np.inf, (size,), np.float32)
+                for name, size in views.items()
+            }
+            both = spaces.Dict(boxes | {"turn": spaces.Box(0, 2, (1,), np.float32)})
+            self.observation_space = boxes.get(self.obs_mode, both)
         elif self.obs_mode == "frogger":
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(frogger_feature_count(),), dtype=np.float32
@@ -338,15 +351,21 @@ class KillscreenEnv(gym.Env):
             return pixels
         return {"pixels": pixels, "ram": self._ram_features(self._prev_state)}
 
+    def _see_barrels(self, state: dict[str, int]) -> np.ndarray:
+        if isinstance(self._dkong_view, DkongWideView):
+            return self._dkong_view.observe(state, self._last_action)
+        return self._dkong_view.observe(state)
+
     def _see_dkong(self, state: dict[str, int]) -> np.ndarray | dict[str, np.ndarray]:
-        if self.obs_mode == "dkong":
-            return self._dkong_view.observe(state)
+        barrel_mode, *with_rivets = self.obs_mode.split("+")
+        if barrel_mode != "rivets" and not with_rivets:
+            return self._see_barrels(state)
         rivets = self._rivet_view.observe(state, self.game.actions[self._last_action].name)
-        if self.obs_mode == "rivets":
+        if not with_rivets:
             return rivets
         turn = 1 if state["screen"] != RIVET_SCREEN else 2 if rivets.any() else 0
         return {
-            "dkong": self._dkong_view.observe(state),
+            barrel_mode: self._see_barrels(state),
             "rivets": rivets,
             "turn": np.array([turn], dtype=np.float32),
         }
@@ -412,14 +431,17 @@ class KillscreenEnv(gym.Env):
         """With `options` the game starts from a saved state: the "state" of that name on the
         bridge, "frames" later. The [counters] then start at 0, as the state does not hold them."""
         super().reset(seed=seed)
+        saved = (options or {}).get("state")
         self._practice_start = (
-            self._practice_saves > 0 and self.np_random.random() < self.practice_prob
+            saved is None
+            and self._practice_saves > 0
+            and self.np_random.random() < self.practice_prob
         )
         counts = dict.fromkeys(self.game.counters, 0)
-        if options:
+        if saved is not None:
             # A load runs one frame with the input left held.
             self._bridge.step("noop", 1, pixels=False)
-            self._bridge.load_state(options["state"])
+            self._bridge.load_state(saved)
             values, pixels, vram = self._bridge_step("noop", options["frames"])
         elif self._practice_start:
             slots = min(self._practice_saves, PRACTICE_SLOTS)
