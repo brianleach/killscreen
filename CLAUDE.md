@@ -229,7 +229,12 @@ Verified API details (0.289):
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result: the best agent uses the maze view, copied the planner and had three
+- Known result (Dec 23, 2026): `checkpoints/pacman_ahead_best.pt` (view `maze_ahead`, copied the
+  planner, no reinforcement learning) cleared level 1 in 98, level 2 in 66 (mark set beforehand:
+  50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
+  spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
+  386 of 600 against `maze3`'s 190.
+- The best agent before it (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
   or more lives in 63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
@@ -260,11 +265,12 @@ Verified API details (0.289):
   197 (20% of each batch) and 186 with 750 of them (5%). On 99300-99599: `maze3` 91, the 197
   net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
   measurable: nets trained on them do better on those segments and no better on held-out ones.
+  Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
   `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
   `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
   `data/tools/pacman_corrections` (gitignored).
-- Pac-Man training is paused after the last RL attempt. Train one run at a time. On the
+- Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
 
