@@ -411,17 +411,20 @@ def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp
 
 
 def test_frogger_examples_train_a_frogger_policy_with_its_steps(tmp_path, monkeypatch, capsys):
-    from killscreen.ppo import greedy_action, load_checkpoint
+    from killscreen.ppo import load_checkpoint
 
     states = [_frogger_game(tmp_path / "games" / name) for name in ("a", "b")][0]
     _pretrain(monkeypatch, tmp_path, None, updates=200, extra=["--game", "frogger"])
-    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "2 games, 2 training steps, 2 test steps" in out
+    assert "update 200: best actor so far" in out
     model, meta = load_checkpoint(str(tmp_path / "out.pt"))
     assert (meta["obs_mode"], meta["obs_shape"]) == ("frogger", [frogger_feature_count()])
     assert (meta["frame_skip"], meta["until_ready"]) == (5, True)
-    # A hundredth of a chance counts, so the best move wins and not just any.
-    assert greedy_action(model, FroggerView().observe(states[0], "noop")) == 1
-    assert greedy_action(model, FroggerView().observe(states[1], "up")) == 3
+    # A hundredth of a chance counts, so the best move is all but the only one copied.
+    for state, held, best in ((states[0], "noop", 1), (states[1], "up", 3)):
+        seen = torch.tensor(FroggerView().observe(state, held))
+        assert model.actor(seen[None]).softmax(1)[0, best] > 0.9
 
 
 def test_resume_refuses_a_checkpoint_trained_on_other_steps(tmp_path, monkeypatch):
