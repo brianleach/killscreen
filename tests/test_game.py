@@ -378,3 +378,29 @@ def test_rejects_duplicate_actions(tmp_path):
 def test_rejects_missing_game_table(tmp_path):
     with pytest.raises(GameDefError, match=r"\[game\]"):
         load_game(_write(tmp_path, "schema_version = 1\n"))
+
+
+READY = '\n[[ready]]\nfield = "score"\nop = ">="\nvalue = 5\n'
+
+
+def test_a_game_is_ready_when_every_condition_holds(tmp_path):
+    second = '\n[[ready]]\nfield = "counter"\nop = "=="\nvalue = 0\n'
+    game = load_game(_write(tmp_path, BASE + READY + second))
+    assert game.is_ready({"score": 5, "counter": 0})
+    assert not game.is_ready({"score": 5, "counter": 1})
+    assert not game.is_ready({"score": 4, "counter": 0})
+    assert load_game(FIXTURE).ready == ()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "match"),
+    [
+        ('"score"', '"nothing"', r"ready\[0\].field"),
+        ('">="', '"=>"', r"ready\[0\].op"),
+        ("5", "true", r"ready\[0\].value"),
+        ("5", "5\nextra = 1", r"ready\[0\] has unknown keys"),
+    ],
+)
+def test_rejects_invalid_ready_conditions(tmp_path, old, new, match):
+    with pytest.raises(GameDefError, match=match):
+        load_game(_write(tmp_path, BASE + READY.replace(old, new)))

@@ -5,7 +5,8 @@ tiles along the corridors. A ghost's are for the way it is heading, since it can
 back by choice; the few tiles where ghosts may not turn up are ignored.
 
 The Donkey Kong view says where Mario is on the way up the barrel screen, and which
-barrels and fireballs are near him or near the ladder he goes to next.
+barrels and fireballs are near him or near the ladder he goes to next. "dkong_wide" is the
+same values with more after them, mostly when each barrel will be over his next ladder.
 """
 
 from __future__ import annotations
@@ -16,7 +17,14 @@ from typing import NamedTuple
 
 import numpy as np
 
-from killscreen.dkong_route import LADDERS, best_ladder, distance_left, girder_at, ground
+from killscreen.dkong_route import (
+    LADDERS,
+    barrel_way,
+    best_ladder,
+    distance_left,
+    girder_at,
+    ground,
+)
 from killscreen.game import GameDef
 from killscreen.maze import Maze
 from killscreen.text import tile_position
@@ -221,13 +229,14 @@ class Thing(NamedTuple):
     y: int
     dx: int
     dy: int
+    slot: int
 
 
 def _things(
     state: dict[str, int], before: dict[str, int] | None, slots: list[tuple[str, str, str]]
 ) -> list[Thing]:
     found = []
-    for status, x, y in slots:
+    for slot, (status, x, y) in enumerate(slots):
         if not state[status]:
             continue
         dx = dy = 0
@@ -235,7 +244,7 @@ def _things(
             dx, dy = state[x] - before[x], state[y] - before[y]
             if max(abs(dx), abs(dy)) > JUMP:  # the slot was given to a new one
                 dx = dy = 0
-        found.append(Thing(state[x], state[y], dx, dy))
+        found.append(Thing(state[x], state[y], dx, dy, slot))
     return found
 
 
@@ -359,15 +368,107 @@ class DkongView:
             if abs(b.y - y) <= 14 or (girder_at(b.x, b.y) == girder and abs(b.dy) <= 2)
         ]
         level.sort(key=lambda b: abs(b.x - x))
-        values += _slots([b for b in level if b.x >= x], 2, 6, rolling)
-        values += _slots([b for b in level if b.x <= x], 2, 6, rolling)
+        shown = []
+        for side in ([b for b in level if b.x >= x], [b for b in level if b.x <= x]):
+            values += _slots(side, 2, 6, rolling)
+            shown.append((side, 2))
         above = [b for b in barrels if b.y < y - 14 and girder_at(b.x, b.y) == girder + 1]
         above.sort(key=lambda b: abs(b.x - ladder))
         values += _slots(above, 2, 4, around)
+        shown.append((above, 2))
         lowest_first = sorted((b for b in barrels if 8 < y - b.y < 110), key=lambda b: -b.y)
         for column in (ladder, x):
             over = [b for b in lowest_first if abs(b.x - column) <= 10]
             values += _slots(over, 2, 4, overhead)
-        values += _slots(sorted(barrels, key=distance), 3, 4, around)
+            shown.append((over, 2))
+        nearest_first = sorted(barrels, key=distance)
+        values += _slots(nearest_first, 3, 4, around)
+        shown.append((nearest_first, 3))
+        self.girder, self.shown = girder, shown
         values += _slots(sorted(_things(state, before, FIREBALLS), key=distance), 2, 4, around)
         return np.array(values, dtype=np.float32)
+
+
+# The barrel lists of DkongView: right, left, above, over the ladder, over Mario, nearest.
+SHOWN = 2 + 2 + 2 + 2 + 2 + 3
+ARRIVALS = 3
+# Pixels in a step of 4 frames: a barrel rolling, Mario walking and Mario climbing.
+ROLL, WALK, CLIMB = 4.0, 3.0, 1.75
+
+
+def dkong_wide_feature_count(actions: int) -> int:
+    mario, kong = 3 + actions, 4
+    return dkong_feature_count() + mario + kong + 3 * SHOWN + 2 * (2 + 5 * ARRIVALS) + 3 * ARRIVALS
+
+
+class DkongWideView(DkongView):
+    """DkongView's values, then what it leaves out: Mario's last move, what each barrel shown
+    is doing, and when barrels will pass over his next ladder and reach him.
+
+    Kong's throw is ahead of the screen: RAM says a barrel is wild 48 frames before he lets
+    it go, and until then a wild throw looks like any other."""
+
+    def __init__(self, actions: int) -> None:
+        super().__init__()
+        self.actions = actions
+
+    def observe(self, state: dict[str, int], last_action: int) -> np.ndarray:
+        old = super().observe(state)
+        x, y, girder = state["mario_x"], state["mario_y"], self.girder
+        drift = state["mario_jump_dx"]
+        values = [
+            state["mario_landing"] / 4,
+            float(bool(state["mario_fell"])),
+            float((drift & 0x8000 == 0) - (drift & 0x8000 != 0)) if drift else 0.0,
+        ]
+        values += [float(last_action == i) for i in range(self.actions)]
+        values += [
+            float(bool(state["throw_wanted"])),
+            float(bool(state["throwing"])),
+            float(state["next_barrel"] & 1),
+            float(state["next_barrel"] >> 7),
+        ]
+        for things, count in self.shown:
+            for i in range(count):
+                if i < len(things):
+                    slot = things[i].slot
+                    motion = state[f"barrel_{slot}_motion"]
+                    wild = float(state[f"barrel_{slot}_wild"] == 1)
+                    values += [float(motion & 1), wild, float(motion >> 3 & 1)]
+                else:
+                    values += [0.0] * 3
+
+        rolling = [
+            tuple(state[f"barrel_{slot}_{part}"] for part in ("x", "y", "motion", "foot", "speed"))
+            for slot in range(len(BARRELS))
+            if state[f"barrel_{slot}_status"] == 1 and state[f"barrel_{slot}_wild"] != 1
+        ]
+
+        def arrivals(on: int, column: int) -> list[float]:
+            """Steps until rolling barrels reach a column of a girder, soonest first."""
+            ways = (barrel_way(*barrel, on, column) for barrel in rolling)
+            return sorted(way / ROLL for way in ways if way is not None)[:ARRIVALS]
+
+        best = best_ladder(girder, x)
+        others = [ladder for ladder in LADDERS[girder] if ladder != best]
+        for ladder in (best, *others[:1]):
+            to_foot = abs(ladder - x) / WALK
+            top = to_foot + max(0.0, y - ground(girder + 1, ladder)) / CLIMB
+            values += [1.0, _part(ladder - x, 150)]
+            soonest = arrivals(girder + 1, ladder)
+            for steps in soonest:
+                values += [
+                    1.0,
+                    _part(steps, 60),
+                    _part(steps, 16),
+                    _part(steps - top, 16),
+                    _part(steps - to_foot, 16),
+                ]
+            values += [0.0] * (5 * (ARRIVALS - len(soonest)))
+        if not others:
+            values += [0.0] * (2 + 5 * ARRIVALS)
+        soonest = arrivals(girder, x)
+        for steps in soonest:
+            values += [1.0, _part(steps, 60), _part(steps, 16)]
+        values += [0.0] * (3 * (ARRIVALS - len(soonest)))
+        return np.concatenate([old, np.array(values, dtype=np.float32)])
