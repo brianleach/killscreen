@@ -38,6 +38,9 @@ DKONG_MODES = (
     *(f"{view}+rivets" for view in BARREL_VIEWS),
     *(f"{first}+{later}+rivets" for first, later in combinations(BARREL_VIEWS, 2)),
 )
+# The steps the views were made for, where they are not the usual 4 frames: how their games are
+# recorded, trained and played. Checkpoints carry their own.
+VIEW_TIMING = {"frogger": {"frame_skip": 5, "until_ready": True}}
 # Frames an until_ready step may take. A death, a frog home or a new level takes far fewer.
 READY_LIMIT = 3600
 
@@ -55,6 +58,11 @@ def resolve_game(game: str | Path | GameDef) -> GameDef:
     if path.exists():
         return load_game(path)
     raise FileNotFoundError(f"no game definition named {game!r} (looked in {repo_games})")
+
+
+def view_timing(obs_mode: str) -> dict[str, int | bool]:
+    """The env settings that say how long a step lasts, for one obs_mode."""
+    return VIEW_TIMING.get(obs_mode, {"frame_skip": 4, "until_ready": False})
 
 
 def _field_max(field: FieldSpec | SumSpec) -> float:

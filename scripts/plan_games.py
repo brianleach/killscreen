@@ -30,9 +30,9 @@ from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
-from killscreen.env import DKONG_MODES, KillscreenEnv, resolve_game
+from killscreen.env import DKONG_MODES, KillscreenEnv, resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS
-from killscreen.frogger_planner import BEAT, FroggerPlanner
+from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 
@@ -49,6 +49,9 @@ def load_policy(path: Path, views: tuple[str, ...]):
     model, meta = load_checkpoint(str(path))
     if meta["obs_mode"] not in views:
         raise ValueError(f"{path} plays from {meta['obs_mode']}, not the {views[0]} view")
+    timing = view_timing(meta["obs_mode"])
+    if any(meta[key] != value for key, value in timing.items()):
+        raise ValueError(f"{path} was trained on other steps than the planner's: {timing}")
     return partial(greedy_action, model), meta["obs_mode"]
 
 
@@ -68,8 +71,7 @@ def play(
     joined = tuple(mode for mode in DKONG_MODES if mode.endswith("+rivets"))
     views = (*barrels, *joined) if dkong else ("frogger",) if frogger else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
-    timing = {"frame_skip": BEAT, "until_ready": True} if frogger else {}
-    env = KillscreenEnv(game, obs_mode=view, **timing)
+    env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     if dkong:
         planner = DkongPlanner(env, seed=seed, sees_luck=not hide_luck)
     else:

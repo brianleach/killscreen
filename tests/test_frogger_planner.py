@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from frogger_board import GAME, board, rate
 
-from killscreen.frogger_planner import BEAT, MOVES, FroggerPlanner, Table
+from killscreen.frogger_planner import BEAT, HURRY, MOVES, FroggerPlanner, Table
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from plan_games import play
+from plan_games import load_policy, play
 
 needs_roms = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
@@ -69,6 +69,34 @@ def test_a_stick_still_held_does_not_hop_that_way_again():
     assert table.held[MOVES.index("up")][0, 14, 120] < table.free[0, 14, 120]
 
 
+def test_a_press_under_a_filled_bay_hops_once_the_river_carries_the_frog_out():
+    # On a log going right, under the edge of the first bay, which is filled.
+    raft = {"log_top": [60, 145, 230]}
+    state = board((26, 3), lanes=RAFTS | raft, home_0_filled=1, homes_filled=1, **rate(3, 1))
+    table = Table(state, 0.25, 400)
+    at = (0, 3, 26)
+    unread = table.options(at, "up", read=False)
+    assert unread["up"] == 0 and unread["noop"] == pytest.approx(0.75 * table.idle[at])
+    assert table.options(at, "up")["up"] == table.idle_held[at]
+    # Five frames earlier the press is not read yet, and is the last action when the step ends.
+    before = Table(state | {"frog_x": 21, "log_top_0_x": 55, "log_top_1_x": 140}, 0.25, 400)
+    up = MOVES.index("up")
+    assert before.hops[up][0, 3, 21] == pytest.approx(HURRY * before.pressed[up][1, 3, 26])
+    best = max(before.options((1, 3, 26), "up", read=False).values())
+    assert best == pytest.approx(before.pressed[up][1, 3, 26]) and 0.74 < best < 0.75
+
+
+def test_the_planner_asks_the_game_whether_a_press_was_read(monkeypatch):
+    asked = []
+    options = Table.options
+    monkeypatch.setattr(
+        Table, "options", lambda self, at, held, read: asked.append(read) or options(self, at, held)
+    )
+    for flag in (0, 1):
+        FroggerPlanner(FakeEnv(board((120, 14), lanes=RAFTS, held_up=flag))).choose(1)
+    assert asked == [False, True]
+
+
 def test_sticky_actions_make_a_late_hop_a_risk():
     # A tractor gets to the frog in 5 frames: time to hop off now, not 5 frames later.
     state = board((120, 12), lanes=RAFTS | {"tractor": [118]}, **rate(12, 1))
@@ -126,6 +154,15 @@ def test_the_planner_needs_its_timing():
     env.until_ready = False
     with pytest.raises(ValueError, match="until_ready=True, frame_skip=5"):
         FroggerPlanner(env)
+
+
+def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
+    meta = {"obs_mode": "frogger", "frame_skip": 5, "until_ready": True}
+    monkeypatch.setattr("killscreen.ppo.load_checkpoint", lambda path: (None, meta))
+    assert load_policy("a.pt", ("frogger",))[1] == "frogger"
+    meta["until_ready"] = False
+    with pytest.raises(ValueError, match="other steps than the planner's"):
+        load_policy("a.pt", ("frogger",))
 
 
 @needs_roms
