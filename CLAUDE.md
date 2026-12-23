@@ -559,7 +559,14 @@ Verified API details (0.289):
   conditions of the game file hold, and `env.step_states` has the state after each. Use it with
   `frame_skip=5`. On the frame a hop ends RAM does not show whether the stick is still held (a
   sticky action), and that direction then does nothing until it is let go. So the view and the
-  planner also take the action the env played last.
+  planner also take the action the env played last. `max_episode_steps` counts decisions.
+  Pressing the direction the stick still holds makes a step of 10 frames, not 5: the hop field
+  shows 9 after the first 5, which is not ready. The planner's table counts 5 for it.
+- Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
+  stays 0, and if the stick is still held when the river carries the frog out, it hops. The
+  view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
+  set. The planner takes the last action alone, which is right as long as the frog stays under
+  the bay.
 - `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
   state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
   641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are

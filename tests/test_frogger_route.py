@@ -143,6 +143,8 @@ def test_snakes_bite_in_front():
     assert np.flatnonzero(slower[40]).tolist() == list(range(110, 129))
     left = Forecast(right | {"snake_0_right": 0}, 4).bitten[4, 8]
     assert np.flatnonzero(left).tolist() == list(range(81, 100))
+    for x, dead in ((110, True), (130, False)):
+        assert hop(right | {"frog_x": x, "frog_y": 0x80}, None, 1)[2] == dead
 
 
 def test_a_snake_turns_at_the_end_of_its_log():

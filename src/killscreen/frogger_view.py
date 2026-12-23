@@ -122,7 +122,10 @@ class FroggerView:
             starts.append((late, frogs, _landings(frogs)))
         for i, name in enumerate(NAMES):
             can = {"left": x >= LEFT_LIMIT, "right": x < RIGHT_LIMIT, "down": y >> 4 < START}
-            values.append(float(can.get(name, True) and name != held))
+            # A stick held on does nothing only once the game has taken a hop from it: a press
+            # under a filled bay is not read, and hops as soon as the frog is carried out.
+            spent = name == held and state[f"held_{name}"] > 0
+            values.append(float(can.get(name, True) and not spent))
             home = 0.0
             for late, frogs, landings in starts:
                 length = 0
