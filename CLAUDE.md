@@ -279,10 +279,15 @@ Verified API details (0.289):
   net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
   measurable: nets trained on them do better on those segments and no better on held-out ones.
   Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
-  `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
-  `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
+  `data/pacman_near.toml` needs `mode_timer` for this view. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
   `data/tools/pacman_corrections` (gitignored).
+- PPO from `pacman_ahead_best.pt` with `--near-deaths` (1M steps, `near_deaths_trial`): level 2
+  in 195 of 300 against 189 on 147500-147799, 12 more needed for a full run, so none was started.
+  Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
+  level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
+  lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
+  actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
 - Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
