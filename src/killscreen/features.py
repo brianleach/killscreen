@@ -629,8 +629,9 @@ QBERT_LIVES_ON = np.arange(qbert_feature_count() - 2 * len(MOVES) - 1, qbert_fea
 class QbertView:
     """Call `observe` once per step. It needs nothing but the state it is given.
 
-    Only what a player can see goes in: an enemy's coming turn is not in it, but Coily's
-    next hop is, as it follows from where Q*bert stands.
+    An enemy's coming turn is not in it, but Coily's next hop is, as it follows from where
+    Q*bert stands. The clocks are in it, which the screen does not show: when each enemy hops,
+    when the next one comes and how long a freeze lasts, and how many green balls are to come.
     """
 
     def observe(self, state: dict[str, int]) -> np.ndarray:
