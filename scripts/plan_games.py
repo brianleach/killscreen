@@ -36,6 +36,7 @@ from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
 from killscreen.env import DKONG_JOINED, MAZE_MODES, KillscreenEnv, resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS
+from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
@@ -81,7 +82,9 @@ def play(
         barrels = ("elevators",)
     elif conveyor_level:
         barrels = ("conveyors",)
-    views = (*barrels, *DKONG_JOINED) if dkong else ("frogger",) if frogger else (maze_view,)
+    views = (
+        (*barrels, *DKONG_JOINED) if dkong else tuple(FROGGER_VIEWS) if frogger else (maze_view,)
+    )
     act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     if dkong:

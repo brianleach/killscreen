@@ -32,7 +32,7 @@ from killscreen.features import (
     feature_count,
     widens_to,
 )
-from killscreen.frogger_view import frogger_feature_count
+from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.ppo import (
     PPOConfig,
@@ -71,7 +71,7 @@ def main() -> None:
             "maze_ahead",
             *BARREL_VIEWS,
             "rivets",
-            "frogger",
+            *FROGGER_VIEWS,
         ],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
@@ -249,8 +249,8 @@ def main() -> None:
         if args.obs_mode in BARREL_VIEWS
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
-        else [frogger_feature_count()]
-        if args.obs_mode == "frogger"
+        else [frogger_view_size(args.obs_mode)]
+        if args.obs_mode in FROGGER_VIEWS
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [ahead_feature_count(game_def)]
