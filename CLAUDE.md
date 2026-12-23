@@ -579,9 +579,12 @@ Verified API details (0.289):
   comes then. `dying` marks the hit.
 - Five frogs home clear the level. Each has 60 units of 32 frames. Five lane layouts repeat.
   Crocodiles come from level 2, snakes and the otter from level 3, a second snake from level 6.
-- By the code the chance of a snake or otter overflows at level 16. On levels written into RAM
-  the otter was out 97% of the time on 15, 4% on 16 and 19% on 17. Level 255 clears to 0 and
-  still plays, and the score goes from 99,990 to 0: no kill screen was found.
+- No kill screen: with the level written into RAM the planner played 253 to 255, 0 and on to 4, and
+  14 to 19. The score goes from 99,990 to 0. The code reads the level only for the changes at levels
+  2, 3, 5 and 6, odd or even, and the chance of a snake or otter, `(level * 8 + 128) % 256` in 256:
+  highest at 15, 0 at 16, and round again every 32 levels. Otter out on written levels (6,000 frames
+  each): 96% on 15, 9% on 16, 52% on 31, 85% on 47, 1% on 48. The lane speeds are a list of ten sets
+  that runs on by time.
 - Levels 1 and 2 have no luck in them. The random numbers for snakes and the otter start the
   same after every boot. The same seed plays the same game after a reset and in a new process.
 - Save and load replay exactly (3,000 of 3,000 steps) if the same input is held on the frame
@@ -626,8 +629,8 @@ Verified API details (0.289):
   `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
-  games. 66000-66099 are kept for the final test of trained agents and have not been played.
-  68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
+  games. 66000-66099 were the final test (Dec 23, 2026): do not use them again. 68300-68339 are the
+  whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
   are the correction rounds.
 - Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
   frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
@@ -638,6 +641,15 @@ Verified API details (0.289):
   lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
   and of round 1 were worked out again after the planner was mended
   (`data/tools/frogger_train/rescore.py`).
+- Final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
+  (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
+  `checkpoints/frogger_best.pt`.
+- Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
+  Of 124 frogs lost, 98 were on level 5. The recordings stop after level 4 (`FROGGER_LEVELS`), so
+  the copy never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
+  10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
+  speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
+  9. The planner cleared level 5 in 20 of 20. Next step, not tried: record and correct past level 4.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
   round 1 (79 and 87 frogs lost in 100 games).

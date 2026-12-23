@@ -9,9 +9,10 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
-The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
-agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-planner-and-agent),
+The games: [Pac-Man](#results-pac-man), [Donkey Kong](#donkey-kong-second-game) and
+[Frogger](#frogger-environment-planner-and-agent) have trained agents.
+[Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -769,9 +770,14 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 ## Frogger (environment, planner and agent)
 
 `games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels`, `pixels+ram` and a view of
-its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 to 4 in 199 of
-200 games. A random policy scores
-19.5 ± 2.1 over 20 games and never leaves the road.
+its own, `obs_mode="frogger"`. In a final test on 100 games it had never played (Dec 23, 2026,
+seeds 66000-66099), the agent cleared levels 1, 2 and 3 in all 100 and level 4 in 99. The marks
+set beforehand were 60 for level 1 and 30 for level 2. Those games stopped after level 4. Played
+to game over, it usually ends on level 5 (below).
+
+The agent copied a planner that reads the game's memory. It also plays from a view made from that
+memory, which says what each hop would do, and not from the screen. No reinforcement learning was
+used. A random policy scores 19.5 ± 2.1 over 20 games and never leaves the road.
 
 - **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
   car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
@@ -781,8 +787,14 @@ its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 
 - **Levels 1 and 2 have no luck in them.** Snakes and the otter, from level 3, use random
   numbers that start the same after every boot. Sticky actions and the start delay provide the
   variety.
-- **No kill screen was found.** With the level written into memory, 255 goes to 0 and the game
-  plays on.
+- **No kill screen was found.** With the level written into memory, the planner played from 253
+  through 255, 0 and on to 4, where it was stopped. After level 255 the counter shows 0. The score
+  has five digits and goes from 99,990 to 0.
+- **It does not keep getting harder.** By the code, the chance of a snake or the otter grows up to
+  level 15, drops to almost nothing at 16 and grows again, over and over every 32 levels. In 6,000
+  frames on each written level, the otter was out 96% of the time on 15, 9% on 16, 85% on
+  47 and 1% on 48. Five lane layouts repeat, and the lane speeds follow a list that does not look at
+  the level. So Frogger has no last level to aim for.
 - **One decision per hop.** With `until_ready=True` a step lasts until the frog can hop again:
   10 frames for a hop, 5 for waiting, and all of a death or a trip home.
 - **The planner clears level after level.** `killscreen.frogger_planner` works out where every
@@ -797,11 +809,31 @@ its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 
   uv run python scripts/plan_games.py --game frogger --seeds 65000-65099 \
     --out data/frogger_plans --workers 2
   ```
-- **An agent copied it.** On seeds 68100-68299, stopped after level 4 with sticky actions 0.25
+- **Whole games end on level 5** (Dec 23, 2026). In 40 games played to game over on seeds
+  68300-68339, none cut short, the agent ended on level 5 in 35. The median is 5, the best 10 (two
+  games) and the lowest 4. It scored 19,265 ± 751 on average, 36,800 at best, and lost 124 frogs:
+
+  | level | games that reached it | frogs lost | to what |
+  |---|---:|---:|---|
+  | 1 | 40 | 0 | |
+  | 2 | 40 | 1 | water |
+  | 3 | 40 | 8 | water 5, traffic 1, carried off 1, river crocodile 1 |
+  | 4 | 40 | 9 | water 3, traffic 2, snake 1, bay crocodile 1, carried off 1, time 1 |
+  | 5 | 39 | 98 | traffic 45, time 27, water 22, snake 2, otter 1, carried off 1 |
+  | 6 to 10 | 4 | 8 | time 4, water 1, traffic 1, carried off 1, river crocodile 1 |
+
+  It learned from games that stop after level 4, so it had never seen the fifth lane layout. That
+  layout is the trouble, together with the lane speeds most games have by then. With the level and
+  the speeds written into memory (10 games each), it cleared level 5 in 0 at those speeds and in 8
+  at the speeds a game starts with. At those same later speeds it cleared level 6 in 10 and level 9
+  in 9. Recording games and correction rounds past level 4 should help; that has not been tried.
+- **The final test.** On seeds 66000-66099, stopped after level 4 with sticky actions 0.25 and start
+  delays of 0-30 frames, the agent scored 16,864 on average and lost 36 frogs: 10 to the water, 10 to
+  snakes, 7 to traffic, 5 carried off the screen, 3 to the otter and 1 to a river crocodile.
+- **The practice games before it.** On seeds 68100-68299, stopped after level 4 with sticky actions 0.25
   and start delays of 0-30 frames, it cleared levels 1, 2 and 3 in 200 of 200 games and level 4 in
   199. It scored 16,871 ± 26 and lost 58 frogs in all: 16 to the water, 15 to snakes, 9 to the
-  otter, 9 to traffic, 8 carried off the screen and 1 out of time. Levels after 4 were not played.
-  Its view comes from memory and says what each hop would do, so it does not learn from the screen.
+  otter, 9 to traffic, 8 carried off the screen and 1 out of time.
 - **Correction rounds did most of it.** In each, the copy played about 80% of 100 games while the
   planner said what it should have done. Each row is 100 games on seeds 68000-68099, which were
   also used to choose between copies:
@@ -827,7 +859,12 @@ its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 
     --seeds 68000-68099 --stop-after-level 4 --sticky-action-prob 0.25 \
     --start-delay-max-frames 30 --workers 6
   ```
-- **Not done:** no text view, no PPO, and the reward weights are untested.
+- **Known gaps.** The game does not read the stick while the frog is under a filled bay. The planner
+  first counted such a press as waiting, and the first copy learned to press there; that is
+  mended. Two are left. Pressing the direction the stick still holds takes 10 frames, and the
+  planner counts 5. And a wait with a snake near was sometimes called safe when it was not: 7 of the
+  frogs lost to snakes while recording the last round ended that way.
+- **Not done:** no text view, no reinforcement learning, and the reward weights are untested.
 
 ## Centipede (environment only)
 
