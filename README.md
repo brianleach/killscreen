@@ -42,7 +42,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 224 tests; some need the ROMs or torch
+uv run pytest                          # 296 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -112,7 +112,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "qbert" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -568,11 +568,21 @@ along the route, takes 5 for a lost life, pays 10 for the clear and ends the epi
 there; gates and evaluation still play full games. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
-## Q*bert (third game, environment only)
+## Q*bert (third game, nothing trained yet)
 
-`games/qbert.toml` plays Q*bert in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
-has been trained on it. A random policy scores 101 ± 14 over 20 games and never clears a
-round.
+`games/qbert.toml` plays Q*bert in `KillscreenEnv`. No agent has been trained on it. A random
+policy scores 101 ± 14 over 20 games and never clears a round.
+
+A look-ahead planner (`killscreen.qbert_planner`) plays it well enough to copy. Over 20 games
+with sticky actions and random start delays it cleared level 1 in all 20 and level 2 in 19,
+and lost 1.4 lives a game, mostly to Coily. `obs_mode="qbert"` tells an agent what each hop
+would do and where the enemies are, and `until_ready=True` asks it for one choice per hop
+instead of one every 4 frames.
+
+```bash
+uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
+    --out data/qbert_plans --max-steps 8000
+```
 
 - **The speech is wrong, on purpose.** MAME will not start Q*bert without the ROM inside
   its speech chip, which has no authorized source. The game file asks for a blank stand-in
@@ -584,8 +594,8 @@ round.
 - **The game has almost no luck.** Its random number starts the same every game, so the
   same moves meet the same enemies. Sticky actions and the start delay provide the variety.
 - **There is no kill screen in the round counter.** After level 9 round 4 level 9 repeats.
-- **Not done:** no Q*bert view for `obs_mode`, no planner, no text view, and the reward
-  weights are untested.
+- **Not done:** the training and evaluation scripts do not take the Q*bert view yet, there is
+  no text view, and the reward weights are untested.
 
 ## Known limitations
 

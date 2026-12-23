@@ -373,7 +373,7 @@ Verified API details (0.289):
   training run is alive: the gate reloads the TOML with the already-imported
   loader and will crash on new keys (happened once).
 
-## Third game: Q*bert (environment only, nothing trained)
+## Third game: Q*bert (a view and a planner, nothing trained)
 
 - `games/qbert.toml` holds the RAM map, read out of the game's own 8088 code and checked
   against the screen. Checked in play: score, level and round against the digits on the
@@ -403,6 +403,46 @@ Verified API details (0.289):
 - From level 3 on hopping on a finished cube undoes it, and on level 3 the cube pays 25
   points again each time, so a score-only reward can be farmed there. By the game's code
   level 5 can be farmed too (not tried).
+- `[[ready]]` in a game file says when the player can act, and `KillscreenEnv(until_ready=True)`
+  makes one step last until then: the action for `frame_skip` frames, then noop, sticky
+  actions included, with the rewards added up. `env.step_states` holds the state after every
+  `frame_skip` frames of the last step. For Q*bert that is one choice per hop. A stuck action
+  on a hop's first 4 frames makes a step of 4 frames, after which he is asked again. During
+  the pause after a death he looks ready, so those steps also take 4 frames.
+- With random hops `until_ready` made 10 times fewer choices for the same game time (24
+  against 235 a second in one env, on a busy machine). MAME takes as long as before.
+- `killscreen.qbert_route` has the cubes, hops, discs, colour rules and Coily's rule. What a
+  landing does was watched in every round up to level 9 round 4: levels 1 and 2 leave a
+  finished cube alone, level 3 turns it back to the start, level 4 to the colour between, and
+  from level 5 back to the start with two landings to finish it.
+- Coily hops towards the cube Q*bert last landed on: up when it is level with him or higher,
+  else down, and to its side. That fitted 5,611 of 5,613 hops in the 20 measured games, and
+  the other two went after the cube Q*bert landed on during the step.
+- `obs_mode="qbert"` (`killscreen.features.QbertView`, 210 values) is worked out from one
+  state: for each hop what it does to the cube, how far the next cube to do is, and how close
+  the enemies and Coily's next cube are; then the whole pyramid, the rules of the level, Coily,
+  the five nearest other enemies, discs and timers. Checkpoints will depend on the meaning and
+  order of its values. Only levels 1 and 2 have been seen in play, so its values for the later
+  rules are only covered by tests.
+- `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
+  have shown of the other enemies, Coily by his rule), weighs the chance of living when
+  actions stick, and plays only the best plan in MAME, without sticky actions. A landing must
+  be worth less the later it comes (`LATE`), and the cube he stands on is two hops away:
+  without those it waited on the last cubes for hundreds of steps.
+- On seeds 60000-60019 (sticky 0.25, start delay 0-30) it cleared level 1 in 20 of 20 games
+  and level 2 in 19, all with two or more lives, 4 without losing one. It lost 28 lives in 160
+  rounds (23 to Coily, 3 to side walkers, 2 to red balls), 3 of them on level 1. A game took
+  793 seconds on average with five at once on a busy machine, 14 steps of 4 frames a second. An
+  earlier version had played four of those seeds to the end, and its fault showed in them.
+- Seeds: 63000-63199 were used to build the planner, 61000-61099 are the recorded games, and
+  62000-62099 are for the final test of a trained agent and have not been played.
+- The 100 recorded games (`data/qbert_plans`, 212,679 rows) all cleared level 1, 79 without
+  losing a life, and 95 cleared level 2. 184 lives were lost, 21 of them on level 1. One game
+  (seed 61032) took 6,933 choices, so the planner can still put the last cubes off for long.
+- `plan_games.py --game qbert` writes one row per choice and stops when level 3 starts. Give
+  it `--max-steps 8000`. `["died", round, cause, step]` names the nearest harmful enemy just
+  before the life was lost. `pretrain.py`, `train_ppo.py`, `eval_policy.py` and
+  `load_checkpoint` do not know the view or `until_ready` yet.
 
 ## Layout
 
