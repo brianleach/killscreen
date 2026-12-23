@@ -168,7 +168,9 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
-    play_frogger = partial(play, 1, game="frogger", out=tmp_path, policy=None, policy_share=0.5)
+    play_frogger = partial(
+        play, 1, game="frogger", out=tmp_path, policy=None, policy_share=0.5, keep_lives=False
+    )
     # A game starts on level 1, so one stopped after level 0 is over at once.
     assert play_frogger(max_steps=40, stop_after_level=0)["steps"] == 1
     result = play_frogger(max_steps=40, stop_after_level=4)
@@ -181,3 +183,21 @@ def test_a_recorded_game_gets_a_frog_home(tmp_path):
     states, keys = np.load(folder / "states.npy"), np.load(folder / "keys.npy").tolist()
     assert keys == GAME.state_keys() and states.shape == (41, len(keys))
     assert states[-1, keys.index("homes_filled")] >= 1
+
+
+@needs_roms
+def test_lost_frogs_are_given_back(tmp_path, monkeypatch):
+    up = lambda obs: GAME.action_names().index("up")  # noqa: E731
+    monkeypatch.setattr("plan_games.load_policy", lambda path, views: (up, "frogger"))
+    result = play(
+        1,
+        game="frogger",
+        out=tmp_path,
+        max_steps=120,
+        policy="a.pt",
+        policy_share=1.0,
+        stop_after_level=4,
+        keep_lives=True,
+    )
+    assert [event[0] for event in result["events"]].count("died") > 3
+    assert result["steps"] == 120 and result["lives"] == 3

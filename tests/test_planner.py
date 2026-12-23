@@ -195,6 +195,7 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
         policy=None,
         policy_share=0.0,
         stop_after_level=4,
+        keep_lives=False,
     )
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert rows["maze"].shape == (12, feature_count(GAME))
