@@ -8,7 +8,11 @@ torch = pytest.importorskip("torch")
 from killscreen.dkong_rivet_route import RivetScreen  # noqa: E402
 from killscreen.dkong_rivet_view import rivet_feature_count  # noqa: E402
 from killscreen.dkong_route import BarrelScreen, BarrelStarts  # noqa: E402
-from killscreen.features import dkong_feature_count, dkong_wide_feature_count  # noqa: E402
+from killscreen.features import (  # noqa: E402
+    barrel_feature_count,
+    dkong_feature_count,
+    dkong_wide_feature_count,
+)
 from killscreen.frogger_view import frogger_feature_count  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
@@ -82,7 +86,36 @@ def test_rivet_screen_wraps_the_training_envs(run, rivets, tmp_path):
     wrapper = run(*rivets, "--partly-cleared", "0.25")["env"]["wrapper"]
     assert wrapper.func is RivetScreen
     arrivals = [tmp_path / "arrivals" / name for name in ("1.sta", "2.sta")]
-    assert wrapper.keywords == {"arrivals": arrivals, "partly": 0.25}
+    given = {"arrivals": arrivals, "partly": 0.25, "start_prob": None}
+    assert wrapper.keywords == given | {"starts": []}
+    with pytest.raises(SystemExit, match="no .sta files"):
+        run(*rivets, "--starts", str(tmp_path))
+    starts = (*rivets, "--starts", str(tmp_path / "arrivals"))
+    kw = run(*starts, "--start-prob", "0.5")["env"]["wrapper"].keywords
+    assert (kw["starts"], kw["start_prob"]) == (arrivals, 0.5)
+    with pytest.raises(SystemExit, match="needs --start-prob"):
+        run(*starts)
+
+
+@pytest.mark.parametrize("values", [214, 322])
+def test_an_older_rivet_net_resumes_into_the_wider_view_with_the_same_play(
+    run, rivets, tmp_path, values
+):
+    start = _checkpoint(tmp_path / "start.pt", values, "rivets")
+    given = run(*rivets, "--resume", str(tmp_path / "start.pt"))["init_state_dict"]
+    wide = rivet_feature_count()
+    model = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [wide]}), 8)
+    model.load_state_dict(given)
+    old = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [values]}), 8)
+    old.load_state_dict(start)
+    seen = torch.randn(5, wide)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :values]))
+
+
+def test_a_net_that_does_not_end_with_a_part_of_the_view_cannot_be_resumed(run, rivets, tmp_path):
+    _checkpoint(tmp_path / "odd.pt", 215, "rivets")
+    with pytest.raises(SystemExit, match=r"obs_shape=\[215\]"):
+        run(*rivets, "--resume", str(tmp_path / "odd.pt"))
 
 
 def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, tmp_path):
@@ -198,22 +231,34 @@ def test_a_champion_of_an_older_dkong_view_is_reported_before_training(run, tmp_
             assert run(*DKONG)
 
 
-def test_a_dkong_checkpoint_resumes_into_the_wide_view_with_the_same_play(run, tmp_path):
-    start = _checkpoint(tmp_path / "start.pt", dkong_feature_count())
-    given = run(
-        *("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "start.pt")
-    )["init_state_dict"]
-    wide = dkong_wide_feature_count(8)
-    model = ActorCritic(_space_from_meta({"obs_mode": "dkong_wide", "obs_shape": [wide]}), 8)
+@pytest.mark.parametrize(
+    ("before", "now"),
+    [("dkong", "dkong_wide"), ("dkong", "dkong_levels"), ("dkong_wide", "dkong_levels")],
+)
+def test_a_dkong_checkpoint_resumes_into_a_wider_view_with_the_same_play(
+    run, tmp_path, before, now
+):
+    few, many = (barrel_feature_count(mode, 8) for mode in (before, now))
+    start = _checkpoint(tmp_path / "start.pt", few, before)
+    given = run("--game", "dkong", "--obs-mode", now, "--resume", str(tmp_path / "start.pt"))[
+        "init_state_dict"
+    ]
+    model = ActorCritic(_space_from_meta({"obs_mode": now, "obs_shape": [many]}), 8)
     model.load_state_dict(given)
-    old = ActorCritic(_space_from_meta({"obs_mode": "dkong", "obs_shape": [111]}), 8)
+    old = ActorCritic(_space_from_meta({"obs_mode": before, "obs_shape": [few]}), 8)
     old.load_state_dict(start)
-    seen = torch.randn(5, wide)
-    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :111]))
-    torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :111]))
+    seen = torch.randn(5, many)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :few]))
+    torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :few]))
     _checkpoint(tmp_path / "old.pt", 160)
     with pytest.raises(SystemExit, match="has obs_mode='dkong'"):
         run(*("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "old.pt"))
+
+
+def test_a_checkpoint_is_not_resumed_into_a_narrower_view(run, tmp_path):
+    _checkpoint(tmp_path / "start.pt", barrel_feature_count("dkong_levels", 8), "dkong_levels")
+    with pytest.raises(SystemExit, match="obs_mode='dkong_levels', args give 'dkong'"):
+        run(*DKONG, "--resume", str(tmp_path / "start.pt"))
 
 
 def test_critic_warmup_reaches_the_trainer(run):
@@ -221,11 +266,11 @@ def test_critic_warmup_reaches_the_trainer(run):
 
 
 def test_starts_wrap_the_barrel_screen_only(run):
-    wrapper = run(*DKONG, "--barrel-screen", "--starts", "x", "--start-prob", "0.3")["env"][
-        "wrapper"
-    ]
+    argv = (*DKONG, "--barrel-screen", "--starts", "x", "--start-prob", "0.3")
+    wrapper = run(*argv)["env"]["wrapper"]
     assert wrapper.func is BarrelStarts
-    assert wrapper.keywords == {"starts": "x", "start_prob": 0.3}
+    assert wrapper.keywords == {"starts": "x", "start_prob": 0.3, "levels": [1]}
+    assert run(*argv, "--levels", "1,3,5")["env"]["wrapper"].keywords["levels"] == [1, 3, 5]
     with pytest.raises(SystemExit, match="needs --barrel-screen"):
         run(*DKONG, "--starts", "x", "--start-prob", "0.3")
     with pytest.raises(SystemExit, match="needs --start-prob"):

@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 501 tests; some need the ROMs or torch
+uv run pytest                          # 842 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -108,11 +108,44 @@ Examples come from the ROM, so keep them out of the repository too.
 `obs_mode="maze"` (`killscreen.features`) replaces the screen with a vector read from
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
-`train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
-Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
-next ladder, `obs_mode="rivets"` is for the rivet screen that ends level 1, and
-`obs_mode="dkong+rivets"` or `"dkong_wide+rivets"` gives both screens (see
-[Donkey Kong](#donkey-kong-second-game)).
+`obs_mode="maze_ahead"` (`killscreen.pacman_ahead`, Pac-Man only) adds how each direction
+holds up when many paths are played against the ghosts' own rules, and when the ghosts will
+next turn round. `train_ppo.py` and `eval_policy.py` accept both. `obs_mode="dkong"` does the
+same for Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
+next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
+`obs_mode="rivets"` is for the rivet screen that ends level 1, and
+`obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
+[Donkey Kong](#donkey-kong-second-game)). `"dkong_wide+dkong_levels+rivets"` is for three nets: level 1
+barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator screen, and with
+`"+elevators+rivets"` at the end that net has its turn there too, as in the four-net player
+(`"dkong_wide+dkong_levels+elevators+rivets"`). `obs_mode="conveyors"` and
+`"+conveyors+elevators+rivets"` do the same for the conveyor screen.
+
+### Heavy jobs take turns
+
+Training, recording planner games and long evaluations each fill the machine, so start them
+through `scripts/jobs.py`. It runs one heavy job at a time, in the order they were started, from
+whichever worktree:
+
+```sh
+python scripts/jobs.py run --name frogger-round4 --total 100 -- \
+    python scripts/plan_games.py --game frogger --seeds 254000-254099 --out data/round4
+python scripts/jobs.py list            # or list --watch
+```
+
+`run` waits for its turn, passes the output on to the terminal and to a log, and exits with the
+command's exit code. `--light` is for a small job that may run beside a heavy one; light jobs take
+turns too. `--total` is the number of steps, updates or games in all, and gives a percent.
+`list` shows what runs and waits, how far it is and for how long it has printed nothing. It reads
+the last megabyte of each log, so in a longer one the games counted are only those.
+`eval_policy.py` prints only at its end, so a long silence there is normal.
+
+Ctrl-C or SIGTERM ends the job with all its processes, and so does the end of the command itself. If
+`jobs.py` is killed outright, its command may run on: `list` says so, and the next job of that kind
+stops what is left before it starts. A stopped job leaves its `killscreen-*` folders in `TMPDIR`.
+Jobs started without `jobs.py` are not seen. The list and the logs are in `data/jobs/` of the main
+checkout (`KILLSCREEN_JOBS_DIR` overrides that). Linux only. The machine's power profile stays on
+balanced.
 
 ## Architecture
 
@@ -124,7 +157,8 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "frogger" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
+   |            "elevators" | "conveyors" | "frogger" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -136,9 +170,10 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
-scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives on the barrels
+scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
-scripts/join_nets.py             Donkey Kong: a barrel net and a rivet net as one checkpoint
+scripts/jobs.py                  heavy jobs one at a time, and a list of them
+scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
@@ -154,6 +189,25 @@ pixels (rotated upright in Python). `CLAUDE.md` has the full rationale and
 verified MAME 0.289 API notes.
 
 ## Results (Pac-Man)
+
+**Final test, December 23, 2026.** The best agent was played once on 100 games it had never
+seen (seeds 50000-50099, sticky actions 0.25, start delay 0-30). It cleared level 1 in 98,
+level 2 in 66, level 3 in 35, level 4 in 19 and level 5 in 9. The mark set beforehand was 50
+level 2 clears. It copied the planner from the `maze_ahead` view; no reinforcement
+learning made it. The agent before it, `maze3`, is compared on its own final test and on 600
+practice games that both played:
+
+| agent | seeds | games | level 1 cleared | level 2 cleared | level 3 cleared | level 2 with 2+ lives | level 1 without dying | mean score |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `maze3`, final test | 70000-70099 | 100 | 96 | 38 | | 63 | 17 | 6,803 |
+| **new agent, final test** | 50000-50099 | 100 | 98 | **66** | 35 | 73 | 25 | 9,370 |
+| `maze3`, practice games | 99000-99599 | 600 | 553 | 190 | 26 | 344 | 88 | 6,403 |
+| new agent, practice games | 99000-99599 | 600 | 588 | 386 | 173 | 454 | 181 | 8,953 |
+
+The two final tests are different games; the practice rows are the same ones. What the gain
+came from is under [December 23](#december-23-showing-where-the-ghosts-will-go).
+
+The results below are from December 21, 2026 and earlier.
 
 PPO rows: greedy policy, 100 games, with sticky actions (0.25) and start delays
 (0-30) on; ± is the standard error (`eval_policy.py --sticky-action-prob 0.25
@@ -177,32 +231,33 @@ Dots count level 1 only, at most 244 a game.
 | the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
 | same settings, 5.0M more steps | 3,813 ± 76 | 241.4 | 73 of 100 |
 | the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
-| **best so far**: maze view, copied the planner, three correction rounds | 6,280 ± 213 | 243.1 | 88 of 100 |
+| maze view, copied the planner, three correction rounds (`maze3`) | 6,280 ± 213 | 243.1 | 88 of 100 |
 | that agent, 2.0M steps of PPO | 6,169 ± 182 | 243.6 | 93 of 100 |
 | second PPO run, 10M steps with practice starts | 6,813 ± 213 | 242.4 | 97 of 100 |
 
-"Best" here goes by the lives an agent keeps, which this table does not show. Games out
+The lives an agent keeps, which this table does not show, are what set `maze3` apart. Games out
 of 100 on seeds 70000-70099, same settings:
 
 | agent | level 2 with 2+ lives | level 1 cleared | without dying | level 2 cleared | score |
 |---|---:|---:|---:|---:|---:|
 | best screen agent (the 91-clear row above) | 0 | 82 | 0 | 0 | |
 | maze view, copied the planner | 30 | 69 | 2 | 4 | 4,622 ± 140 |
-| **after three correction rounds** | 63 | 96 | 17 | 38 | 6,803 ± 211 |
+| after three correction rounds (`maze3`) | 63 | 96 | 17 | 38 | 6,803 ± 211 |
 | that agent, 2.0M steps of PPO | 47 | 90 | 6 | 23 | 6,084 ± 181 |
 | second PPO run, 10M steps with practice starts | 64 | 95 | 15 | 32 | 6,495 ± 198 |
 
-Headline metric: highest level reached. The champion reaches level 2 in 9% of
+Metric of the gate: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
 "Champion" is the gate's word for that checkpoint. The maze-view agents came later and
 were never gated against it. The `ppo_maze` reports compare each PPO checkpoint with
 `maze3` (the copy the run started from, saved in that separate worktree as
 `checkpoints/pacman_clear_champion.pt`, which is why the reports show the champion's
 file name). Three of them promote a checkpoint on the gate's 20 games, a gain the
-100-game tests below did not show. The furthest any agent has got in these 100-game
-tests is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
+100-game tests below did not show. The furthest any agent got in these 100-game
+tests to December 21 is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
 locally and gitignored; gate comparisons are tracked in `reports/`. The best local
-maze-view checkpoint is `checkpoints/pacman_best_maze.pt` (a copy of `maze3`); the
+checkpoint is `checkpoints/pacman_ahead_best.pt`, the December 23 agent. `maze3` is
+`checkpoints/pacman_best_maze.pt`; the
 second PPO run's best is `checkpoints/ppo_maze_practice/step_9996288.pt` (also copied
 to `checkpoints/pacman_best_rl.pt`).
 
@@ -228,7 +283,7 @@ better than the champion's 9.
 
 ### What was tried (to December 21, 2026)
 
-Pac-Man training is paused here. In order:
+In order:
 
 - **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
   the 244 dots. It now averages them. A small network located the
@@ -331,6 +386,50 @@ never reached earlier steps. This affects the first agent and every LLM and
 Donkey Kong number below. The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
 
+### December 23: showing where the ghosts will go
+
+- **What was missing.** On 50,018 planned steps `maze3` picked 995 moves that lead to a death
+  the planner could avoid, and in 97% of them the maze view called the move safe.
+- **The `maze_ahead` view.** It keeps the maze view and adds 18 values. Every path Pac-Man can run
+  for the next 24 tiles is played against the ghosts' own known rules: their targets, the order
+  they prefer turns in, their speeds, and the clock that turns them round. For each direction
+  the view gives the share of paths alive after 12 and after 24 tiles, the longest, and the most
+  dots a surviving one eats. The last two values say whether the ghosts scatter and how long until that
+  changes.
+- **What it knows that a player could not.** It is computed from the game's memory, not from the
+  screen. Two clocks in it are exact, and no player can see them: the one for the turn-round
+  (`mode_timer`) and the time the ghosts stay frightened (`energizer_timer`, which the maze
+  view has too). How much either helps on its own was not tested.
+- **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
+  Pac-Man does not speed up while they are frightened, and every turn he tries works, although
+  sticky actions sometimes repeat the last move. From level 6 on it has Blinky speed up later
+  than the game does: it keeps level 5's counts of 40 and 20 dots, where the game's table goes
+  on to 50 and 25 and beyond. Its frightened time is wrong from level 19 and Pac-Man's speed
+  from level 21, which no game here has reached.
+- **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
+  (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
+  and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
+  in 92% of 12,175 cases after 16 frames and in 57% of 7,674 after 256 frames, about the
+  length of a run; it was on that tile or the next in 96% and 78%. About 3% were four to six
+  tiles off after 16 frames: the real ghost took another turn at the first junction than the
+  view expected. The game is known to choose a ghost's turn a tile before it gets there, and
+  the view chooses on arrival. Ghosts in the house at the start were not counted, stretches
+  cut short by a death, an energizer or a new level were left out, and the two ends of the
+  tunnel counted as far apart (under 3% of cases). On the first step after a reset, a lost
+  life or a new level no heading is known yet and the view takes every ghost to have come in
+  going up: in the 22 such cases a ghost was where it expected in 3. The script is not in
+  the repository.
+- **The gain came from the view.** The same network was copied from the same 789 planner games
+  with each view. On seeds 99000-99299 the old view (`maze4`) cleared level 2 in 96 of 300
+  games and the new one in 192; `maze3` got 99. Level 3 was cleared in 19, 87 and 12.
+- **It did not come from corrections.** Games were restarted 2, 4 or 8 seconds before a death or
+  late in a level, with the agent playing 80% and the planner labelling every step. With 1,631
+  of these stretches the agent cleared level 2 in 197 of the same 300 games, 5 more than without
+  them (95% interval -17 to +27). That is the agent in the final test. After a second round,
+  2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
+  corrected got 189 and `maze3` 91.
+- **No reinforcement learning.** The agent only copies the planner. PPO from it has not been tried.
+
 ### Reproducing the maze-view agent
 
 The correction rounds and the PPO run used these commands (the `data/plans` tree is
@@ -376,8 +475,13 @@ uv run python scripts/eval_policy.py --policy checkpoints/teach/maze3.pt \
     --max-steps 30000 --workers 26 --out runs/maze3_70000.json
 ```
 
-The recorded rounds started from `maze0c.pt` after the maze-view fixes. The local
-best checkpoint, `checkpoints/pacman_best_maze.pt`, is a copy of `maze3.pt`.
+The recorded rounds started from `maze0c.pt` after the maze-view fixes.
+`checkpoints/pacman_best_maze.pt` is a copy of `maze3.pt`.
+
+The December 23 agent cannot be made again from this repository alone: the scripts that
+restarted games before deaths and worked out the new values for the 789 old games are not in
+it. `plan_games.py --maze-view maze_ahead` records new games with the view, and `pretrain.py`
+trains on them with the settings above. No agent has been trained on games recorded that way.
 
 ## Determinism, sticky actions, and start delays
 
@@ -461,12 +565,342 @@ sequential gameplay evals.
 
 ## Donkey Kong (second game)
 
-The best agent clears the first screen in **99 of 100 games** it had never played (Dec 22, 2026,
-evening): 95 with two or more lives left and 67 without losing one. The mark set before training
-was 85. It plays that screen only. A second net plays the rivet screen that ends level 1. With
-the first barrel agent it cleared level 1 in 49 of 100 new games, one short of the mark of 50
-(see [The rivet screen](#the-rivet-screen)). The new barrel agent has not been tested on level 1
-as a whole.
+The best player clears level 2 in **145 of 200 full games** it had never played (Dec 23, 2026),
+starting from level 1. The mark was 130, set before the test and after practice games had given 153
+of 200. It is four nets saved as one checkpoint: one for level 1's barrels, one for the barrels of
+later levels, one for the elevators and one for the rivets. The level and the screen decide which of
+them plays. All four play from views made from the game's memory, not from the screen.
+
+| final test, seeds 155000-155199, run once | reached | cleared | lives lost there |
+|---|---:|---:|---:|
+| level 1 barrels | 200 | 197 | 91 |
+| level 1 rivets | 197 | 187 | 82 |
+| level 2 barrels | 187 | 180 | 85 |
+| level 2 elevators | 180 | 170 | 54 |
+| **level 2 rivets** | 170 | **145** | 99 |
+| level 3 barrels | 145 | 115 | 113 |
+| level 3 conveyors, which none of the four nets knows | 115 | 0 | 263 |
+
+It scored 27,048 on average. The practice games, seeds 159000-159199, picked no net. The standard
+error of either count is about 6 games.
+
+- **Level 1 is cleared in about 92 of 100 games.** The same barrel and rivet nets cleared it in 95
+  of 100 in their own final test (seeds 40000-40099, mark 60), in 187 of 200 here and in 178 of the
+  200 practice games: 460 of 500 in all. The 95 is not an exact rate.
+- **These four nets do not know the conveyors.** Every game that got past level 3's barrels ended
+  there, where the level 1 barrel net is left to play. With a fifth net for that screen, level 3 was
+  cleared in 15 of 100 **practice** games. The five nets have had no final test (see
+  [The conveyor screen](#the-conveyor-screen)).
+- **The rivet net was trained on level 1 only.** On level 2 it lost 99 of 244 lives, 84 of them to
+  fireballs, against 82 of 269 on level 1.
+- **On the elevators, hand-written rules do most of the work.** The net is given their move, and
+  alone they cleared 198 of 200 direct starts against its 200 (see
+  [The elevator screen](#the-elevator-screen)).
+- **Level 4's elevators are not solved,** not even by the look-ahead planner.
+
+What each view knows before a player can:
+
+- **Barrels, both nets:** whether the barrel Kong is about to throw is a wild one, 48 frames (12
+  steps) before he lets it go. A barrel's turn onto a ladder is marked one frame before it moves down.
+  The later net also gets the game's difficulty counter, which is not drawn but follows from
+  the level and the time spent on the screen.
+- **Rivets:** two counters, how long until each fireball next picks a direction and the clock that
+  brings the next fireball. A new fireball can also be in memory one step before it is drawn.
+- **Elevators:** the same difficulty counter, and a new spring one frame before it shows. The game's
+  memory holds a new spring up to 11 frames early and a fireball's next turn up to a step
+  early, and the view leaves those out.
+- **Conveyors, the fifth net:** the same difficulty counter, and three clocks that are not drawn: when
+  the lower belt turns and when each of the two moving ladders sinks. They run regularly, so a player
+  could count them. The memory holds a new pie up to 6 frames early and the fireballs' next turns,
+  and the view leaves those out.
+
+How the player does without them has been tested on level 1 alone: 96 of 100 first screens
+with Kong's throw hidden, the same as with it, and 90 of 100 level 1 clears with the rivet counters
+held still, against 91.
+
+To play it, with the four checkpoints from the sections below:
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/dkong_barrels_best.pt \
+    --later-barrels checkpoints/dkong_later_barrels_best.pt \
+    --elevators checkpoints/dkong_nets/dkong_elevators.pt \
+    --rivets checkpoints/dkong_rivets/rivets3_best.pt --out checkpoints/dkong_level2_best.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level2_best.pt \
+    --seeds 159000-159005 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 6
+```
+
+The 200-game tests were played by a scratch script that starts a new MAME process for every game,
+with the same settings. On these six seeds `eval_policy.py` gave the same average score and number
+of steps.
+
+### The net for later barrels (Dec 23, 2026)
+
+It plays the barrel screens from level 2 up, where barrels take ladders more often. From level 3
+on the level 1 net lost every life to the opening wild barrel. **These are direct starts, not full
+games:** each game was sent to the first barrel screen of a level with three lives
+(`killscreen.dkong_start.start_at`).
+
+| final test, seeds 142000-142199, run once | cleared | mark set beforehand | no life lost |
+|---|---:|---:|---:|
+| level 2 | **189/200** | 170 | 118 |
+| level 3 | **179/200** | 140 | 101 |
+| level 4 | **174/200** | 100 | 90 |
+| level 5 | **174/200** | 100 | 103 |
+
+The second and third barrel screens of levels 4 and 5, and levels above 5, were not measured. Most
+lives go to rolling barrels and to barrels on or just off a ladder.
+
+`--obs-mode dkong_levels` resumes from either narrower view with the same play and adds 46 values: the
+level, the bonus and difficulty, where wild barrels will land, and which ladders barrels may come down.
+The net on the way there, on practice seeds from 149000 (standard error about 5 games in 100 and 3
+in 40):
+
+| net | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
+| first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
+| short run, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
+
+And on seeds from 157000, which picked the last checkpoint among three that played almost alike:
+
+| net | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| short run | 129/200 | 50/100 | 30/100 | 31/100 |
+| full run, 6M steps on from it | 191/200 | 93/100 | 80/100 | 84/100 |
+
+Joined with the level 1 and rivet nets only, with no net for the elevators, 35 of 40 full games
+reached level 2 (seeds 158000-158039). 33 cleared its barrels, and all 33 ended on the elevators.
+
+The first trial had got worse at level 1 (165 of 200 games against 192), so the joined
+player keeps the level 1 net there. The short run copied 136 planner games (32 of them by a
+planner that saw the game's luck) lightly onto the first trial and trained 475k steps from there. The
+copy and the two runs, as they were started (one game in eight was held out):
+
+```sh
+uv run python scripts/pretrain.py --game dkong --barrel-view dkong_levels \
+    --examples data/dklevel2/teach_old data/dklevel2/teach_new --holdout GAMES \
+    --resume checkpoints/dklevel2_trial/step_0761856.pt --out data/dklevel2/copy_g.pt \
+    --updates 600 --batch 1024 --learning-rate 3e-5 --weight-decay 0.001
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode dkong_levels \
+    --barrel-screen --starts data/dklevel2/starts_later --start-prob 0.4 \
+    --levels 2,2,2,3,2,2,4,5 --resume data/dklevel2/copy_g.pt --resume-logit-scale 2 \
+    --critic-warmup 5 --num-envs 8 --num-steps 1024 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 480000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --life-loss-ends-return --checkpoint-every 120000 --no-gate \
+    --run-name dklevel2_third
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode dkong_levels \
+    --barrel-screen --starts data/dklevel2/starts_full2 --start-prob 0.4 \
+    --levels 2,2,2,3,2,3,4,5 --resume checkpoints/dklevel2_third/step_0475136.pt \
+    --critic-warmup 5 --num-envs 8 --num-steps 1024 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --life-loss-ends-return --checkpoint-every 500000 --no-gate \
+    --run-name dklevel2_full
+```
+
+`--levels` lists the levels the envs begin their games on, in turn. **Scratch scripts made the
+rest:** the planner games, both folders of 400 saved starts, the copy that the first trial went on
+from, and the direct starts in the tables. The repo's own way to record such planner games, which no
+kept net has used:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
+    --seeds 144000-144047 --out data/dkong_plans/level2
+```
+
+`--barrel-level` records one barrel screen of that level per game. `--hide-luck` keeps the
+planner from seeing the random number that the game will use, so its moves suit a net that
+cannot see it either.
+
+### The elevator screen
+
+From level 2 on the elevators come before the rivets. Mario rides one lift up and jumps to
+another going down, while springs cross the top ledge and two fireballs patrol. A net with a view
+of its own (`obs_mode="elevators"`) copied a look-ahead planner that cannot see the game's next
+random number, in 176 games and two rounds of corrections. PPO was not needed. These are direct starts
+with three lives, on seeds 153000-153199, played once by a scratch script:
+
+| level 2 elevators | cleared | without losing a life | lives lost |
+|---|---:|---:|---:|
+| the net | **200/200** | 168 | 38 of 238 |
+| hand-written rules, no net | 198/200 | 159 | 52 of 250 |
+
+**Most of this is the hand-written way up, not learning.** The move of those rules is one of the
+view's inputs, and three lives are plenty for either. The net's smaller share of lives lost (16%
+against 21%, standard error about 2.5 points each) is within chance. The net lost 15 lives to
+fireballs, 14 to springs and 9 to falls.
+
+Earlier on Dec 23 it was joined with the short run of the later-barrel net and the first rivet net.
+That player cleared level 2 in 24 of 100 full games (seeds 154000-154099, played once):
+
+| screen | reached | cleared |
+|---|---:|---:|
+| level 1 barrels | 100 | 95 |
+| level 1 rivets | 95 | 72 |
+| level 2 barrels | 72 | 46 |
+| level 2 elevators | 46 | **44** |
+| level 2 rivets | 44 | 24 |
+| level 3 barrels | 24 | 9 |
+| level 3 conveyors, which none of these nets knows | 9 | 0 |
+
+On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
+and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
+
+```sh
+# The first games, 120 on level 2 and 56 on level 3.
+uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
+    --seeds 170000-170119 --out data/elev/games/first --max-steps 6000 --workers 8
+uv run python scripts/plan_games.py --game dkong --elevator-level 3 --hide-luck \
+    --seeds 170200-170255 --out data/elev/games/first --max-steps 6000 --workers 8
+
+# Round 1. Round 2: --policy copy1.pt, seeds 172000-172083 and 172200-172227, into round2.
+uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
+    --policy data/elev/nets/copy0.pt --policy-share 0.8 \
+    --seeds 171000-171083 --out data/elev/games/round1 --max-steps 6000 --workers 8
+uv run python scripts/plan_games.py --game dkong --elevator-level 3 --hide-luck \
+    --policy data/elev/nets/copy0.pt --policy-share 0.8 \
+    --seeds 171200-171227 --out data/elev/games/round1 --max-steps 6000 --workers 8
+
+# After each step a new copy of all the games so far. GAMES: a few held-out games per folder.
+uv run python scripts/pretrain.py --game dkong --elevator-screen \
+    --examples data/elev/games/first data/elev/games/round1 data/elev/games/round2 \
+    --holdout GAMES --out data/elev/nets/copy2.pt \
+    --updates 20000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+```
+
+On the seeds that picked it, the first copy and the ones after each of three rounds all cleared 100
+of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
+too close to say that any round helped. The kept net is `copy2.pt`, after round 2.
+
+### The conveyor screen
+
+From level 3 on the second screen is one of conveyor belts. Pies ride two of its three floors of
+belts, fireballs come out of the oil in the middle, and the two ladders to the top sink and rise.
+A net with a view of its own (`obs_mode="conveyors"`) copied a look-ahead planner that cannot see
+the game's next random number. PPO was not needed. These are direct starts on level 3 with three
+lives, played once by a scratch script:
+
+| level 3 conveyors | seeds | cleared | lives lost |
+|---|---|---:|---:|
+| the net | 163000-163199 | **182/200** | 145 of 327 |
+| hand-written rules, no net and no search | 163000-163199 | 170/200 | 202 of 372 |
+| the planner it learned from | 163000-163039 | 40/40 | 4 of 44 |
+
+**Most of this is hand-written, not learning.** The rules play 17 simple plans ahead against the pies
+and the measured odds of the fireballs. What comes out of that and the move they pick are inputs of
+the net. The net's lead in clears is within chance: in 28 games only the net cleared, in 16 only the
+rules (p = 0.10). It does lose 0.29 fewer lives a game (standard error 0.10). The planner, which tries
+moves in the emulator, is far better than both. The net lost 103 lives to fireballs, 29 to pies and 13
+to falls.
+
+**Practice, not a final test:** the four nets of the level 2 player and this one, in 100 full games
+(seeds 164000-164099, played once). No mark was set and no final test of the five nets was run.
+Mario often reaches the conveyors with fewer than three lives, so he clears them less often than in
+the direct starts:
+
+| practice games | reached | cleared | lives lost there |
+|---|---:|---:|---:|
+| level 1 barrels | 100 | 96 | 47 |
+| level 1 rivets | 96 | 89 | 40 |
+| level 2 barrels | 89 | 80 | 50 |
+| level 2 elevators | 80 | 80 | 12 |
+| level 2 rivets | 80 | 74 | 52 |
+| level 3 barrels | 74 | 62 | 48 |
+| level 3 conveyors | 62 | 45 | 48 |
+| level 3 elevators | 45 | 32 | 27 |
+| **level 3 rivets** | 32 | **15** | 39 |
+| level 4 barrels | 15 | 9 | 15 |
+| level 4 conveyors | 9 | 5 | 6 |
+| level 4 elevators | 3 | 0 | 4 |
+
+Level 4 shows the barrels again after its conveyors. Of the 5 games that got there 3 cleared them,
+and lives lost there are in the row of level 4's barrels. The saved results listed each screen once,
+so the 5 are counted from where the lives were lost; two of those games were played again to check. The standard error of the 15 is about 4
+games. To play the five nets, with the checkpoints from the
+other sections:
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/dkong_barrels_best.pt \
+    --later-barrels checkpoints/dkong_later_barrels_best.pt \
+    --conveyors checkpoints/dkong_nets/dkong_conveyors.pt \
+    --elevators checkpoints/dkong_nets/dkong_elevators.pt \
+    --rivets checkpoints/dkong_rivets/rivets3_best.pt --out checkpoints/dkong_level3_candidate.pt
+```
+
+The first games and the first copy of them:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --conveyor-level 3 --hide-luck \
+    --seeds 184000-184119 --out data/dkong_plans/conveyors --workers 8
+uv run python scripts/pretrain.py --game dkong --conveyor-screen \
+    --examples data/dkong_plans/conveyors --holdout 184006 184016 184026 184036 184046 184056 \
+    184066 184076 184086 184096 184106 184116 \
+    --out checkpoints/teach/dkong_conveyors.pt --updates 4000 --batch 1024 \
+    --learning-rate 1e-3 --weight-decay 0.01
+```
+
+A first planner did not follow the rules where its search found nothing better. Copies of its games
+cleared 55 to 75 of 100 on the seeds that pick the net (162000-162099), where the rules cleared 86, so
+it was dropped. The kept planner plays by the rules unless its search finds something clearly better.
+Its first copy cleared 90 there, and the copies after two rounds of 80 correction games 91 and 93: too
+close to say that the rounds helped. The last one is the kept net, `dkong_conveyors.pt`.
+
+`pretrain.py` saves the actor and the critic that did best on the held-out games, for every Donkey
+Kong screen. No kept net was saved at its last update: the logs of this net and of the elevator net
+show the best being kept, and so do those of two `dkong_levels` copies made ten minutes before the
+one behind the later barrel net, whose own log was not kept. A merge had since narrowed this to the
+first barrel view and the rivets, so for a few hours the elevator and `--barrel-view` commands
+above saved the last update.
+
+### The rivet net (Dec 23, 2026)
+
+With the barrel net below it cleared level 1 in **95 of 100 games** of its own final test (Dec 23,
+2026, seeds 40000-40099, run once; mark 60). 99 reached the rivets, 83 cleared the level with two or
+more of the three starting lives and 61 without losing one. The pair lost 34 lives on the barrels and
+27 on the rivets: 21 to fireballs, 4 in gaps and 2 off a floor end. The first pair had cleared 49 of
+100, on other seeds (see [The rivet screen](#the-rivet-screen)).
+
+It started from an earlier net (322 values, not the one in the first pair) that had copied a
+look-ahead planner, and was trained further with PPO. Three things changed at once, so how much each one helped is not known:
+
+- **It sees where fireballs can go.** The `rivets` view now adds what the game notes for each
+  fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one.
+- **It practises just before lost lives.** Files from 232 games of the earlier net, each saved 15
+  to 60 steps before it lost a life on the rivets, and states the env saves the same way.
+- **Waiting costs.** More than 80 steps without getting further costs 0.01 a step.
+
+**It holds two counters a player cannot see:** how long until each fireball next picks a direction,
+which is also used in the odds, and the clock that brings the next fireball. A new fireball can
+also be in memory one step before it is drawn (5 of 35 in six games). Which direction a fireball
+will pick is not in the view, nor is the game's random number, though that clock is one of the three
+numbers the game adds up to make it. The rest is on the screen or can be worked out from how things
+on it move, with two small exceptions seen over 12 lives. The game's note of a ladder was set 17
+times for a ladder down that the fireball then did not take. And a new direction was in memory up to
+9 frames before the fireball moved that way (within one frame in 460 of 501 changes), mostly when it turned
+to the slow walk left. With both counters held at a fixed value, the pair cleared 90 of the practice
+games 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with them. Training without
+them was not tried.
+
+The same barrel net played every row here, on seeds 145000-145299, which picked the checkpoint:
+
+| rivet net | of 300 games: level 1 cleared | two or more lives | no life lost | lives lost on the rivets |
+|---|---:|---:|---:|---:|
+| the earlier net it started from | 242 | 180 | 93 | 253 |
+| after 3.0M steps | 269 | 214 | 130 | 145 |
+| after 3.5M steps | 272 | 213 | 122 | 158 |
+| **after 6.0M steps, the pick** | **277** | 227 | 137 | 117 |
+
+The gain over the earlier net is well outside chance (41 games against 6 went only one way). The
+lead over the other two checkpoints is not. On a first pass over seeds 144000-144199 the earlier
+net cleared 154 of 200, and the twelve checkpoints 165, 175 and 177 up to 1.5M steps and 179 to
+187 from 2M on.
+
+### The barrel net (Dec 22, 2026, evening)
+
+It clears the first screen in **99 of 100 games** it had never played: 95 with two or more lives
+left and 67 without losing one. The mark set before training was 85.
 
 | agent | seeds | games | first screen cleared | two or more lives | no life lost |
 |---|---|---:|---:|---:|---:|
@@ -502,8 +936,9 @@ The run stopped at 5.3M of 6M planned steps, when the disk for temporary files r
 slots. In training it had cleared about 93% of its whole games from 3.3M steps and 95-97% from
 4.2M, so it was not resumed.
 
-**It is a level 1 agent.** On the barrel screens of later levels the first agent cleared 8 of 40
-practice starts on level 2 and none on levels 3 to 5. The new one has not been measured there.
+**It is for level 1.** On the barrel screens of later levels the first agent cleared 8 of 40
+practice starts on level 2 and none on levels 3 to 5. The new one cleared 50 of 100 on level 2 and
+none on levels 3 to 5, so another net plays those.
 
 ### The first agent (Dec 22, 2026, morning)
 
@@ -533,9 +968,11 @@ measured with the prototype's player, which gave the PPO agent 236 on the practi
 
 ### The rivet screen
 
-Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over
-them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels
-(here the first agent), another the rivets, saved as one checkpoint. On the final test, seeds
+On the rivet screen Mario takes eight rivets by walking over them while fireballs hunt him, and
+must jump the gaps they leave. One net plays the barrels, another the rivets, saved as one
+checkpoint.
+
+**The first pair (Dec 22, 2026)** used the first barrel agent. On its final test, seeds
 30000-30099, run once:
 
 | | of 100 games |
@@ -549,27 +986,61 @@ them while fireballs hunt him, and must jump the gaps they leave. One net plays 
 82 lives were lost on the rivets: 62 to fireballs, 13 in gaps, 5 to the bonus timer, one off a
 floor end and one to Kong.
 
-The net copied a look-ahead planner for this screen and was then trained with PPO for 6M
-steps. The training ran from prototype scripts. The code here gives the same views, moves and
-rewards (checked on their recorded games), but no net has been trained with it yet. The prototype
-first trained the critic alone, which is now `--critic-warmup`, and here each life is an
-episode of its own.
+The first pair's rivet net copied a look-ahead planner for this screen and was then trained with PPO for 6M
+steps. The training ran from prototype scripts. The code here plays their nets the same. Its
+`rivets` view has since grown from 214 to 377 values: what the game itself notes for each
+fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one. A shorter
+net still plays, and `--resume` widens it with the same play. The
+prototype first trained the critic alone, which is now `--critic-warmup`, and here each life is
+an episode of its own.
+
+**The new rivet net** was trained with the code here, in two runs:
 
 ```sh
-uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
-    --rivets checkpoints/dkong_rivets/rivets_best.pt --out checkpoints/dkong_level1.pt
-uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level1.pt \
-    --seeds 92000-92019 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
-    --max-steps 30000 --workers 20
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
+    --rivet-screen data/dkong_arrivals --barrel-net data/nets/barrels.pt \
+    --starts data/dkong_rivet_starts --start-prob 0.7 --partly-cleared 0.5 \
+    --resume data/nets/r2_meta.pt --critic-warmup 10 \
+    --num-envs 8 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 500000 --learning-rate 5e-5 --gamma 0.997 --ent-coef 0.001 \
+    --clip-coef 0.1 --checkpoint-every 100000 --no-gate --run-name rivets3_trial
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
+    --rivet-screen data/dkong_arrivals --barrel-net data/nets/barrels.pt \
+    --starts data/dkong_rivet_starts --start-prob 0.7 --partly-cleared 0.5 \
+    --resume checkpoints/rivets3_trial/step_0499712.pt \
+    --num-envs 12 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.997 --ent-coef 0.001 \
+    --clip-coef 0.1 --checkpoint-every 500000 --no-gate --run-name rivets3_full
 ```
+
+The steps in the table above count the second run alone. `r2_meta.pt` is the earlier net with the
+settings `--resume` asks for filled in, and `barrels.pt` the first barrel agent. The arrivals were
+222 states from `save_arrivals.py`. The 232 starts came from a scratch script that kept one
+lost life per game, a random 15 to 60 steps before it (seeds 280000-280599).
+`save_dkong_starts.py --rivets` gives nearly the same: one file for each of `--leads` before every
+life lost on the rivets. No net has been trained on its files.
+
+To join two nets and play level 1:
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_wide/step_5059200.pt \
+    --rivets checkpoints/rivets3_full/step_5999616.pt --out checkpoints/dkong_level1.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level1.pt \
+    --seeds 145000-145005 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --stop-after-level 1 --workers 6
+```
+
+The games of Dec 23 were played by a scratch script that starts a new MAME process for every game.
+On these six seeds `eval_policy.py` gave the same clears and lives lost.
 
 A seed fixes only the first game of a MAME process, so give `--workers` as many as there are
 seeds to repeat the games one by one. `eval_policy.py` prints the level 1 clears. Its "clean"
 and "at least 2 of the starting lives" counts go by lives lost, because Donkey Kong hands out
 an extra life on the way.
 
-To train a rivet net, record games through both screens, copy them, save machine states from
-where the rivets start, and run PPO from those:
+To train a rivet net from nothing, record games through both screens, copy them, save machine
+states from where the rivets start, and run PPO from those:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 --max-steps 6000 \
@@ -587,6 +1058,10 @@ uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
     --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
     --clip-coef 0.1 --run-name ppo_dkong_rivets
 ```
+
+`--starts DIR --start-prob P` starts that share of the episodes just before a life was lost
+there, from machines that `save_dkong_starts.py --rivets` saved or that the env saved itself.
+More than 80 steps without getting further costs 0.01 a step.
 
 The gate plays each checkpoint joined to the barrel net and may promote that joined checkpoint
 to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, so
@@ -927,7 +1402,7 @@ first wave in 4 of them.
 `pixels+ram`, `maze` and `text`. No agent has been trained on it. A random policy scores
 653 ± 52 over 20 games and never clears a level.
 
-- **The best Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
+- **An earlier Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
   6,504 ± 428 over 20 games (seeds 63000-63019), clears level 1 in all of them and level 2 in
   10. One game reached level 5.
 - **Four mazes.** The maze view follows the game from one to the next.
@@ -941,8 +1416,8 @@ first wave in 4 of them.
 
 ## Known limitations
 
-- **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
-  usually loses a life on every board. Level 256 takes 255 of them.
+- **The kill screen is far off.** The best Pac-Man agent clears level 2 in 66 of 100 games and
+  level 5 in 9. None of those games got past level 6. Level 256 takes 255 of them.
 - **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
   and PPO work from any game file. The maze view, text view and planner need a tilemap maze
   with dots and ghosts, and use Pac-Man's field names.
