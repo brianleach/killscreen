@@ -277,7 +277,40 @@ Verified API details (0.289):
   barrels of all and the nearest fireballs. Speeds come from the step before, which a
   reset, a lost life or a new screen clears. It does not know the other screens.
   Checkpoints depend on the meaning and order of its values.
-- Known result: `checkpoints/dkong_route/ppo1/step_05996544.pt` (copied to
+- Known result (Dec 22, 2026, evening): `checkpoints/dkong_barrels_best.pt` (view `dkong_wide`,
+  step 5,059,200 of `ppo_dkong_wide`) clears the first screen in 99 of 100 games on seeds
+  96000-96099 (95 with two or more lives, 67 clean, 39 lives lost; mark set beforehand: 85). Do
+  not use those seeds again. Practice seeds 95100-95299: 192 of 200, against 157 for the net it
+  started from; 97000-97299, which picked it among three checkpoints: 295 of 300. Each game had
+  its own MAME process and stopped at the clear. It plays only the barrels of level 1: joined
+  with a rivet net it is untested, and on later levels it is not measured (the net before it
+  cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
+  file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
+  confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
+- `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
+  Mario's landing pause, deadly fall, jump direction and last action; Kong's next throw; what
+  each barrel shown is doing; and the next three barrels to pass over his next ladder and one
+  other on his girder, and to reach him (`dkong_route.barrel_way`, which assumes they take no
+  more ladders). `train_ppo.py --resume` widens a `dkong` checkpoint with zero weights, so it
+  starts with the same play.
+- The view knows a wild barrel before a player can. `next_barrel` (`$6382`) is set one frame
+  before `throwing` and is not cleared when the throw ends. A wild barrel is let go 48 frames
+  (12 steps) later and a rolling one 96, and the screen is the same for both up to frame 48
+  (the blue wild barrel that opens a life is let go after 25 and shows at once). Played with
+  the four Kong values zeroed, the agent cleared 96 of seeds 95100-95199, as with them (98
+  with only wild and blue zeroed); training without them was not tried. The rest of the view is on the screen: a barrel's ladder bit is set one frame
+  before it moves down, and `barrel_way` was within 1.2 steps of the real arrival in all
+  69,677 checks of barrels that took no ladder (12 games).
+- `train_ppo.py --barrel-screen --starts DIR --start-prob P` uses `BarrelStarts`: P of the
+  episodes start from a saved machine and end with that life, half from the `.sta` files that
+  `save_dkong_starts.py` wrote to DIR (keep them under `data/`), half from 15 to 45 steps before
+  the env's own lost lives. A lost life or a clear is paid at once, and `idle` in the infos
+  keeps the wait between lives out of training. The other episodes are whole games, which after
+  the first 8 of an env start from one of those 8 saved beginnings with a new start delay. An
+  env's session folder holds at most 58 state files and one link per start file used (500
+  resets). `--critic-warmup N` trains only the critic for the first N updates, and `--no-gate`
+  only saves checkpoints.
+- First barrel agent (Dec 22, 2026, morning): `checkpoints/dkong_route/ppo1/step_05996544.pt` (copied to
   `checkpoints/dkong_champion.pt`) clears the first screen in 79 of 100 games on seeds
   70000-70099 (59 with two or more lives, 37 clean; mark set beforehand: 60) and 245 of 300
   on 91000-91299, which picked it. Both with `--workers 24`. It is PPO from
@@ -424,7 +457,8 @@ Verified API details (0.289):
   checkpoint cannot be a `--barrel-net` or `join_nets.py --barrels`, so `train_ppo.py` refuses
   the champion file as `--barrel-net`; give it `dkong_route/ppo1/step_05996544.pt`. An episode is
   one life; the next reset plays on to the next life, except after a start near a death.
-  `RivetScreen` charges `WAIT_COST` for each step after `FREE_WAIT` without progress.
+  `RivetScreen` charges `WAIT_COST` for each step after `FREE_WAIT` without progress. The
+  prototype's critic-only first updates are now `--critic-warmup`.
 - A 500k-step trial with the 377 values, starts near deaths and the charge, from
   `dkong_rivets/rivets2_best.pt` (322 values): on seeds 98000-98199 its last checkpoint cleared
   level 1 in 127 of 200 games against 117, and lost 103 lives to fireballs against 121. That
@@ -441,6 +475,19 @@ Verified API details (0.289):
   since an extra life won on the way hid a lost one. `first_screen_*` still compare lives held.
 - The planner's live test needs a state: set `KILLSCREEN_DKONG_ARRIVAL` to a file from
   `save_arrivals.py`, or it is skipped.
+
+- `killscreen.dkong_start.start_at(env, level, screen, visit=, lives=)` sends a game in play
+  to any screen of levels 1 to 21, through the bridge's `WRITE <addr>:<byte>,...` command. It
+  writes what the game's own "screen cleared" code writes, and Mario can be moved 274 or 275
+  frames later. The env then begins again as after a reset (frame stack, views, step count,
+  last action), and `start_at` returns what `reset` returns. `WRITE` adds no frame and
+  answers `ERR`, writing nothing, when its line is not all address and byte pairs. 52 real
+  arrivals (level 1 rivets, level 2 barrels and elevators) had the same level, bonus, timers,
+  difficulty, Mario and enemies; the random and frame bytes, score and lives differ. The score
+  starts where it was, so the extra Mario at 7,000 points (`$622D`) is still to come on any
+  level. Use it for practice and measurements, never in reported full games.
+- Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
+  1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
 ## Third game: Q*bert (environment only, nothing trained)
 
@@ -529,7 +576,7 @@ Verified API details (0.289):
   for one frame before every load.
 - The random policy scored 0 in all 20 games (seeds 50000-50019) and cleared no screen.
 
-## Frogger (environment only, nothing trained)
+## Frogger (environment and planner, nothing trained)
 
 - `games/frogger.toml` holds the RAM map, read out of the game's own Z80 code and checked
   against the screen in one planned game of 12,384 frames, levels 1 to 5. Levels 6, 15 to 17
@@ -554,6 +601,44 @@ Verified API details (0.289):
   before the load; with another input there, 2 of 11 replays differed.
 - The random policy scored 19.5 ± 2.1 over 20 games (seeds 50000-50019). All 60 frogs died on
   the road.
+- `KillscreenEnv(until_ready=True)` repeats noop steps after the action until the `[[ready]]`
+  conditions of the game file hold, and `env.step_states` has the state after each. Use it with
+  `frame_skip=5`. On the frame a hop ends RAM does not show whether the stick is still held (a
+  sticky action), and that direction then does nothing until it is let go. So the view and the
+  planner also take the action the env played last. `max_episode_steps` counts decisions.
+  Pressing the direction the stick still holds makes a step of 10 frames, not 5: the hop field
+  shows 9 after the first 5, which is not ready. The planner's table counts 5 for it.
+- Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
+  stays 0, and if the stick is still held when the river carries the frog out, it hops. The
+  view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
+  set. The planner takes the last action alone, which is right as long as the frog stays under
+  the bay.
+- `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
+  state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
+  641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
+  forecast from when they appear, with a margin. 120 frames later the marked zone covered the
+  otter in 285 of 302 looks, a snake on the strip in 304 of 328 and one on a log in 88 of 102
+  (one recorded game, the one the rules were worked out on).
+  By the code the lane speeds also change within a level now and then; none did in these games.
+- Snakes move every 4 frames, from level 6 every 8. `otter_left` was named `otter_right` before:
+  its flag is the other way round from the snakes'.
+- `obs_mode="frogger"` (`killscreen.frogger_view`, 183 values) is made from one state and the last
+  action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
+  of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
+  as nothing held. It is zeros while no frog is
+  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  order of its values.
+- `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
+  chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
+  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
+- `plan_games.py --game frogger` stops at the end of level 4 and writes
+  `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
+  choice, `held` the action the env really played before it, and `scores` the chance of getting
+  home after each action (NaN where there is no such hop). The 100 games in
+  `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
+  busy machine.
+- Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
+  games. 66000-66099 are kept for the final test of trained agents and have not been played.
 
 ## Centipede (environment only, nothing trained)
 
@@ -618,19 +703,23 @@ Verified API details (0.289):
 
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
   plain HTML with no build step: `index.html` is the home page, each game has its own page
-  (such as `pac-man.html`), `style.css` is shared and pictures are PNG files in `docs/img/`
-  at the game's own size. Keep the numbers in step with the README, on the home page's
-  cards too.
+  (such as `pac-man.html`), `style.css` and `menu.js` are shared and pictures are PNG
+  files in `docs/img/` at the game's own size. Keep the numbers in step with the README,
+  on the home page's cards too.
 - To add a game: copy `qbert.html` to a new page and change its title, descriptions and
   text; add one card to "The games" in `index.html` and name the game in that page's
-  `description`; add one link to the "Games" navigation. There is no shared header file, so
-  paste that same line into every page, with `aria-current="page"` only on the page's own.
+  `description`; add one link to the "Games" menu in the header. There is no shared header file,
+  so paste that same line into every page, with `aria-current="page"` only on the page's own.
+  A game page also names its game in the menu's `<summary>`.
   A picture takes its shape from its `width` and `height`. On phones a results table drops its
   header row, so every cell but the first in a row needs its column name in `data-l`.
+- The menu is a `<details>` that works without scripts. `menu.js` only closes it on Escape,
+  on a press or Tab elsewhere, and on leaving the page.
 - Links between pages are relative, because the site lives under `/killscreen/`. Keep the
   `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
 - `tests/test_site.py` checks links, anchors, pictures and their sizes, alt text, heading
-  order, column names, the navigation on every page and that each game has a card.
+  order, column names, the menu on every page, that it names each game as its page's
+  heading does, and that each game has a card.
 
 ## Layout
 

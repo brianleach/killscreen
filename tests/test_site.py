@@ -18,11 +18,20 @@ class Page(HTMLParser):
         self.refs: list[str] = []
         self.nav: list[str] = []
         self.current: list[str] = []
+        self.menus: list[dict] = []
+        self.menu_links: list[str] = []
+        self.menu_label = ""
+        self.link_names: dict[str, str] = {}
+        self.h1 = ""
         self.cards: list[str] = []
         self.images: list[dict] = []
         self.headings: list[int] = []
         self.tables: list[tuple[list[str], list[list[str | None]]]] = []
         self._in_games_nav = False
+        self._in_menu = False
+        self._in_summary = False
+        self._nav_link = ""
+        self._in_h1 = False
         self._in_cards = False
         self._in_column_name = False
         self.feed((DOCS / name).read_text(encoding="utf-8"))
@@ -34,6 +43,11 @@ class Page(HTMLParser):
         self.refs += [attrs[key] for key in ("href", "src") if key in attrs]
         if tag == "nav":
             self._in_games_nav = attrs.get("aria-label") == "Games"
+        elif tag == "details" and self._in_games_nav:
+            self.menus.append(attrs)
+            self._in_menu = True
+        elif tag == "summary":
+            self._in_summary = self._in_menu
         elif tag == "ul":
             self._in_cards = attrs.get("class") == "cards"
         elif tag == "a":
@@ -41,12 +55,16 @@ class Page(HTMLParser):
                 self.cards.append(attrs["href"])
             if self._in_games_nav:
                 self.nav.append(attrs["href"])
+                self._nav_link = attrs["href"]
+                if self._in_menu:
+                    self.menu_links.append(attrs["href"])
                 if "aria-current" in attrs:
                     self.current.append(attrs["href"])
         elif tag == "img":
             self.images.append(attrs)
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.headings.append(int(tag[1]))
+            self._in_h1 = tag == "h1"
         elif tag == "table":
             self.tables.append(([], []))
         elif tag == "tr":
@@ -60,10 +78,24 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self._in_column_name:
             self.tables[-1][0][-1] += data
+        if self._in_summary:
+            self.menu_label += data
+        if self._nav_link:
+            self.link_names[self._nav_link] = data
+        if self._in_h1:
+            self.h1 += data
 
     def handle_endtag(self, tag):
         if tag == "nav":
             self._in_games_nav = False
+        elif tag == "details":
+            self._in_menu = False
+        elif tag == "summary":
+            self._in_summary = False
+        elif tag == "a":
+            self._nav_link = ""
+        elif tag == "h1":
+            self._in_h1 = False
         elif tag == "ul":
             self._in_cards = False
         elif tag == "th":
@@ -113,6 +145,19 @@ def test_every_page_has_the_same_links_between_games(name):
     assert page.nav == Page("index.html").nav
     assert sorted(page.nav) == PAGES
     assert page.current == [name]
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_page_has_a_closed_menu_with_every_game_that_names_the_page(name):
+    page = Page(name)
+    assert len(page.menus) == 1 and "open" not in page.menus[0]
+    assert page.menu_links == [ref for ref in page.nav if ref != "index.html"]
+    assert page.link_names == Page("index.html").link_names
+    if name == "index.html":
+        assert page.menu_label == "Games"
+    else:
+        assert page.menu_label == f"Games {page.h1}" and page.link_names[name] == page.h1
+    assert "menu.js" in page.refs
 
 
 def test_home_page_has_a_card_for_every_game_and_keeps_the_old_anchors():

@@ -114,7 +114,6 @@ def main() -> None:
     parser.add_argument(
         "--start-prob",
         type=float,
-        default=0.5,
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
@@ -169,6 +168,8 @@ def main() -> None:
             raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
     if args.starts and not (args.barrel_screen or args.rivet_screen):
         raise SystemExit("--starts needs --barrel-screen or --rivet-screen")
+    if args.starts and args.start_prob is None:
+        raise SystemExit("--starts needs --start-prob")
     if args.starts and args.barrel_screen:
         wrapper = partial(BarrelStarts, starts=args.starts, start_prob=args.start_prob)
     run_name = (

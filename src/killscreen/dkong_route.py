@@ -92,8 +92,6 @@ def barrel_way(
         left_end = x < 128
         if (on % 2 == 0) == left_end:  # still beside the girder it is leaving
             on -= 1
-        if on < 0:
-            return None
         _, turn, landing = ENDS[0 if left_end else 1]
         if speed == (1 if left_end else 255):
             way = abs(x - landing)

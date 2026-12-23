@@ -13,6 +13,7 @@ from killscreen.dkong_rivet_view import (
     rivet_feature_counts,
 )
 from killscreen.env import KillscreenEnv
+from killscreen.features import dkong_feature_count
 
 
 def _parts(values):
@@ -230,6 +231,10 @@ def test_the_env_gives_both_views_and_whose_turn_it_is(view):
             assert np.array_equal(obs[view], plain)
             assert obs["turn"].tolist() == [1] and not obs["rivets"].any()
             obs, plain = both.step(2)[0], barrels.step(2)[0]
+        if view == "dkong_wide":
+            # After Mario's three jump values comes the action the env held last.
+            assert barrels._last_action == 2
+            assert plain[dkong_feature_count() + 3 :][:8].tolist() == [0, 0, 1, 0, 0, 0, 0, 0]
         # Only the RAM decides, so the rest can be asked with made-up states.
         turns = {1: _state(100, 160, screen=3), 2: _state(100, 160)}
         turns[0] = _state(100, 160, mario_alive=0)
