@@ -18,6 +18,9 @@ none teach the critic, as what followed is not known.
 
 Frogger's view also comes from the saved states. Its scores are chances to get home, so
 moves are worth much less apart than Pac-Man's: see --score-temperature.
+
+Q*bert's view comes from the saved states too. Rows without a score are left out, and the rows
+of a very long round count for less.
 """
 
 import argparse
@@ -37,7 +40,14 @@ from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
 from killscreen.env import resolve_game, view_timing
-from killscreen.features import BARREL_VIEWS, DkongWideView, widens_to
+from killscreen.features import (
+    BARREL_VIEWS,
+    QBERT_HOPS,
+    QBERT_LIVES_ON,
+    DkongWideView,
+    QbertView,
+    widens_to,
+)
 from killscreen.frogger_view import FroggerView
 from killscreen.ppo import (
     ActorCritic,
@@ -48,12 +58,18 @@ from killscreen.ppo import (
     save_checkpoint,
     widen_inputs,
 )
+from killscreen.qbert_planner import LIFE
 from killscreen.reward import compute_reward
 
 STACK = 4
 # The stick does nothing in the air, so what was held there says little.
 JUMPING_WEIGHT = 0.1
-SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001}
+SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001, "qbert": 1.5}
+# A Q*bert round counts as this many choices at most. Nine in ten take fewer; the rest are
+# mostly the planner putting off its last cubes.
+QBERT_ROUND = 500
+# How far a hop without a score counts below the worst one with a score: two cubes.
+UNSCORED = 20.0
 
 
 def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
@@ -148,6 +164,35 @@ def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str
     return {"frogger": seen, "live": seen.any(1)}
 
 
+def judged_by_sight(scores: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """The planner's scores less what each hop risks as far as a player can see.
+
+    The planner has watched which way the balls will turn, so what it calls safe may be luck.
+    It does not score a hop that kills by what it watched, or that it did not look into: such a
+    hop counts as somewhat worse than its worst.
+    """
+    hops = seen[:, QBERT_HOPS].any(2)
+    there = np.concatenate([np.ones((len(seen), 1), dtype=bool), hops], axis=1)
+    worst = np.where(np.isfinite(scores), scores, np.inf).min(1, keepdims=True)
+    worst = np.where(there & np.isfinite(worst), worst - UNSCORED, np.nan)
+    risk = 1 - seen[:, QBERT_LIVES_ON]
+    return (np.where(np.isfinite(scores), scores, worst) - LIFE * risk).astype(np.float32)
+
+
+def qbert_view_rows(states: list[dict[str, int]], scores: np.ndarray) -> dict[str, np.ndarray]:
+    view = QbertView()
+    seen = np.stack([view.observe(s) for s in states[:-1]])
+    level = np.array([s["level"] for s in states[:-1]])
+    rounds = np.bincount(level)
+    return {
+        "qbert": seen,
+        "scores": judged_by_sight(scores, seen),
+        # Without a score he cannot act, or the planner knew no way out.
+        "live": np.isfinite(scores).any(1),
+        "weight": np.minimum(1.0, QBERT_ROUND / rounds[level]).astype(np.float32),
+    }
+
+
 def load_game_rows(
     folder: Path,
     game,
@@ -192,6 +237,9 @@ def load_game_rows(
     if "frog_x" in keys and "frames" not in rows:
         names = game.action_names()
         view_rows = frogger_view_rows(states, [names[a] for a in rows["held"]])
+        return {**rows, **view_rows, "returns": returns, "level": level}
+    if "qbert_row" in keys and "frames" not in rows:
+        view_rows = qbert_view_rows(states, rows["scores"])
         return {**rows, **view_rows, "returns": returns, "level": level}
     if "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
@@ -264,7 +312,7 @@ def main() -> None:
         type=float,
         help="score gap that makes a move e times less likely to be copied: default "
         f"{SCORE_TEMPERATURE['maze']} dots for Pac-Man, a chance of {SCORE_TEMPERATURE['frogger']} "
-        "to get home for Frogger",
+        f"to get home for Frogger, {SCORE_TEMPERATURE['qbert']} for Q*bert (a cube is worth 10)",
     )
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
@@ -326,15 +374,17 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     # A saved dkong.npy holds an old view, so the other screens come first.
-    kinds = ("maze_ahead", "maze", "rivets", "elevators", "conveyors", *BARREL_VIEWS, "frogger")
+    screens = ("rivets", "elevators", "conveyors")
+    kinds = ("maze_ahead", "maze", *screens, *BARREL_VIEWS, "frogger", "qbert")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(
             f"examples mix {feature_kind}-view games and frame games: train on one kind"
         )
-    dkong = feature_kind in ("rivets", "elevators", "conveyors", *BARREL_VIEWS)
+    dkong = feature_kind in (*screens, *BARREL_VIEWS)
     columns = ("actions", "scores", "returns", "live", "level", "learn", "whole")
-    columns += ("weight",) if dkong else ()
+    weighted = "weight" in games[0]
+    columns += ("weight",) if weighted else ()
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
@@ -400,7 +450,7 @@ def main() -> None:
 
     def policy_loss(logits: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
         targets = data["targets"][rows]
-        if not dkong:
+        if not weighted:
             return nn.functional.cross_entropy(logits, targets)
         weight = data["weight"][rows]
         losses = nn.functional.cross_entropy(logits, targets, reduction="none")
@@ -442,7 +492,7 @@ def main() -> None:
                     "test_loss": round(policy_loss(logits, test_rows).item(), 4),
                     # How much worse the picked move was than the planner's best, in the
                     # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
-                    # its rivets and the chance to get home for Frogger.
+                    # its rivets, the chance to get home for Frogger, a tenth of a cube for Q*bert.
                     "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
                 }
             ),
@@ -451,7 +501,7 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
-    keeps_best = dkong or feature_kind == "frogger"
+    keeps_best = dkong or feature_kind in ("frogger", "qbert")
     if keeps_best:
         keep_best(0)
     for update in range(1, args.updates + 1):
