@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 810 tests; some need the ROMs or torch
+uv run pytest                          # 839 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -120,6 +120,31 @@ barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator sc
 `"+elevators+rivets"` at the end that net has its turn there too, as in the four-net player
 (`"dkong_wide+dkong_levels+elevators+rivets"`).
 
+### Heavy jobs take turns
+
+Training, recording planner games and long evaluations each fill the machine, so start them
+through `scripts/jobs.py`. It runs one heavy job at a time, in the order they were started, from
+whichever worktree:
+
+```sh
+python scripts/jobs.py run --name frogger-round4 --total 100 -- \
+    python scripts/plan_games.py --game frogger --seeds 254000-254099 --out data/round4
+python scripts/jobs.py list            # or list --watch
+```
+
+`run` waits for its turn, passes the output on to the terminal and to a log, and exits with the
+command's exit code. `--light` is for a small job that may run beside a heavy one; light jobs take
+turns too. `--total` is the number of steps, updates or games in all, and gives a percent.
+`list` shows what runs and waits, how far it is and for how long it has printed nothing.
+`eval_policy.py` prints only at its end, so a long silence there is normal.
+
+Ctrl-C or SIGTERM ends the job with all its processes, and so does the end of the command itself. If
+`jobs.py` is killed outright, its command may run on: `list` says so, and the next job of that kind
+stops what is left before it starts. A stopped job leaves its `killscreen-*` folders in `TMPDIR`.
+Jobs started without `jobs.py` are not seen. The list and the logs are in `data/jobs/` of the main
+checkout (`KILLSCREEN_JOBS_DIR` overrides that). Linux only. The machine's power profile stays on
+balanced.
+
 ## Architecture
 
 ```
@@ -145,6 +170,7 @@ killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
 scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
+scripts/jobs.py                  heavy jobs one at a time, and a list of them
 scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
