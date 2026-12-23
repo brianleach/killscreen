@@ -214,6 +214,43 @@ def test_the_view_is_empty_and_forgets_while_mario_is_not_in_play(change):
     assert mario[11] == 0 and mario[14] == pytest.approx(1 / 150)
 
 
+@pytest.mark.parametrize("change", [{"screen": 1}, {"mario_alive": 0}, {"step": 0x0D}])
+def test_the_counts_start_again_after_mario_was_not_in_play(change):
+    # A jump, then standing with no progress: the last rivet is to the right.
+    here = _state(100, 160, [RIVET_BIT[2, 179]])
+    view = RivetView()
+    for state in (here, here | {"mario_y": 150, "mario_jumping": 1}, here, here):
+        counted = _parts(view.observe(state, "noop"))
+    assert counted["waiting"].tolist() == _near([3 / 40, 3 / 200, 0, 2 / 4, 0])
+    assert counted["progress"].tolist() == _near([3 / 40, 3 / 200])
+    view.observe(here | change, "noop")
+    again = _parts(view.observe(here, "noop"))
+    assert again["waiting"].tolist() == [0, 0, 0, 1, 0] and not again["progress"].any()
+
+
+def test_climbing_is_not_standing_still():
+    view = RivetView()
+    for y in (190, 185, 180):
+        waiting = _parts(view.observe(_state(91, y, mario_on_ladder=1), "up"))["waiting"]
+    assert waiting[0] == 0
+    assert _parts(view.observe(_state(91, 180, mario_on_ladder=1), "up"))["waiting"][0] > 0
+
+
+def test_a_fireball_below_him_cannot_come_down_and_a_climber_counts_for_its_floor():
+    low = _see(_state(100, 160, fires=[(130, 198)], **_fire(way=2, base=200, wait=43)))
+    assert low["reach"][0] == 0
+    above = _see(_state(100, 200, fires=[(130, 158)], **_fire(way=2, base=160, wait=43)))
+    assert above["reach"][0] == 1
+    # It climbs from his floor to the next, so it is no longer on his.
+    up = _fire(way=8, base=180, wait=3, end=168)
+    assert _see(_state(100, 200, fires=[(91, 178)], **up))["reach"][1:3].tolist() == [0.5, 0]
+
+
+def test_a_held_jump_button_shows_only_on_the_ground():
+    air = _see(_state(100, 150, mario_jumping=1), last="jump")["waiting"]
+    assert air[2] == 0 and _see(_state(100, 160), last="jump")["waiting"][2] == 1
+
+
 needs_rom = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set"
 )

@@ -461,6 +461,10 @@ def test_the_wait_ends_with_progress_or_a_rivet_and_stands_still_with_a_hammer()
     two = Waited(_state(100, 160, [*last, 0]))
     two.observe(_state(100, 160, [*last, 0]))
     assert two.observe(_state(100, 160, [0])) == 0
+    # A rivet taken counts, though the way is only 1.5 frames shorter for it.
+    took = Waited(_state(178, 160, [*last, 0]))
+    took.observe(_state(178, 160, [*last, 0]))
+    assert took.observe(_state(181, 160, [0])) == 0
 
 
 def test_some_episodes_start_near_a_death_and_end_with_it():
@@ -504,6 +508,70 @@ def test_states_saved_before_a_death_become_starts(tmp_path):
     for _ in range(40):
         screen.reset()
     assert {start["state"] for start in env.resets[1:]} == {"own0", "start0"}
+
+
+def test_the_life_after_a_practice_start_is_not_one():
+    dying, life = START | {"mario_alive": 0}, START | {"lives": 2, "mario_x": 63}
+    screen, env = _screen(START | {"rivets_left": 7}, dying, dying | {"lives": 2}, life, partly=1.0)
+    screen.reset(seed=1)
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    assert screen.reset()[1]["practice_start"] == 1
+    assert screen.step(0)[2]
+    assert screen.reset()[1]["practice_start"] == 0 and env.last_state is life
+
+
+def test_starts_near_deaths_leave_the_partly_cleared_their_share_of_the_rest():
+    screen, env = _screen(START | {"rivets_left": 7}, partly=0.5, starts=["c.sta"], start_prob=0.5)
+    screen.reset(seed=1)
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    for _ in range(400):
+        screen.reset()
+    kinds = [start["state"].rstrip("0123456789_") for start in env.resets[1:]]
+    assert 160 < kinds.count("start") < 240
+    assert 60 < kinds.count("partly") < 140 and 60 < kinds.count("arrival") < 140
+
+
+def test_the_states_kept_are_from_15_to_60_steps_before_the_lost_life(tmp_path):
+    dying = START | {"mario_alive": 0, "lives": 0}
+    leads = set()
+    for seed in range(60):
+        screen, env = _screen(*[START] * 80, dying, starts=["c.sta"], terminated=True)
+        env._bridge._state_path = lambda name: tmp_path / name
+        env._bridge.save_state = lambda name, s=screen: (tmp_path / name).write_text(str(s.steps))
+        screen.reset(seed=seed)
+        for _ in range(81):
+            screen.step(0)
+        leads.add(80 - int((tmp_path / "own0").read_text()))
+    assert leads == set(range(15, 61, 5))
+
+
+def test_a_life_keeps_no_state_of_the_episode_before_it(tmp_path):
+    dying = START | {"mario_alive": 0, "lives": 0}
+    screen, env = _screen(*[START] * 30, START | {"rivets_left": 0}, *[START] * 10, dying)
+    env._bridge._state_path = lambda name: tmp_path / name
+    env._bridge.save_state = lambda name: (tmp_path / name).write_text("")
+    screen.reset(seed=1)
+    for _ in range(31):
+        screen.step(0)
+    screen.reset()
+    for _ in range(11):
+        over = screen.step(0)[2]
+    assert over and screen.own == 0 and not (tmp_path / "own0").exists()
+
+
+def test_the_41st_state_kept_takes_the_place_of_the_first(tmp_path):
+    screen, env = _screen(starts=["c.sta"])
+    env._bridge._state_path = lambda name: tmp_path / name
+    for step in range(RivetScreen.KEPT + 1):
+        (tmp_path / "ring0").write_text(str(step))
+        screen.ring.append((0, 0))
+        screen.steps = 21
+        screen._keep()
+    assert screen.own == RivetScreen.KEPT + 1
+    assert (tmp_path / "own0").read_text() == str(RivetScreen.KEPT)
+    assert len(list(tmp_path.glob("own*"))) == RivetScreen.KEPT
 
 
 def test_no_state_is_kept_of_a_clear():
