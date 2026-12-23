@@ -38,6 +38,15 @@ def test_pacman_definition_loads():
         assert expected in keys
 
 
+def test_the_ghost_clock_is_not_in_the_vector_older_checkpoints_were_trained_on():
+    game = load_game(PACMAN_TOML)
+    assert "mode_timer" in game.state_keys()
+    assert [key for key, _ in game.feature_fields()] == [
+        key for key in game.state_keys() if key != "mode_timer"
+    ]
+    assert len(game.feature_fields()) == 29
+
+
 @pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
     reason="KILLSCREEN_ROM_PATH not set",

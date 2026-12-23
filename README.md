@@ -107,7 +107,9 @@ Examples come from the ROM, so keep them out of the repository too.
 `obs_mode="maze"` (`killscreen.features`) replaces the screen with a vector read from
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
-`train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
+`obs_mode="maze_ahead"` (`killscreen.pacman_ahead`, Pac-Man only) adds how each direction
+holds up when many paths are played against the ghosts' own rules, and when the ghosts will
+next turn round. `train_ppo.py` and `eval_policy.py` accept both. `obs_mode="dkong"` does the same for
 Donkey Kong's first screen, `obs_mode="rivets"` for the rivet screen that ends level 1, and
 `obs_mode="dkong+rivets"` gives both (see [Donkey Kong](#donkey-kong-second-game)).
 
@@ -320,6 +322,19 @@ Pac-Man training is paused here. In order:
   the 70000 test it clears level 2 less often (32 against 38) and scores less. Its
   training-game score, with 75% practice starts, rose from about 4,500 in the first
   million steps to about 6,900 in the last. This is one run at one setting.
+- **Showing where the ghosts will go helped most (December 23).** On 50,018 planned steps
+  `maze3` picked 995 moves that lead to a death the planner could avoid, and in 97% of them the
+  maze view called the move safe. The `maze_ahead` view plays Pac-Man's paths against the
+  ghosts' own rules. The same network copied from the 789 planner games already recorded
+  with the new view cleared level 2 in 192 of 300 new games (seeds 99000-99299). `maze3` got
+  99 and `maze4`, copied from the same 789 games with the old view, 96. Level 3 was cleared
+  in 87 games, against 12 and 19.
+- **Correction games from just before deaths did not add to that.** Games were restarted 2, 4 or 8
+  seconds before a death or late in a level, with the agent playing 80% and the planner
+  labelling every step. With 1,631 of these the agent cleared level 2 in 197 of the same
+  300 games, 5 more than without them (95% interval -17 to +27). After a second round, 2,532 in all, two
+  weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they corrected
+  got 189 and `maze3` 91.
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,

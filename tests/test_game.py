@@ -216,6 +216,7 @@ BASE = FIXTURE.read_text()
         ("address = 0x110 }", "address = 0x110, add = 1, mask = 1 }", "add does not work with"),
         ("address = 0x110 }", "address = 0x110, add = 256 }", "add must be a non-negative"),
         ("address = 0x110 }", "address = 0x110, add = -1 }", "add must be a non-negative"),
+        ("address = 0x110 }", "address = 0x110, feature = 0 }", "feature must be true or false"),
     ],
 )
 def test_rejects_invalid_definitions(tmp_path, old, new, match):

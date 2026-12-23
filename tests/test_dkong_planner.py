@@ -266,7 +266,9 @@ def _plan_games():
 
 @needs_rom
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
-    _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0)
+    _plan_games().play(
+        3, game="dkong", out=tmp_path, max_steps=7, policy=None, policy_share=0.0, maze_view="maze"
+    )
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
     assert rows["states"].shape == (8, len(GAME.state_keys()))
@@ -327,6 +329,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
         policy = (lambda obs: 5, options["view"])
         monkeypatch.setattr(module, "load_policy", lambda path, views: policy)
     settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
+    settings["maze_view"] = "maze"
     log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
     return log
 

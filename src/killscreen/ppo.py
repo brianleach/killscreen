@@ -507,7 +507,7 @@ def load_checkpoint(
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
-    if meta["obs_mode"] in ("maze", "dkong", "rivets"):
+    if meta["obs_mode"] in ("maze", "maze_ahead", "dkong", "rivets"):
         return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)

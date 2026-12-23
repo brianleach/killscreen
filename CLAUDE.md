@@ -109,6 +109,16 @@ Verified API details (0.289):
   and infers headings from movement, which a reset, a lost life or a new level clears.
   Checkpoints and recorded examples depend on the meaning and order of its values. After
   changing either, recompute the examples from their saved states and train again.
+- `obs_mode="maze_ahead"` (Pac-Man only, `killscreen.pacman_ahead.AheadView`, 126 values) is
+  the maze view with 18 values at the end. For up, down, left and right: the share of
+  Pac-Man's runs that way still alive after 12 tiles and after 24, the longest run, and the most
+  dots eaten by a run that lives. The runs are played against the ghosts' own rules
+  (targets, speeds, turning round when the clock says so). The last two values are scatter
+  and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
+  ghosts stand still in it. It costs about 10 ms a step. Its sums must keep their order: a
+  hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
+- `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
+  `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
   starts) and `lives_lost_by_level`. `summarize` and `scripts/eval_policy.py` report
   `level1_clears`, `two_plus_lives`, `clean_level1` and `level2_clears`, plus `mean_level1_dots`
@@ -190,6 +200,9 @@ Verified API details (0.289):
   frames and RAM; `pretrain.py` reads either layout, one per run, and saves a maze or a
   `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
   sticky action or `--policy` played, and `scores` is NaN except on planned steps.
+  `--maze-view maze_ahead` records that view instead. `pretrain.py --shares` gives the part
+  of each batch drawn from each `--examples` folder, and a `learn.npy` in a game folder marks
+  it as a part of a game: only its True rows teach the actor and none teach the critic.
   `--policy` takes only checkpoints that play from the view being recorded. Keep its
   seeds apart from the test seeds: 10000-10019, 30000-30099 and 70000-70099, and from
   90000-90099, which picks checkpoints.
@@ -241,6 +254,16 @@ Verified API details (0.289):
   lr 5e-5, same `data/pacman_near.toml` reward. Bar set beforehand: 75/100 on seeds
   90000-90099 and 70/100 on 70000-70099. Run name `ppo_maze_practice`; best checkpoint
   `step_9996288.pt` (70/64/70 two+ on practice/70000/30000). Missed both bars.
+- `maze_ahead` copies (December 23): trained from scratch with the settings above on the 789 games
+  in `data/plans/all`, their 18 new values worked out from the saved states. Level 2 clears of
+  300 on 99000-99299: `maze3` 99, `maze4` 96, old games only 192, plus 1,631 segments from before deaths
+  197 (20% of each batch) and 186 with 750 of them (5%). On 99300-99599: `maze3` 91, the 197
+  net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
+  measurable: nets trained on them do better on those segments and no better on held-out ones.
+  `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
+  `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
+  differences of that size between single nets mean little. Nets and scripts are in
+  `data/tools/pacman_corrections` (gitignored).
 - Pac-Man training is paused after the last RL attempt. Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
