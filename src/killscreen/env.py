@@ -10,7 +10,14 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count
+from killscreen.features import (
+    DkongView,
+    MazeView,
+    QbertView,
+    dkong_feature_count,
+    feature_count,
+    qbert_feature_count,
+)
 from killscreen.game import FieldSpec, GameDef, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
@@ -20,6 +27,8 @@ from killscreen.text import action_prompt
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
+# Frames an until_ready step may take. A disc ride, a death or a new level takes far fewer.
+READY_LIMIT = 3600
 
 
 def resolve_game(game: str | Path | GameDef) -> GameDef:
@@ -67,6 +76,8 @@ class KillscreenEnv(gym.Env):
     ghosts (killscreen.features), and no screen is read unless it is rendered.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
+    obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
+    pyramid, also without a screen.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -74,6 +85,10 @@ class KillscreenEnv(gym.Env):
     default sticky actions (repeat previous action with probability
     sticky_action_prob) and a randomized start delay (0..start_delay_max_frames
     frames after READY) are applied to break fixed-pattern memorization.
+
+    until_ready=True makes a step last until the player can act again: the action for one
+    ordinary step, then ordinary steps of the first action (noop), sticky actions included,
+    until the game's [[ready]] conditions hold. The reward is the sum over them.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
@@ -93,14 +108,17 @@ class KillscreenEnv(gym.Env):
         render_mode: str | None = None,
         include_vram: bool = False,
         practice_prob: float = 0.0,
+        until_ready: bool = False,
     ) -> None:
         super().__init__()
         if frame_skip < 1:
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        if obs_mode not in ("pixels", "pixels+ram", "maze", "dkong", "text"):
-            raise ValueError("obs_mode must be 'pixels', 'pixels+ram', 'maze', 'dkong' or 'text'")
+        if obs_mode not in ("pixels", "pixels+ram", "maze", "dkong", "qbert", "text"):
+            raise ValueError(
+                "obs_mode must be 'pixels', 'pixels+ram', 'maze', 'dkong', 'qbert' or 'text'"
+            )
         if downscale not in ("area", "nearest"):
             raise ValueError("downscale must be 'area' or 'nearest'")
         if obs_mode == "text" and render_mode is not None:
@@ -122,10 +140,15 @@ class KillscreenEnv(gym.Env):
             raise ValueError(f"game {self.game.name!r} has no [text] section")
         if obs_mode == "dkong" and "mario_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
+        if obs_mode == "qbert" and "qbert_row" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no qbert_row field")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
         if practice_prob > 0 and self.game.practice is None:
             raise ValueError(f"game {self.game.name!r} has no [practice] section")
+        if until_ready and not self.game.ready:
+            raise ValueError(f"game {self.game.name!r} has no [[ready]] conditions")
+        self.until_ready = until_ready
         self.practice_prob = practice_prob
         self._practice_saves = 0
         self._practice_start = False
@@ -138,10 +161,13 @@ class KillscreenEnv(gym.Env):
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
         self._dkong_view = DkongView()
+        self._qbert_view = QbertView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
         self.max_episode_steps = max_episode_steps
+        # The state after every `frame_skip` frames of the last step: one, unless until_ready.
+        self.step_states: list[dict[str, int]] = []
         self.render_mode = render_mode
 
         self._bridge = MameBridge(
@@ -213,6 +239,10 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(dkong_feature_count(),), dtype=np.float32
             )
+        elif self.obs_mode == "qbert":
+            self.observation_space = spaces.Box(
+                -np.inf, np.inf, shape=(qbert_feature_count(),), dtype=np.float32
+            )
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
@@ -257,6 +287,8 @@ class KillscreenEnv(gym.Env):
             return self._maze_obs
         if self.obs_mode == "dkong":
             return self._dkong_obs
+        if self.obs_mode == "qbert":
+            return self._qbert_view.observe(self._prev_state)
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
@@ -334,6 +366,7 @@ class KillscreenEnv(gym.Env):
         state = self._decode(values, vram)
         self._prev_state = state
         self._steps = 0
+        self.step_states = []
         self._last_action = 0
         if self.obs_mode == "text":
             assert vram is not None
@@ -349,6 +382,8 @@ class KillscreenEnv(gym.Env):
             self._last_frame = pixels
             self._dkong_view.forget()
             self._dkong_obs = self._dkong_view.observe(state)
+        elif self.obs_mode == "qbert":
+            self._last_frame = pixels
         else:
             assert pixels is not None
             self._last_frame = pixels
@@ -361,20 +396,18 @@ class KillscreenEnv(gym.Env):
     ) -> tuple[np.ndarray | dict[str, np.ndarray], float, bool, bool, dict]:
         if not self.action_space.contains(action):
             raise ValueError(f"invalid action {action!r}")
-        action = int(action)
-        if self.np_random.random() < self.sticky_action_prob:
-            action = self._last_action
-        self._last_action = action
-        action_str = self.game.action_input_string(self.game.actions[action].name)
-        values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
-        state = self._decode(values, vram)
-        reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
+        self.step_states = []
+        reward, pixels, vram = self._advance(int(action))
+        if self.until_ready:
+            while not (self.game.is_done(self._prev_state) or self.game.is_ready(self._prev_state)):
+                if len(self.step_states) * self.frame_skip >= READY_LIMIT:
+                    raise RuntimeError(f"not ready after {READY_LIMIT} frames")
+                more, pixels, vram = self._advance(0)
+                reward += more
+        state = self._prev_state
         terminated = self.game.is_done(state)
         self._steps += 1
         truncated = self.max_episode_steps is not None and self._steps >= self.max_episode_steps
-        if self.practice_prob > 0 and not terminated:
-            self._save_practice_state(state)
-        self._prev_state = state
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
@@ -385,11 +418,28 @@ class KillscreenEnv(gym.Env):
         elif self.obs_mode == "dkong":
             self._last_frame = pixels
             self._dkong_obs = self._dkong_view.observe(state)
+        elif self.obs_mode == "qbert":
+            self._last_frame = pixels
         else:
             assert pixels is not None
             self._last_frame = pixels
             self._frames.append(self._preprocess(pixels))
         return self._obs(), float(reward), terminated, truncated, self._info(state)
+
+    def _advance(self, action: int) -> tuple[float, np.ndarray | None, bytes | None]:
+        """Hold one action, or the last one when it sticks, for `frame_skip` frames."""
+        if self.np_random.random() < self.sticky_action_prob:
+            action = self._last_action
+        self._last_action = action
+        action_str = self.game.action_input_string(self.game.actions[action].name)
+        values, pixels, vram = self._bridge_step(action_str, self.frame_skip)
+        state = self._decode(values, vram)
+        reward = compute_reward(self._prev_state, state, self.game.reward, steps=1)
+        if self.practice_prob > 0 and not self.game.is_done(state):
+            self._save_practice_state(state)
+        self._prev_state = state
+        self.step_states.append(state)
+        return reward, pixels, vram
 
     def _save_practice_state(self, state: dict[str, int]) -> None:
         practice = self.game.practice

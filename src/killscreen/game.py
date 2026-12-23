@@ -196,6 +196,8 @@ class GameDef:
     blank_roms: tuple[BlankRom, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
+    # When all of these hold the player can act; for KillscreenEnv(until_ready=True).
+    ready: tuple[DoneCondition, ...] = ()
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -246,6 +248,9 @@ class GameDef:
 
     def is_done(self, state: dict[str, int]) -> bool:
         return any(cond.is_done(state) for cond in self.done)
+
+    def is_ready(self, state: dict[str, int]) -> bool:
+        return all(cond.is_done(state) for cond in self.ready)
 
 
 def _fail(path: Path, msg: str) -> GameDefError:
@@ -472,9 +477,6 @@ def load_game(path: str | Path) -> GameDef:
             raise _fail(path, f"[reward].{key} must be a number")
     reward = RewardSpec(**reward_raw)
 
-    done_raw = raw.get("done", [])
-    if not isinstance(done_raw, list):
-        raise _fail(path, "[[done]] must be an array")
     state_keys = set(ram) | {
         f"{g.name}_{attr}" for g in ghosts for attr in ("x", "y", "state", "frightened")
     }
@@ -482,23 +484,8 @@ def load_game(path: str | Path) -> GameDef:
         raise _fail(
             path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field"
         )
-    done: list[DoneCondition] = []
-    for i, entry in enumerate(done_raw):
-        if not isinstance(entry, dict):
-            raise _fail(path, f"done[{i}] must be a table")
-        unknown = set(entry) - {"field", "op", "value"}
-        if unknown:
-            raise _fail(path, f"done[{i}] has unknown keys: {sorted(unknown)}")
-        field_name = entry.get("field")
-        if field_name not in state_keys:
-            raise _fail(path, f"done[{i}].field {field_name!r} is not a RAM field")
-        op = entry.get("op")
-        if op not in _OPS:
-            raise _fail(path, f"done[{i}].op must be one of {sorted(_OPS)}")
-        value = entry.get("value")
-        if not isinstance(value, int) or isinstance(value, bool):
-            raise _fail(path, f"done[{i}].value must be an integer")
-        done.append(DoneCondition(field=field_name, op=op, value=value))
+    done = _parse_conditions(path, "done", raw.get("done", []), state_keys)
+    ready = _parse_conditions(path, "ready", raw.get("ready", []), state_keys)
 
     text = _parse_text(path, raw.get("text"), [g.name for g in ghosts])
     practice = _parse_practice(path, raw.get("practice"), state_keys)
@@ -516,11 +503,37 @@ def load_game(path: str | Path) -> GameDef:
         ghosts=tuple(ghosts),
         start=start,
         reward=reward,
-        done=tuple(done),
+        done=done,
         blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
         text=text,
         practice=practice,
+        ready=ready,
     )
+
+
+def _parse_conditions(
+    path: Path, where: str, raw: Any, state_keys: set[str]
+) -> tuple[DoneCondition, ...]:
+    if not isinstance(raw, list):
+        raise _fail(path, f"[[{where}]] must be an array")
+    conditions = []
+    for i, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise _fail(path, f"{where}[{i}] must be a table")
+        unknown = set(entry) - {"field", "op", "value"}
+        if unknown:
+            raise _fail(path, f"{where}[{i}] has unknown keys: {sorted(unknown)}")
+        field_name = entry.get("field")
+        if field_name not in state_keys:
+            raise _fail(path, f"{where}[{i}].field {field_name!r} is not a RAM field")
+        op = entry.get("op")
+        if op not in _OPS:
+            raise _fail(path, f"{where}[{i}].op must be one of {sorted(_OPS)}")
+        value = entry.get("value")
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise _fail(path, f"{where}[{i}].value must be an integer")
+        conditions.append(DoneCondition(field=field_name, op=op, value=value))
+    return tuple(conditions)
 
 
 def _parse_blank_roms(path: Path, raw: Any) -> tuple[BlankRom, ...]:

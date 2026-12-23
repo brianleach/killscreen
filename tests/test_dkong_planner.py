@@ -289,10 +289,10 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_screen_is_cleared(
     forgotten, held = [], []
 
     class Env:
-        game, _last_action = GAME, 4
+        game, _last_action, frame_skip, step_states = GAME, 4, 4, ()
 
-        def __init__(self, game, obs_mode):
-            assert obs_mode == "dkong"
+        def __init__(self, game, obs_mode, until_ready):
+            assert (obs_mode, until_ready) == ("dkong", False)
             self.at = 0
 
         @property

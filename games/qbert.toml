@@ -169,3 +169,25 @@ level_clear_bonus = 1000.0
 field = "lives"
 op = "=="
 value = 0
+
+# He can hop: on a cube with the last hop over, and no demonstration or disc ride running.
+# A state caught during the pause after a death can still pass.
+[[ready]]
+field = "qbert_timer"
+op = "=="
+value = 16
+
+[[ready]]
+field = "qbert_off"
+op = "=="
+value = 0
+
+[[ready]]
+field = "on_disc"
+op = "=="
+value = 0
+
+[[ready]]
+field = "intro"
+op = "=="
+value = 0
