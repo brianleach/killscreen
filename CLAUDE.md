@@ -576,7 +576,7 @@ Verified API details (0.289):
   for one frame before every load.
 - The random policy scored 0 in all 20 games (seeds 50000-50019) and cleared no screen.
 
-## Frogger (environment and planner, nothing trained)
+## Frogger (environment, planner and a trained copy)
 
 - `games/frogger.toml` holds the RAM map, read out of the game's own Z80 code and checked
   against the screen in one planned game of 12,384 frames, levels 1 to 5. Levels 6, 15 to 17
@@ -592,9 +592,12 @@ Verified API details (0.289):
   comes then. `dying` marks the hit.
 - Five frogs home clear the level. Each has 60 units of 32 frames. Five lane layouts repeat.
   Crocodiles come from level 2, snakes and the otter from level 3, a second snake from level 6.
-- By the code the chance of a snake or otter overflows at level 16. On levels written into RAM
-  the otter was out 97% of the time on 15, 4% on 16 and 19% on 17. Level 255 clears to 0 and
-  still plays, and the score goes from 99,990 to 0: no kill screen was found.
+- No kill screen: with the level written into RAM the planner played 253 to 255, 0 and on to 4, and
+  14 to 19. The score goes from 99,990 to 0. The code reads the level only for the changes at levels
+  2, 3, 5 and 6, odd or even, and the chance of a snake or otter, `(level * 8 + 128) % 256` in 256:
+  highest at 15, 0 at 16, and round again every 32 levels. Otter out on written levels (6,000 frames
+  each): 96% on 15, 9% on 16, 52% on 31, 85% on 47, 1% on 48. The lane speeds are a list of ten sets
+  that runs on by time.
 - Levels 1 and 2 have no luck in them. The random numbers for snakes and the otter start the
   same after every boot. The same seed plays the same game after a reset and in a new process.
 - Save and load replay exactly (3,000 of 3,000 steps) if the same input is held on the frame
@@ -611,8 +614,16 @@ Verified API details (0.289):
 - Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
   stays 0, and if the stick is still held when the river carries the frog out, it hops. The
   view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
-  set. The planner takes the last action alone, which is right as long as the frog stays under
-  the bay.
+  set, and `Table.options` takes that flag as `read`. Before it did, the planner scored a press
+  there like waiting and the first copy learned to press: while round 1 was recorded, 37 of its 288
+  lost frogs hopped into the bank.
+- A press still unread when its step ends is the last action for certain, as that step has no noop
+  after it, and `Table._hops` scores it so. This was mended in review, after the agent was trained:
+  the recorded scores have such a press that would hop into the bank at about 0.94 of waiting, where
+  it is now 0.75, and were not worked out again. On seeds 64000-64019 to the end of level 4 the
+  planner cleared 20 of 20 games and lost 2 frogs three times over: before either change, with
+  `read` (4 games played differently) and with this one (6 more did, all with levels 1 to 3
+  cleared at the same steps).
 - `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
   state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
   641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
@@ -628,6 +639,10 @@ Verified API details (0.289):
   as nothing held. It is zeros while no frog is
   in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
   order of its values.
+- The view holds no luck still to come. It looks 90 frames ahead by fixed rules and reads none of
+  the random numbers, the countdowns or `bay_next`; a snake or otter is in it only once it is on
+  the board. It does hold what the screen does not show exactly: the lanes' wait counters, the dive
+  clocks, a log snake's turn (by rule, with a margin) and a bay crocodile left unseen after a death.
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
   next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
@@ -638,7 +653,33 @@ Verified API details (0.289):
   `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
-  games. 66000-66099 are kept for the final test of trained agents and have not been played.
+  games. 66000-66099 were the final test (Dec 23, 2026): do not use them again. 68300-68339 are the
+  whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
+  are the correction rounds.
+- Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
+  frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
+  `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
+  `until_ready` plays as it always did. A new view with its own step only needs a line there.
+- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+  (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
+  lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
+  and of round 1 were worked out again after the planner was mended
+  (`data/tools/frogger_train/rescore.py`).
+- Final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
+  (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
+  `checkpoints/frogger_best.pt`.
+- Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
+  Of 124 frogs lost, 98 were on level 5. The recordings stop after level 4 (`FROGGER_LEVELS`), so
+  the copy never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
+  10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
+  speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
+  9. The planner cleared level 5 in 20 of 20. Next step, not tried: record and correct past level 4.
+- `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
+  0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
+  round 1 (79 and 87 frogs lost in 100 games).
+- Known gaps, left alone: pressing the direction still held takes 10 frames and the planner
+  counts 5 (81 presses in round 3, not looked at one by one), and in round 3 the last move
+  of 7 of the frogs lost to snakes was a wait the view called safe for the next 5 frames.
 
 ## Centipede (environment only, nothing trained)
 
