@@ -119,7 +119,10 @@ Verified API details (0.289):
   hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
 - The view's ghosts are close to the real ones, not the same: over 18 games (seeds
   310000-310017) a ghost was on the tile the view put it on in 92% of cases after 16 frames
-  and 57% after 256 (within one tile: 96% and 78%). Its `SPEEDS` table stops at level 5: the
+  and 57% after 256 (within one tile: 96% and 78%). The early misses are another turn at the
+  first junction: the view picks a ghost's turn on arrival, the game a tile before. On the
+  first step after a reset, a lost life or a new level the headings are unknown and every
+  ghost counts as going up, which was right in 3 of 22 cases. Its `SPEEDS` table stops at level 5: the
   game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
   60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
   19. The nets were trained and tested with the tables as they are; correct them only together
