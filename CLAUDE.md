@@ -440,6 +440,21 @@ Verified API details (0.289):
   difficulty, Mario and enemies; the random and frame bytes, score and lives differ. The score
   starts where it was, so the extra Mario at 7,000 points (`$622D`) is still to come on any
   level. Use it for practice and measurements, never in reported full games.
+- `obs_mode="dkong_levels"` is `dkong_wide` plus 46 values at the end (254): 6 for the level, 8
+  for each of 2 wild barrels, 8 for each of 3 ladders. It needs the `barrel_<i>_speed_part` and
+  `barrel_<i>_air` fields, so games recorded before them cannot be used for it.
+  `dkong_route.wild_way` works out where a wild barrel lands: within 3.4 px for the opening
+  barrel on levels 2 to 5, but up to 35 px off on level 1 once the oil is lit (random bounces).
+- The level 1 net loses every life on levels 3 to 5 to the opening wild barrel, about 50 steps
+  in. Sampled play never got past it (0 of 300 lives on level 3), so PPO alone has nothing to
+  learn from: copy planner games first. The barrel planner cleared 8 of 8, 16 of 16 and 8 of 8
+  games on levels 2, 3 and 5, and 6 of 8, 13 of 16 and 6 of 8 without seeing `$6018`.
+- `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
+  turn. The trial (`dklevel2_trial`, 1M steps, lr 1e-4) lost level 1 play: its step 761,856,
+  picked from four checkpoints on 147000-147019, cleared 165 of 200 on 95100-95299 against 192
+  (186 after copying, so most of the loss came from PPO).
+  Check level 1 on every checkpoint. Seeds 142000-142199 are kept for
+  the final test of a full run.
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 

@@ -23,6 +23,7 @@ from killscreen.eval import (
     random_policy,
     summarize,
 )
+from killscreen.features import BARREL_VIEWS
 from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide"],
+        choices=["pixels", "pixels+ram", "maze", *BARREL_VIEWS],
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)

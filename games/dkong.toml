@@ -118,8 +118,9 @@ count = 10
 stride = 0x20
 # wild: 1 bounces straight down the screen. motion: bit 0 going down a ladder, 1 rolling
 # right, 2 rolling left, 3 falling off the end of a girder. foot: y at the foot of the ladder
-# it is going down. speed: whole pixels a frame sideways while it falls, signed.
-fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+# it is going down. speed: whole pixels a frame sideways while it falls, signed, and speed_part
+# the 256ths to add. air: frames since a wild barrel last hit a girder.
+fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, speed_part = { offset = 0x11 }, air = { offset = 0x14 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 [[ram_records]]
 name = "fireball"

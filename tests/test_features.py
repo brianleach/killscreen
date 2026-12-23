@@ -6,10 +6,12 @@ import pytest
 from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import (
+    DkongLevelsView,
     DkongView,
     DkongWideView,
     MazeView,
     dkong_feature_count,
+    dkong_levels_feature_count,
     dkong_wide_feature_count,
     feature_count,
     heading,
@@ -371,3 +373,50 @@ def test_dkong_wide_view_expects_no_arrival_of_wild_or_waiting_barrels():
     fields = {"barrel_0_motion": 4, "barrel_0_wild": 1, "barrel_1_motion": 4, "barrel_1_status": 2}
     seen = _wide(_dkong_state(115, 206, barrels=barrels) | fields)
     assert seen[BEST + 2] == seen[OTHER + 2] == seen[HERE] == 0
+
+
+# Where the parts of the levels view's added values start.
+HARD = dkong_wide_feature_count(ACTIONS)
+WILD = HARD + 6
+DROP = WILD + 2 * 8
+
+
+def _levels(state, last_action=0):
+    return DkongLevelsView(ACTIONS).observe(state, last_action)
+
+
+def test_dkong_levels_view_starts_with_the_wide_view_and_says_how_hard_the_level_is():
+    state = _dkong_state(100, 206, barrels=((160, 209), (90, 176)), difficulty=4, level=7)
+    seen = _levels(state | {"bonus_start": 80, "bonus_left": 78}, last_action=2)
+    assert len(seen) == dkong_levels_feature_count(ACTIONS) == DROP + 3 * 8
+    np.testing.assert_array_equal(seen[:HARD], _wide(state | {"bonus_left": 78}, 2))
+    assert list(seen[HARD:WILD]) == _near([1, 78 / 80, 3 / 4, 0, 0, 1])
+
+
+def test_dkong_levels_view_says_where_wild_barrels_will_land():
+    # The first barrel of level 3 just off Kong's girder, and one a girder above Mario.
+    fields = {"level": 3, "difficulty": 3, "barrel_1_speed": 0xFF, "barrel_1_speed_part": 0x80}
+    fields |= {"barrel_0_speed_part": 233, "barrel_1_air": 4}
+    fields |= {f"barrel_{i}_wild": 1 for i in range(2)}
+    seen = _levels(_dkong_state(150, 238, barrels=((59, 79), (170, 212)), **fields))
+    near, far = seen[WILD:DROP].reshape(2, 8)
+    assert (near[0], near[1], near[7]) == (1, 0, -0.25)
+    assert near[4] == pytest.approx((170 - 150 - 0.5 * 25) / 120, abs=0.03)
+    assert (far[0], far[1]) == (1, pytest.approx(4 / 5))
+    assert far[2] == pytest.approx(164 / 4 / 60, abs=0.03)
+    assert far[4] == pytest.approx((206 - 150) / 120, abs=0.04)
+    assert not _levels(_dkong_state(150, 238, barrels=((170, 212),)))[WILD:DROP].any()
+
+
+def test_dkong_levels_view_says_when_barrels_may_come_down_each_ladder():
+    # Mario on girder 1, with one barrel on its way down the ladder at 115 and one rolling
+    # left above that has passed neither ladder.
+    fields = {"barrel_0_motion": 5, "barrel_0_foot": 206, "barrel_1_motion": 4}
+    seen = _levels(_dkong_state(100, 206, barrels=((115, 190), (155, 175)), **fields))
+    near, far, none = seen[DROP:].reshape(3, 8)
+    assert list(near[:3]) == _near([1, 15 / 150, 15 / 16])
+    assert list(near[3:7]) == _near([10 / 60, 10 / 16, 1, 4 / 16])
+    assert list(far[:3]) == _near([1, -49 / 150, -1])
+    assert (far[5], far[6]) == (0, 0)
+    assert not none.any()
+    assert list(_levels(_dkong_state(100, 206))[DROP + 3 : DROP + 7]) == [1, 1, 0, 0]

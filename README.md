@@ -49,7 +49,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 501 tests; some need the ROMs or torch
+uv run pytest                          # 572 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -109,8 +109,9 @@ RAM and the tilemap: for each direction, how far the nearest dot, energizer and 
 are along the corridors and how much room Pac-Man can reach before a ghost does.
 `train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
 Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
-next ladder, `obs_mode="rivets"` is for the rivet screen that ends level 1, and
-`obs_mode="dkong+rivets"` or `"dkong_wide+rivets"` gives both screens (see
+next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
+`obs_mode="rivets"` is for the rivet screen that ends level 1, and
+`obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
 [Donkey Kong](#donkey-kong-second-game)).
 
 ## Architecture
@@ -123,7 +124,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -650,6 +651,22 @@ saved itself. It also pays for a lost life or a clear at once, where `--barrel-s
 pays when the counters change, and does not train on the wait between lives. `--critic-warmup`
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
+
+**Barrel screens of later levels (a trial, not a finished agent).** `--obs-mode dkong_levels`
+resumes from either narrower view with the same play and adds 46 values: the level, the bonus
+and difficulty, where wild barrels will land, and which ladders barrels may come down.
+`--levels 1,2,3` with `--starts` makes each env begin its games on those levels in turn. The
+level 1 agent was copied from 50 planner games, nearly all on levels 3 and 5, and trained for
+762k steps on levels 1 to 5 (the best of four checkpoints on other seeds). Barrel screens cleared in 40 games per level, 3 lives, seeds
+141000-141039:
+
+| agent | level 1 | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|---:|
+| trained on level 1 only | 39 | 14 | 0 | 0 | 0 |
+| after copying | 36 | 10 | 0 | 1 | 0 |
+| after the trial | 33 | 19 | 17 | 11 | 14 |
+
+It got worse at level 1: 165 of 200 games on seeds 95100-95299, against 192 before.
 
 ## Q*bert (third game, environment only)
 

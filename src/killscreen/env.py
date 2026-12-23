@@ -13,11 +13,11 @@ from gymnasium import spaces
 from killscreen.dkong_rivet_route import RIVET_SCREEN
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
 from killscreen.features import (
+    BARREL_VIEWS,
     DkongView,
     DkongWideView,
     MazeView,
-    dkong_feature_count,
-    dkong_wide_feature_count,
+    barrel_feature_count,
     feature_count,
 )
 from killscreen.game import FieldSpec, GameDef, SumSpec, TotalByField, load_game
@@ -29,7 +29,7 @@ from killscreen.text import action_prompt
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
-DKONG_MODES = ("dkong", "dkong_wide", "rivets", "dkong+rivets", "dkong_wide+rivets")
+DKONG_MODES = (*BARREL_VIEWS, "rivets", *(f"{view}+rivets" for view in BARREL_VIEWS))
 
 
 def resolve_game(game: str | Path | GameDef) -> GameDef:
@@ -81,10 +81,10 @@ class KillscreenEnv(gym.Env):
     ghosts (killscreen.features), and no screen is read unless it is rendered.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
-    "dkong_wide" is the same with more values after those. obs_mode="rivets" is the like for
-    the rivet screen, zeros off it, and "dkong+rivets" or "dkong_wide+rivets" is a Dict of
-    both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's, while
-    the rivet screen is up and Mario cannot be moved.
+    "dkong_wide" is the same with more values after those, and "dkong_levels" that with more
+    again. obs_mode="rivets" is the like for the rivet screen, zeros off it, and any of the
+    three with "+rivets" is a Dict of both, with whose "turn" it is: 1 the first net's, 2 the
+    second's, and 0 nobody's, while the rivet screen is up and Mario cannot be moved.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -158,10 +158,11 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
+        barrel_view = BARREL_VIEWS.get(obs_mode.split("+")[0], DkongView)
         self._dkong_view = (
-            DkongWideView(len(self.game.actions))
-            if obs_mode.startswith("dkong_wide")
-            else DkongView()
+            barrel_view(len(self.game.actions))
+            if issubclass(barrel_view, DkongWideView)
+            else barrel_view()
         )
         self._rivet_view = RivetView()
         self.downscale = downscale
@@ -239,14 +240,11 @@ class KillscreenEnv(gym.Env):
                 -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
             )
         elif self.obs_mode in DKONG_MODES:
-            wide = self.obs_mode.startswith("dkong_wide")
-            count = (
-                dkong_wide_feature_count(len(self.game.actions)) if wide else dkong_feature_count()
-            )
-            views = {
-                "dkong_wide" if wide else "dkong": count,
-                "rivets": rivet_feature_count(),
-            }
+            barrel_mode = self.obs_mode.split("+")[0]
+            views = {"rivets": rivet_feature_count()}
+            if barrel_mode in BARREL_VIEWS:
+                count = barrel_feature_count(barrel_mode, len(self.game.actions))
+                views = {barrel_mode: count} | views
             boxes = {
                 name: spaces.Box(-np.inf, np.inf, (size,), np.float32)
                 for name, size in views.items()
