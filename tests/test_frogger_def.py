@@ -1,0 +1,141 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from killscreen.env import KillscreenEnv
+from killscreen.game import load_game
+
+FROGGER_TOML = Path(__file__).resolve().parents[1] / "games" / "frogger.toml"
+
+needs_roms = pytest.mark.skipif(
+    not os.environ.get("KILLSCREEN_ROM_PATH"),
+    reason="KILLSCREEN_ROM_PATH not set",
+)
+
+
+def test_frogger_definition_loads():
+    game = load_game(FROGGER_TOML)
+    assert game.mame_set == "frogger"
+    assert game.screen_rotation == 90
+    assert game.action_names() == ["noop", "up", "down", "left", "right"]
+    assert (game.done[0].field, game.done[0].value) == ("lives", 0)
+    keys = set(game.state_keys())
+    for expected in ("time_left", "homes_filled", "bay_visitor", "bay_crocodile", "pairs_under"):
+        assert expected in keys
+    for expected in ("river_crocodile", "lady_x", "otter_x", "snake_1_x", "home_4_filled"):
+        assert expected in keys
+
+
+def test_frogger_lives_count_the_frog_in_play():
+    lives = load_game(FROGGER_TOML).ram["lives"]
+    assert lives.read_specs() == [(0x83E5, 1), (0x83FE, 1)]
+    assert lives.decode([2, 1]) == 3  # the first frog, two more on the screen
+    assert lives.decode([0, 1]) == 1  # the last frog is still in play
+    assert lives.decode([0, 0]) == 0
+
+
+def test_frogger_lane_lists_do_not_overlap():
+    # The bytes between the lists hold unrelated flags.
+    game = load_game(FROGGER_TOML)
+    reads = game.read_specs()[0]
+    addresses = [address for address, _ in reads if 0x8100 <= address < 0x8163]
+    assert len(addresses) == len(set(addresses))
+    assert game.ram["log_top_count"].address + 1 == game.ram["log_top_0_x"].address
+    assert game.ram["car_count"].address + 5 == game.ram["car_4_x"].address
+
+
+@pytest.fixture(scope="module")
+def env():
+    # Five frames a step, so that a hop is one step with the stick and one without.
+    e = KillscreenEnv("frogger", frame_skip=5, sticky_action_prob=0.0, start_delay_max_frames=0)
+    yield e
+    e.close()
+
+
+def _step(env, action):
+    return env.step(env.game.action_names().index(action))
+
+
+def _hop(env, action):
+    reward = _step(env, action)[1]
+    _, more, _, _, info = _step(env, "noop")
+    return reward + more, info
+
+
+@needs_roms
+def test_frogger_frog_crosses_to_a_home_bay(env):
+    _, info = env.reset(seed=0)
+    state = env.last_state
+    assert (info["lives"], info["score"], info["level_display"]) == (3, 0, 1)
+    assert (state["frog_x"], state["frog_y"], state["time_left"]) == (128, 0xE0, 60)
+    assert (state["log_top_count"], state["pairs_count"], state["car_count"]) == (3, 4, 3)
+
+    route = "up right up up left up up up left left up up up up up right".split()
+    rows = []
+    for action in route:
+        reward, info = _hop(env, action)
+        rows.append(env.last_state["frog_y"])
+        # The middle strip is the one row that pays nothing.
+        assert reward == (10.0 if action == "up" and rows[-1] != 0x80 else 0.0)
+    assert rows[-2:] == [0x30, 0x30]
+    assert (info["score"], info["lives"]) == (100, 3)
+
+    reward, info = _hop(env, "up")
+    state = env.last_state
+    assert reward == 50.0 + 10 * 55  # the frog, and the time it had left
+    assert (state["homes_filled"], state["home_2_filled"]) == (1, 1)
+    assert (state["frog_y"], state["time_left"], info["lives"]) == (0xE0, 60, 3)
+
+
+@needs_roms
+def test_frogger_holding_the_stick_hops_once(env):
+    env.reset(seed=0)
+    for _ in range(4):
+        _step(env, "left")
+    assert (env.last_state["frog_x"], env.last_state["held_left"]) == (112, 1)
+    _step(env, "noop")
+    assert env.last_state["held_left"] == 0
+    _hop(env, "left")
+    assert env.last_state["frog_x"] == 96
+
+
+@needs_roms
+def test_frogger_lanes_move_at_their_speed(env):
+    env.reset(seed=0)
+    before = env.last_state
+    for _ in range(12):  # 60 frames: a whole number of pixels at every speed
+        _step(env, "noop")
+    after = env.last_state
+    lanes = ["log_top", "pairs", "log_long", "log_short", "threes", None]
+    lanes += ["truck", "racer", "sedan", "tractor", "car"]
+    left = {"pairs", "threes", "truck", "sedan", "car"}
+    for i, lane in enumerate(lanes):
+        if lane is None:
+            continue
+        rate, slow = before[f"lane_{i}_rate"], before[f"lane_{i}_slow"]
+        assert (after[f"lane_{i}_rate"], after[f"lane_{i}_slow"]) == (rate, slow)
+        moved = 60 // rate if slow else 60 * rate
+        for n in range(before[f"{lane}_count"]):
+            x = before[f"{lane}_{n}_x"] + (-moved if lane in left else moved)
+            assert after[f"{lane}_{n}_x"] == x % 256
+
+
+@needs_roms
+def test_frogger_plays_the_last_frog_and_then_ends(env):
+    for _ in range(2):  # the second game starts from a reset after a game over
+        env.reset(seed=0)
+        lives, last_frog_steps = [3], 0
+        for _ in range(1500):
+            _, reward, terminated, _, info = _step(env, "noop")
+            if info["lives"] != lives[-1]:
+                lives.append(info["lives"])
+                assert reward == -500.0
+            if lives[-1] == 1 and not env.last_state["dying"]:
+                last_frog_steps += 1
+            if terminated:
+                break
+        assert terminated
+        assert lives == [3, 2, 1, 0]
+        assert last_frog_steps > 380  # its 60 units of time, 1,920 frames
+        assert env.last_state["game_state"] == 0

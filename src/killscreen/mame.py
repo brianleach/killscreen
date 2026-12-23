@@ -60,6 +60,7 @@ class MameBridge:
         *,
         rom_path: str | None = None,
         inputs: dict[str, tuple[str, str]] | None = None,
+        axes: dict[str, tuple[str, str]] | None = None,
         blank_roms: Sequence[BlankRom] = (),
         boot_delay: float = 1.0,
         reset_frames: int = 60,
@@ -74,6 +75,7 @@ class MameBridge:
                 "KILLSCREEN_ROM_PATH is not set. Point it at your MAME ROM directory."
             )
         self.inputs = PACMAN_INPUTS if inputs is None else inputs
+        self.axes = axes or {}
         self.blank_roms = tuple(blank_roms)
         self.boot_delay = boot_delay
         self.reset_frames = reset_frames
@@ -225,10 +227,13 @@ class MameBridge:
     # -- transport ---------------------------------------------------------
 
     def _config_lua(self, req_fifo: Path, resp_fifo: Path) -> str:
-        rows = []
-        for token, (port, field) in self.inputs.items():
-            rows.append(f'  ["{token}"] = {{ port = "{port}", field = "{field}" }},')
-        inputs_lua = "\n".join(rows)
+        inputs_lua, axes_lua = (
+            "\n".join(
+                f'  ["{token}"] = {{ port = "{port}", field = "{field}" }},'
+                for token, (port, field) in table.items()
+            )
+            for table in (self.inputs, self.axes)
+        )
         return (
             "return {\n"
             f'  req_fifo = "{req_fifo}",\n'
@@ -236,6 +241,9 @@ class MameBridge:
             f"  reset_frames = {self.reset_frames},\n"
             "  inputs = {\n"
             f"{inputs_lua}\n"
+            "  },\n"
+            "  axes = {\n"
+            f"{axes_lua}\n"
             "  },\n"
             "}\n"
         )
@@ -347,6 +355,9 @@ class MameBridge:
     ) -> tuple[list[int], np.ndarray | None, bytes | None]:
         """Apply action, advance `frames` frames.
 
+        An action is input tokens and axis turns joined by "+", such as "fire+roll_x:-4",
+        which holds fire and turns roll_x by -4 counts before each frame.
+
         Returns (ram values, pixels, range bytes). Pixels are a (height, width)
         uint32 array in MAME's RGB-packed format (0xAARRGGBB), native
         orientation, or None when pixels=False. Range bytes come from a
@@ -393,6 +404,26 @@ class MameBridge:
         reply = self._read_line()
         if reply != "OK":
             raise MameBridgeError(f"LOAD {name} failed: {reply!r}")
+
+    def _state_files(self, name: str, path: Path) -> list[tuple[Path, Path]]:
+        """A state's files in the session, each with its place outside it.
+
+        With axes there is a second one, where the bridge script writes their positions."""
+        return [
+            (Path(f"{self._state_path(name)}{end}"), Path(f"{path.resolve()}{end}"))
+            for end in (("", ".axes") if self.axes else ("",))
+        ]
+
+    def add_state(self, name: str, path: Path) -> None:
+        """Make a state file from elsewhere loadable as `name`."""
+        for inside, outside in self._state_files(name, path):
+            inside.symlink_to(outside)
+
+    def keep_state(self, name: str, path: Path) -> None:
+        """Copy a saved state out of the session, which deletes its own on close."""
+        self._take_pending_save()
+        for inside, outside in self._state_files(name, path):
+            shutil.copyfile(inside, outside)
 
     def reset(self) -> None:
         # soft_reset restarts the autoboot script, which replies READY.

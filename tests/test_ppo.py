@@ -11,6 +11,7 @@ from killscreen.ppo import (  # noqa: E402
     PPOConfig,
     compute_gae,
     greedy_action,
+    join_checkpoints,
     load_checkpoint,
     save_checkpoint,
     train,
@@ -85,6 +86,54 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         assert load_checkpoint(str(path))[1]["downscale"] == "nearest"
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
+
+
+def _vector_checkpoint(path, obs_mode, values, **meta):
+    model = ActorCritic(gym.spaces.Box(-np.inf, np.inf, (values,), np.float32), 3)
+    torch.nn.init.normal_(model.actor[1].weight)
+    meta = {"game": "g", "obs_mode": obs_mode, "obs_shape": [values], "n_actions": 3} | meta
+    save_checkpoint(str(path), model, PPOConfig(), meta={"frame_skip": 4} | meta)
+    return model
+
+
+def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path):
+    one = _vector_checkpoint(tmp_path / "one.pt", "dkong", 6, stack_frames=4, downscale="area")
+    two = _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, extra=1)
+    paths = {"dkong": str(tmp_path / "one.pt"), "rivets": str(tmp_path / "two.pt")}
+    join_checkpoints(paths, str(tmp_path / "both.pt"))
+    both, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong+rivets"
+    assert meta["obs_shape"] == {"dkong": [6], "rivets": [9]}
+    assert (meta["stack_frames"], meta["downscale"]) == (4, "area")
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        # The rivet view has grown two values since its net was trained.
+        a, b = (rng.normal(size=n).astype(np.float32) for n in (6, 11))
+        obs = {"dkong": a, "rivets": b}
+        turns = [
+            greedy_action(both, obs | {"turn": np.array([turn], dtype=np.float32)})
+            for turn in (0, 1, 2)
+        ]
+        assert turns == [0, greedy_action(one, a), greedy_action(two, b[:9])]
+    batch = {
+        "dkong": torch.zeros(3, 6),
+        "rivets": torch.ones(3, 11),
+        "turn": torch.arange(3.0)[:, None],
+    }
+    logits = both.actor(batch)
+    assert logits[0].tolist() == [1, 0, 0]
+    assert torch.allclose(logits[1], one.actor(torch.zeros(1, 6))[0], atol=1e-6)
+    assert torch.allclose(logits[2], two.actor(torch.ones(1, 9))[0], atol=1e-6)
+
+
+def test_nets_that_do_not_fit_together_are_not_joined(tmp_path):
+    _vector_checkpoint(tmp_path / "one.pt", "dkong", 6)
+    _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, frame_skip=2)
+    one, two, out = (str(tmp_path / name) for name in ("one.pt", "two.pt", "out.pt"))
+    with pytest.raises(ValueError, match="two.pt has frame_skip=2, the first 4"):
+        join_checkpoints({"dkong": one, "rivets": two}, out)
+    with pytest.raises(ValueError, match="one.pt plays from dkong, not rivets"):
+        join_checkpoints({"dkong": one, "rivets": one}, out)
 
 
 def test_load_checkpoint_rejects_arbitrary_pickles(tmp_path):

@@ -1,0 +1,188 @@
+# BurgerTime (MAME set `btime`, "Burger Time (Data East set 1)").
+# Leads: MAME's btime driver, a cheat address for pepper (0x2B) and the RAM notes in
+# github.com/Plicerin/burgertime-rom-port. The rest comes from the game's own 6502 code (ROM
+# 0xC000-0xFFFF; opcodes are bit-swapped after a write, as in MAME's DECO CPU-7). Everything
+# below was then checked on MAME 0.289 through the bridge: score, lives, level and pepper
+# against the digits and icons in video RAM during play, pieces, enemies, pepper and food
+# against the screen, and the map by walking it. Some checks set RAM (a later level, an enemy
+# beside the chef) with a bridge that could write, kept outside the repo.
+#
+# Positions are pixels on the upright 240x240 screen. x, y of the chef and the enemies are the
+# middle of the sprite. The chef stands on a floor when y is 29 + 16 * n. Ladders are at
+# x = 24, 48, ... 216. `complement` is there because the game counts x from the right.
+#
+# Parts already walked on are not in this file, because their address moves with the piece.
+# They are in video RAM: the four tiles of a resting piece are at
+# 0x1000 + 32 * (y // 8) + x // 8 + 1 and the next three, and a tile was walked on when
+# (tile >> 2) & 3 is not 0.
+#
+# Left out because a player cannot see them: how fast the enemies are now (0x91-0x96 and
+# 0xA1-0xA6) and which way of chasing each one follows (0x72-0x89, four bytes a slot). Neither
+# is random.
+
+schema_version = 1
+
+[game]
+name = "btime"
+mame_set = "btime"
+display_name = "BurgerTime"
+# Native frame is 240x240; MAME rotates the output 270 degrees.
+screen_rotation = 270
+# The game counts levels from 1.
+level_offset = 0
+
+[start]
+boot_frames = 120
+coin_frames = 10
+coin_gap_frames = 30
+start_frames = 10
+# The level starts and the chef answers 30 frames after the start press ends.
+ready_frames = 30
+
+[inputs]
+up = [":P1", "P1 Up"]
+down = [":P1", "P1 Down"]
+left = [":P1", "P1 Left"]
+right = [":P1", "P1 Right"]
+pepper = [":P1", "P1 Button 1"]
+coin = [":SYSTEM", "Coin 1"]
+start = [":SYSTEM", "1 Player Start"]
+
+# Two directions at once stop him, so there are no diagonals.
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+# Thrown the way he looks. One press throws once; holding the button does nothing more.
+[[actions]]
+name = "pepper"
+inputs = ["pepper"]
+
+[ram]
+# Six digits: wraps at 1,000,000.
+score = { address = 0x2D, size = 3, encoding = "bcd" }
+# Lives including the one in play. The game counts the ones left over, 2 to 0, then 0xFF.
+lives = { address = 0x29, add = 1 }
+# From 1. After 255 it goes to 0, with stage 3 and enemies as slow as on level 1.
+level = { address = 0x61 }
+# Which of the six layouts, 0-5: (level - 1) % 6.
+stage = { address = 0x63 }
+# 1 in a game, 0 in the attract loop.
+playing = { address = 0x1B }
+# 0 in play, 8 when the level is cleared, 15 when the chef is dying.
+game_state = { address = 0x6F, mask = 0xF0 }
+# Counts down one a frame while game_state is 8 or 15.
+state_timer = { address = 0xA0 }
+pepper = { address = 0x2B, encoding = "bcd" }
+# Pieces on a plate. The level ends at 16, 16, 18, 32, 16 or 18 of them for stage 0-5.
+pieces_done = { address = 0x65 }
+player_x = { address = 0x181E, complement = 240 }
+player_y = { address = 0x181F }
+# Where he looks and would throw pepper: 2 right, 4 left, 6 up, 8 down.
+player_facing = { address = 0xBA }
+# Pepper in the air: up to 34, one a frame, and 0 when there is none.
+spray = { address = 0x6E, add = 1 }
+spray_x = { address = 0x181A, complement = 240 }
+spray_y = { address = 0x181B }
+# Bonus food shows while this is not 0, one down every 64 frames. It is worth 500 (ice cream,
+# stages 0 and 3), 1000 (coffee, 1 and 4) or 1500 (fries, 2 and 5) and one pepper, and lies at
+# (120, 80), (120, 112), (120, 112), (120, 32), (168, 64) and (120, 96) on stage 0-5.
+food_timer = { address = 0xC4 }
+# 1 once it is taken, while its points show.
+food_taken = { address = 0x60 }
+
+# The burgers, one after the other from the left, each from top to bottom with its plate last.
+# kind: 0 for an unused slot, 1 top bun, 2 bottom bun, 3 cheese, 4 patty, 5 tomato, 6 lettuce,
+#   15 plate.
+# state: 0 at rest, 1 falling, 2-6 bouncing on the piece below and pushing it down, 10-14
+#   bouncing on a floor, 15 on the plate.
+# x is the left edge (a piece is 32 wide) and y the floor line, so y shows how far it has
+# dropped. floors: floors still to fall while it falls, 1 and two more for each enemy on it.
+[[ram_records]]
+name = "piece"
+base = 0x0202
+count = 36
+stride = 4
+fields = { kind = { offset = 0, mask = 0x0F }, state = { offset = 0, mask = 0xF0 }, x = { offset = 1, complement = 247 }, y = { offset = 2 }, floors = { offset = 3, mask = 0x0F } }
+
+# kind: 1 hot dog, 2 pickle, 3 egg, 15 for an empty slot (every other flag is then 1 too).
+# peppered: stands still, for enemy_timer more frames. entering: walking in from the side.
+# riding: on a falling piece. out: squashed, or an empty slot.
+# enemy_timer: frames left of the pepper or of being squashed, else a count to the next move.
+# enemy_dir: 2 right, 4 left, 6 up, 8 down.
+[[ram_records]]
+name = "enemy"
+base = 0x68
+count = 6
+stride = 1
+fields = { kind = { offset = 0, mask = 0x0F }, peppered = { offset = 0, mask = 0x10 }, entering = { offset = 0, mask = 0x20 }, riding = { offset = 0, mask = 0x40 }, out = { offset = 0, mask = 0x80 } }
+
+[[ram_records]]
+name = "enemy_timer"
+base = 0x99
+count = 6
+stride = 1
+fields = { frames = { offset = 0 } }
+
+[[ram_records]]
+name = "enemy_dir"
+base = 0xA9
+count = 6
+stride = 1
+fields = { dir = { offset = 0, mask = 0xF0 } }
+
+# x and y are out of date in an empty slot.
+[[ram_records]]
+name = "enemy_at"
+base = 0x1800
+count = 6
+stride = 4
+fields = { x = { offset = 2, complement = 240 }, y = { offset = 3 } }
+
+# The floors and ladders, one code for each square of 16 pixels: row n, column c is the square
+# whose top left corner is (16 * c - 8, 16 * n + 32). Columns 0 and 15 are always empty.
+# There is a floor to walk on unless the code is 0, 5, 6 or 7 (its line is 7 pixels below the
+# top), and a ladder through the square unless it is 0, 1, 2, 9, 10 or 11. The chef at (x, y)
+# on a floor is in row (y - 29) // 16 and column (x + 8) // 16; he can climb up if his square
+# has a ladder and down if the one below it has. Codes 8 and 9 are where a piece can land.
+[[ram_records]]
+name = "map_left"
+base = 0x0410
+count = 12
+stride = 8
+fields = { c1 = { offset = 1, mask = 0xF0 }, c2 = { offset = 2, mask = 0xF0 }, c3 = { offset = 3, mask = 0xF0 }, c4 = { offset = 4, mask = 0xF0 }, c5 = { offset = 5, mask = 0xF0 }, c6 = { offset = 6, mask = 0xF0 }, c7 = { offset = 7, mask = 0xF0 } }
+
+[[ram_records]]
+name = "map_right"
+base = 0x0490
+count = 12
+stride = 8
+fields = { c14 = { offset = 1, mask = 0xF0 }, c13 = { offset = 2, mask = 0xF0 }, c12 = { offset = 3, mask = 0xF0 }, c11 = { offset = 4, mask = 0xF0 }, c10 = { offset = 5, mask = 0xF0 }, c9 = { offset = 6, mask = 0xF0 }, c8 = { offset = 7, mask = 0xF0 } }
+
+[reward]
+# Starting weights, not tuned by training. The score pays 50 for each floor a piece drops,
+# 100, 200 or 300 for squashing a hot dog, pickle or egg, 500 to 16000 for taking one to six
+# enemies down on a piece, and the bonus food. Walking on part of a piece pays nothing.
+score_scale = 1.0
+death_penalty = -500.0
+level_clear_bonus = 1000.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

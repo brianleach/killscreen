@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BurgerTime - Killscreen</title>
+<meta name="claude:search" content="BurgerTime status for Killscreen. The environment is set up and no agent is trained. Shows screenshots, what is read from memory and how the game behaves. Blue arcade styling.">
+<meta name="description" content="BurgerTime in Killscreen: the environment is set up and no agent is trained on it yet. How the game behaves, and why the same moves always meet the same enemies.">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
+</head>
+<body>
+<header class="site"><div class="in">
+  <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
+  <nav class="links" aria-label="Games">
+    <a href="index.html">Home</a>
+    <details class="menu">
+      <summary>Games <span>BurgerTime</span></summary>
+      <ul>
+        <li><a href="pac-man.html">Pac-Man</a></li>
+        <li><a href="donkey-kong.html">Donkey Kong</a></li>
+        <li><a href="qbert.html">Q*bert</a></li>
+        <li><a href="burgertime.html" aria-current="page">BurgerTime</a></li>
+        <li><a href="donkey-kong-jr.html">Donkey Kong Jr.</a></li>
+        <li><a href="frogger.html">Frogger</a></li>
+        <li><a href="centipede.html">Centipede</a></li>
+        <li><a href="ms-pac-man.html">Ms. Pac-Man</a></li>
+      </ul>
+    </details>
+  </nav>
+</div></header>
+
+<main>
+<section class="band hero"><div class="in solo">
+  <div>
+    <h1>BurgerTime</h1>
+    <p>BurgerTime is set up to play, but no agent has been trained on it. The chef walks over burger pieces to drop them onto the plates below.</p>
+    <p class="note">As of Dec 22, 2026.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What it looks like</h2>
+  <ul class="shots">
+    <li><img width="240" height="240" alt="BurgerTime screenshot: level 1, with the chef on a ladder and two hot dogs close behind him, and one patty already on a plate" src="img/burgertime-level-1.png"><b>Two hot dogs behind him</b><span>Six shots of pepper are left. One stuns the enemies next to him.</span></li>
+    <li><img width="240" height="240" alt="BurgerTime screenshot: level 1, with 300 shown next to a hot dog at the lower left and an ice cream on a floor near the chef" src="img/burgertime-squash.png"><b>Squashed</b><span>A piece dropped on an enemy pays points. The ice cream is bonus food.</span></li>
+    <li><img width="240" height="240" alt="BurgerTime screenshot: later on level 1, with all four patties on their plates and half of a top bun at the upper left pushed down" src="img/burgertime-late.png"><b>Half a bun down</b><span>A piece falls once the chef has walked over all of it.</span></li>
+    <li><img width="240" height="240" alt="BurgerTime screenshot: level 2, with a narrow lower half and four burgers still to build" src="img/burgertime-level-2.png"><b>Level 2</b><span>The second of six layouts, which then repeat.</span></li>
+  </ul>
+  <p class="note">All four screens are from play by a rough look-ahead player, not a trained agent. That player is not part of the repository.</p>
+</div></section>
+
+<section class="band soft"><div class="in two">
+  <div>
+    <h2>What is set up</h2>
+    <p>The game definition lives in <code>games/btime.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and pepper, the kind, place and fall of every burger piece, six enemy slots, the bonus food, and the floors and ladders of the level.</p>
+    <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 98 ± 35 over 20 games and never clears a level.</p>
+    <p>Not done: there is no view made for BurgerTime like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+  </div>
+  <div>
+    <h2>No luck at all</h2>
+    <p>Nothing in the game is random. The same moves meet the same enemies, after a reset and in a new process.</p>
+    <p>Repeated moves and a random start delay provide the variety. The delay alone gave 9 different games for 12 seeds.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>How the game behaves</h2>
+  <div class="two log">
+    <p><b>Enemies keep coming</b> A new one comes in when there are too few. They speed up as a life goes on, and at a ladder they choose by where the chef is.</p>
+    <p><b>Pieces push pieces</b> A falling piece pushes down the one below it, so one walk can move a whole burger. With enemies on it, it falls two more floors for each.</p>
+    <p><b>Level 28 is the hard one</b> Enemies there move about five times as often as on level 1. After about 89 seconds of one life they all but stop. We put the game on this level by writing to its memory.</p>
+    <p><b>No hard kill screen</b> After level 255 the counter goes back to 0 and the enemies are slow again. This too was reached by writing to memory, not by playing.</p>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>Built by <a href="https://github.com/brianleach">Brian Leach</a>. Source and full write-up at <a href="https://github.com/brianleach/killscreen">github.com/brianleach/killscreen</a>.</p>
+  <p class="note" style="color:#d5d9ff">An independent project, not affiliated with MAME or the owners of the games. Game names are trademarks of their owners.</p>
+</div></footer>
+
+</body>
+</html>
