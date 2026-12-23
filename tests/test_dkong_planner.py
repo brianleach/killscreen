@@ -274,6 +274,7 @@ def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
         policy=None,
         policy_share=0.0,
         stop_after_level=4,
+        keep_lives=False,
     )
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
@@ -336,7 +337,13 @@ def _recorded(tmp_path, monkeypatch, script, **options):
         monkeypatch.setattr(module, "load_policy", lambda path, views: policy)
     settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
     log.result = module.play(
-        5, game="dkong", out=tmp_path, max_steps=20, stop_after_level=4, **settings
+        5,
+        game="dkong",
+        out=tmp_path,
+        max_steps=20,
+        stop_after_level=4,
+        keep_lives=False,
+        **settings,
     )
     return log
 

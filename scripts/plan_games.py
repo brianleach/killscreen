@@ -34,6 +34,7 @@ from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 
 TURN = 40
+SPARE_FROGS = 2  # as many as a game starts with
 
 
 def load_policy(path: Path, views: tuple[str, ...]):
@@ -60,6 +61,7 @@ def play(
     policy: Path | None,
     policy_share: float,
     stop_after_level: int,
+    keep_lives: bool,
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = ("dkong", "dkong_wide")
@@ -105,6 +107,9 @@ def play(
         states.append(env.last_state)
         level_cleared = info["level"] > state["level"]
         if frogger:
+            if keep_lives:
+                spare = env.game.ram["lives"].read_specs()[0][0]
+                env._bridge.write({spare: SPARE_FROGS})
             dying = next((s for s in env.step_states if s["dying"]), None)
             if dying:
                 events.append(["died", state["level"], cause_of_death(dying), step])
@@ -154,6 +159,11 @@ def main() -> None:
     parser.add_argument(
         "--stop-after-level", type=int, default=4, help="Frogger: end a game once this is cleared"
     )
+    parser.add_argument(
+        "--keep-lives",
+        action="store_true",
+        help="Frogger: give lost frogs back, so that a policy's mistakes do not end the game",
+    )
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))
@@ -165,6 +175,7 @@ def main() -> None:
         policy=args.policy,
         policy_share=args.policy_share,
         stop_after_level=args.stop_after_level,
+        keep_lives=args.keep_lives,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):
