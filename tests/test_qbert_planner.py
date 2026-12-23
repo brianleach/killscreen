@@ -347,11 +347,13 @@ def _plan_games():
     return module
 
 
+SETTINGS = {"policy": None, "policy_share": 0.0, "hide_luck": False, "maze_view": "maze"}
+SETTINGS |= dict.fromkeys(("barrel_level", "elevator_level", "conveyor_level"))
+
+
 @needs_rom
 def test_plan_games_writes_a_row_for_each_hop(tmp_path):
-    result = _plan_games().play(
-        3, game="qbert", out=tmp_path, max_steps=5, policy=None, policy_share=0.0
-    )
+    result = _plan_games().play(3, game="qbert", out=tmp_path, max_steps=5, **SETTINGS)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
     assert rows["states"].shape == (6, len(GAME.state_keys()))
@@ -407,9 +409,7 @@ def test_a_recorded_game_names_what_killed_him_and_stops_at_level_4(tmp_path, mo
     monkeypatch.setattr(module, "KillscreenEnv", Env)
     planner = SimpleNamespace(choose=lambda last: 2, scores={"down_right": 1.0})
     monkeypatch.setattr(module, "QbertPlanner", lambda env: planner)
-    settings = {"policy": None, "policy_share": 0.0, "hide_luck": False, "maze_view": "maze"}
-    settings |= dict.fromkeys(("barrel_level", "elevator_level", "conveyor_level"))
-    result = module.play(5, game="qbert", out=tmp_path, max_steps=9, **settings)
+    result = module.play(5, game="qbert", out=tmp_path, max_steps=9, **SETTINGS)
     assert result["events"] == [
         ["died", 1, "red ball", 0],
         ["cleared", 1, 2, 1],
