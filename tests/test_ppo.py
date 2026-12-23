@@ -347,27 +347,23 @@ def test_train_learns_from_the_float_vector_the_env_gave(monkeypatch):
 
 
 def test_critic_warmup_leaves_the_actor_alone():
-    def actor(warmup):
-        _VectorEnv.given = []
-        config = PPOConfig(
-            total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=warmup
-        )
-        first = {}
-        model = train(
-            lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
-            config,
-            on_checkpoint=lambda step, model, _: first.setdefault(
-                step, model.actor[1].weight.detach().clone()
-            ),
-            checkpoint_every=4,
-        )
-        return first[4], model.actor[1].weight.detach(), model.critic
-
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=1
+    )
+    after = {}
+    train(
+        lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
+        config,
+        on_checkpoint=lambda step, model, _: after.setdefault(
+            step, model.actor[1].weight.detach().clone()
+        ),
+        checkpoint_every=4,
+    )
     torch.manual_seed(1)
     start = ActorCritic(_VectorEnv.observation_space, 2)
-    after_one, after_two, _ = actor(1)
-    torch.testing.assert_close(after_one, start.actor[1].weight.detach())
-    assert not torch.equal(after_two, after_one)
+    torch.testing.assert_close(after[4], start.actor[1].weight.detach())
+    assert not torch.equal(after[8], after[4])
 
 
 class _IdleEnv(_VectorEnv):
