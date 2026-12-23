@@ -479,8 +479,8 @@ rivets, and no agent here plays the elevators.
 
 ### The rivet net (Dec 23, 2026)
 
-It started from an earlier net that had copied a look-ahead planner, and was trained further with
-PPO. Three things changed at once, so how much each one helped is not known:
+It started from an earlier net (322 values, not the one in the first pair) that had copied a
+look-ahead planner, and was trained further with PPO. Three things changed at once, so how much each one helped is not known:
 
 - **It sees where fireballs can go.** The `rivets` view now adds what the game notes for each
   fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one.
@@ -493,7 +493,8 @@ which is also used in the odds, and the clock that brings the next fireball. A n
 also be in memory one step before it is drawn (5 of 35 in six games). Which direction a fireball
 will pick is not in the view, nor is the game's random number. The rest is on the screen or can be
 worked out from how things on it move. With both counters held at a fixed value, the pair cleared
-90 of the practice games 145000-145099, against 91 with them. Training without them was not tried.
+90 of the practice games 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with
+them. Training without them was not tried.
 
 The same barrel net played every row here, on seeds 145000-145299, which picked the checkpoint:
 
@@ -548,7 +549,7 @@ The run stopped at 5.3M of 6M planned steps, when the disk for temporary files r
 slots. In training it had cleared about 93% of its whole games from 3.3M steps and 95-97% from
 4.2M, so it was not resumed.
 
-**It is a level 1 agent.** On the barrel screens of later levels the first agent cleared 8 of 40
+**It is for level 1.** On the barrel screens of later levels the first agent cleared 8 of 40
 practice starts on level 2 and none on levels 3 to 5. The new one has not been measured there.
 
 ### The first agent (Dec 22, 2026, morning)
@@ -597,7 +598,7 @@ checkpoint.
 82 lives were lost on the rivets: 62 to fireballs, 13 in gaps, 5 to the bonus timer, one off a
 floor end and one to Kong.
 
-The net copied a look-ahead planner for this screen and was then trained with PPO for 6M
+The first pair's rivet net copied a look-ahead planner for this screen and was then trained with PPO for 6M
 steps. The training ran from prototype scripts. The code here plays their nets the same. Its
 `rivets` view has since grown from 214 to 377 values: what the game itself notes for each
 fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one. A shorter
@@ -642,15 +643,16 @@ uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_lev
     --max-steps 30000 --stop-after-level 1 --workers 6
 ```
 
-The games of Dec 23 were played by a scratch script that starts a new MAME process for every game. On these six seeds `eval_policy.py` gave the same clears and lives lost.
+The games of Dec 23 were played by a scratch script that starts a new MAME process for every game.
+On these six seeds `eval_policy.py` gave the same clears and lives lost.
 
 A seed fixes only the first game of a MAME process, so give `--workers` as many as there are
 seeds to repeat the games one by one. `eval_policy.py` prints the level 1 clears. Its "clean"
 and "at least 2 of the starting lives" counts go by lives lost, because Donkey Kong hands out
 an extra life on the way.
 
-To train a rivet net from nothing, record games through both screens, copy them, save machine states from
-where the rivets start, and run PPO from those:
+To train a rivet net from nothing, record games through both screens, copy them, save machine
+states from where the rivets start, and run PPO from those:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 --max-steps 6000 \
