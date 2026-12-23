@@ -61,7 +61,9 @@
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/frogger.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and time, the frog and its hops, every car, log and turtle with its lane's speed, the crocodiles, snakes, otter, fly and lady frog, and the five bays.</p>
     <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 19.5 ± 2.1 over 20 games and never leaves the road.</p>
-    <p>Not done: there is no view made for Frogger like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+    <p>There is also a view made for Frogger, like the ones for Pac-Man and Donkey Kong: the frog, what each hop would do, the lanes around it and the home bays. A step can last until the frog can hop again, so an agent decides once per hop.</p>
+    <p>A planner works out where every lane will be and the chance to get home from every place and time. On 100 games played to the end of level 4, with repeated moves and a random start delay, it cleared all four levels in every game and lost 7 frogs for 2,000 brought home. It reads the game's memory, so this is a teacher's result, not an agent's.</p>
+    <p>Not done: there is no text view, nothing is trained from the planner's games yet, and the reward weights are untested.</p>
   </div>
   <div>
     <h2>Luck starts at level 3</h2>

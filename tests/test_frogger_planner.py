@@ -51,6 +51,17 @@ def test_a_table_does_not_send_the_frog_under_a_car():
     assert best(table, 128, 14) != "up" and best(table, 200, 14) == "up"
 
 
+def test_a_table_has_no_hops_over_the_edges():
+    table = Table(board(lanes=RAFTS), 0.25, 400)
+    assert "left" not in table.options((0, 14, 24), "noop")
+    assert "right" not in table.options((0, 14, 230), "noop")
+
+
+def test_a_frog_alive_at_the_end_of_a_short_table_is_worth_something():
+    # Home is more than 100 frames from the start strip.
+    assert 0.7 < Table(board(lanes=RAFTS), 0.25, 100).free[0, 14, 120] < 0.8
+
+
 def test_a_stick_still_held_does_not_hop_that_way_again():
     table = Table(board(lanes=RAFTS), 0.25, 400)
     assert best(table, 120, 14) == "up"
@@ -63,6 +74,9 @@ def test_sticky_actions_make_a_late_hop_a_risk():
     state = board((120, 12), lanes=RAFTS | {"tractor": [118]}, **rate(12, 1))
     assert Table(state, 0.0, 400).free[0, 12, 120] > 0.95
     assert 0.7 < Table(state, 0.25, 400).free[0, 12, 120] < 0.8
+    # 10 frames off: a stick held for good is let go in time three times in four.
+    later = Table(state | {"tractor_0_x": 113}, 0.25, 400)
+    assert 0.5 < later.stuck[0, 12, 120] < 0.6 < later.free[0, 12, 120]
 
 
 def test_no_time_left_means_no_way_home():
@@ -101,6 +115,10 @@ def test_the_planner_keeps_its_table_until_the_board_changes():
     env.last_state = env.last_state | {"car_count": 1}
     planner.choose(0)
     assert planner.table.steps == 128
+    table = planner.table
+    env.last_state = env.last_state | {"bay_crocodile": 2}
+    planner.choose(0)
+    assert planner.table is not table
 
 
 def test_the_planner_needs_its_timing():

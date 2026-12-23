@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from killscreen.env import KillscreenEnv
+from killscreen.frogger_view import FROG, HOPPING, WAITING
 from killscreen.game import load_game
 
 FROGGER_TOML = Path(__file__).resolve().parents[1] / "games" / "frogger.toml"
@@ -191,3 +192,60 @@ def test_until_ready_steps_over_a_death(hop_env):
     assert info["lives"] == 2 and not over and reward <= -490
     assert any(state["dying"] for state in hop_env.step_states)
     assert hop_env.last_state["frog_y"] == 0xE0 and hop_env.game.is_ready(hop_env.last_state)
+
+
+class Draws:
+    """In place of the env's generator: the listed draws are sticky actions, the rest are not."""
+
+    def __init__(self, *sticky):
+        self.sticky = list(sticky)
+
+    def random(self):
+        return 0.0 if self.sticky and self.sticky.pop(0) else 1.0
+
+
+@needs_roms
+def test_until_ready_repeats_a_sticky_action_in_the_extra_steps(hop_env, monkeypatch):
+    hop_env.reset(seed=0)
+    monkeypatch.setattr(hop_env, "sticky_action_prob", 0.25)
+    monkeypatch.setattr(hop_env, "np_random", Draws(False, True))
+    left = hop_env.game.action_names().index("left")
+    can_left = FROG + WAITING + 2 * HOPPING
+    # The second half of the hop repeats "left", so the stick is still held when it ends.
+    obs = _step(hop_env, "left")[0]
+    assert hop_env._last_action == left and hop_env.last_state["frog_x"] == 112
+    assert obs[can_left] == 0
+    obs = _step(hop_env, "left")[0]
+    assert hop_env.last_state["frog_x"] == 112 and len(hop_env.step_states) == 2
+    assert hop_env._last_action == 0 and obs[can_left] == 1
+    _step(hop_env, "left")
+    assert hop_env.last_state["frog_x"] == 96
+
+
+@needs_roms
+def test_until_ready_counts_decisions_and_ends_with_the_game(hop_env, monkeypatch):
+    monkeypatch.setattr(hop_env, "max_episode_steps", 3)
+    hop_env.reset(seed=0)
+    assert [_step(hop_env, "left")[3] for _ in range(3)] == [False, False, True]
+    assert len(hop_env.step_states) == 2
+    monkeypatch.setattr(hop_env, "max_episode_steps", None)
+    hop_env.reset(seed=0)
+    assert hop_env.step_states == []
+    total = 0.0
+    for _ in range(150):
+        _, reward, over, _, info = _step(hop_env, "up")
+        total += reward
+        if over:
+            break
+    # The last frog's death and the game over are one step, which ends before any frog is ready.
+    assert over and info["lives"] == 0 and len(hop_env.step_states) > 1
+    assert not hop_env.game.is_ready(hop_env.last_state)
+    assert total == info["score"] - 3 * 500
+
+
+@needs_roms
+def test_until_ready_stops_when_the_game_does_not_get_ready(hop_env, monkeypatch):
+    hop_env.reset(seed=0)
+    monkeypatch.setattr("killscreen.env.READY_LIMIT", 5)
+    with pytest.raises(RuntimeError, match="not ready after 5 frames"):
+        _step(hop_env, "left")
