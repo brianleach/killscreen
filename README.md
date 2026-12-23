@@ -602,8 +602,7 @@ The state files hold parts of the ROM. Keep them, like the recorded games, out o
 From level 2 on the elevators come before the rivets. Mario rides one lift up and jumps to
 another going down, while springs cross the top ledge and two fireballs patrol. A net with a view
 of its own (`obs_mode="elevators"`) copied a look-ahead planner that cannot see the game's next
-random number, in 176 games and two rounds of corrections. A third round did not help, and PPO was
-not needed. Screens started directly, with three lives, on seeds 153000-153199, played once:
+random number, in 176 games and two rounds of corrections. PPO was not needed. Screens started directly, with three lives, on seeds 153000-153199, played once:
 
 | level 2 elevators | cleared | without losing a life | lives lost |
 |---|---:|---:|---:|
@@ -641,7 +640,9 @@ uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt 
     --elevators checkpoints/teach/dkong_elevators.pt --rivets RIVETS.pt --out JOINED.pt
 ```
 
-The kept net also learned from 56 level 3 games, and from 112 correction games a round (84 on level
+On the seeds that picked it, the first copy and the ones after each of three rounds all cleared 100
+of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
+too close to say that any round helped. The kept net also learned from 56 level 3 games, and from 112 correction games a round (84 on level
 2, 28 on level 3), recorded with `--policy` and `--policy-share 0.8`.
 
 ### Adding the game

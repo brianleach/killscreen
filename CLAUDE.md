@@ -494,8 +494,8 @@ Verified API details (0.289):
   end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
   it net 1 still plays that screen. Lifts and springs follow a fixed course and are predicted
   exactly but for lifts turning at their ends. A new spring's x comes from `$6018`.
-- RAM knows two things early there, and the view leaves both out: a new spring 3 to 8 frames
-  before it shows at the left edge, and a fireball's next turn (`fireball_<i>_way`) up to a step
+- RAM knows two things early there, and the view leaves both out: a new spring for up to 11
+  frames before it shows at the left edge (all but the last frame of that), and a fireball's next turn (`fireball_<i>_way`) up to a step
   before it moves.
 - On the down lift "right" can stick, and the lift holds only 11 px each side. Mario stops
   walking at x 124 and jumps to B2 or R1 only from the heights in `TO_B2` and `_lift_move`. Those
@@ -505,8 +505,9 @@ Verified API details (0.289):
   3, games 170000-170255, 171000-171227, 172000-172227) cleared 200 of 200 on 153000-153199,
   which picked nothing and are used up. 152000-152099 picked it.
 - Level 4's elevators are not solved: springs come every 15 steps and the planner without the luck
-  cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge. On level 3 it cleared
-  20 of 21 with three lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
+  cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge (measured before the
+  view left out springs that do not show yet). With three lives it cleared 40 of 40 on level 2 and
+  24 of 24 on level 3, losing 3 of 43 and 6 of 30 lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in

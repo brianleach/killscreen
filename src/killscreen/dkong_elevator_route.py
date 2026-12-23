@@ -241,8 +241,9 @@ def spring_path(x: int, y: int, arc: int) -> Path:
 
 
 def springs(state: State) -> dict[int, tuple[int, int, int]]:
-    """Each spring's place, on the screen and in its bounce, by slot. RAM holds a new one 3 to 8
-    frames before any of it shows at the left edge, from x 12 on: until then it is left out."""
+    """Each spring's place, on the screen and in its bounce, by slot. RAM holds a new one for
+    up to 11 frames before any of it shows at the left edge, at x 13 or 14: it is left out until
+    x 12, so for all but the last frame of that."""
     return {
         slot: (state[x], state[y], state[arc])
         for slot, (on, x, y, arc) in enumerate(SPRINGS)
