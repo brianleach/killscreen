@@ -433,9 +433,12 @@ Verified API details (0.289):
 - `killscreen.dkong_start.start_at(env, level, screen, visit=, lives=)` sends a game in play
   to any screen of levels 1 to 21, through the bridge's `WRITE <addr>:<byte>,...` command. It
   writes what the game's own "screen cleared" code writes, and Mario can be moved 274 or 275
-  frames later. 52 real arrivals (level 1 rivets, level 2 barrels and elevators) had the same
-  level, bonus, timers, difficulty, Mario and enemies; the random and frame bytes, score and
-  lives differ. Use it for practice and measurements, never in reported full games.
+  frames later. The env then begins again as after a reset (frame stack, views, step count,
+  last action), and `start_at` returns what `reset` returns. `WRITE` adds no frame and
+  answers `ERR`, writing nothing, when its line is not all address and byte pairs. 52 real
+  arrivals (level 1 rivets, level 2 barrels and elevators) had the same level, bonus, timers,
+  difficulty, Mario and enemies; the random and frame bytes, score and lives differ. Use it
+  for practice and measurements, never in reported full games.
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 

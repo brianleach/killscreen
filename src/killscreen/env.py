@@ -383,6 +383,12 @@ class KillscreenEnv(gym.Env):
             self._bridge.step("noop", s.coin_gap_frames + before)
             self._bridge.step("start", s.start_frames)
             values, pixels, vram = self._bridge_step("noop", s.ready_frames + after)
+        return self._begin(values, pixels, vram, counts)
+
+    def _begin(
+        self, values: list[int], pixels: np.ndarray | None, vram: bytes | None, counts: dict
+    ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
+        """Take what the bridge just read as the first state of a game."""
         state = self._decode(values, vram) | counts
         self._prev_state = state
         self._steps = 0
