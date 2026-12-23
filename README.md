@@ -347,6 +347,12 @@ In order:
   training-game score, with 75% practice starts, rose from about 4,500 in the first
   million steps to about 6,900 in the last. This is one run at one setting.
 
+**Older results predate a PPO fix.** The trainer used to read the done flag one
+step late, so the last reward of an episode, including the final death penalty,
+never reached earlier steps. This affects the first agent and every LLM and
+Donkey Kong number below. The first agent was also published at 3,980:
+that was one game, repeated on every seed because all randomness was off.
+
 ### December 23: showing where the ghosts will go
 
 - **What was missing.** On 50,018 planned steps `maze3` picked 995 moves that lead to a death
@@ -358,10 +364,12 @@ In order:
   dots a surviving one eats. The last two values say whether the ghosts scatter and how long until that
   changes.
 - **What it knows that a player could not.** It is computed from the game's memory, not from the
-  screen. The clock for the turn-round (`mode_timer`) is exact, and no player can see it. How
-  much the clock helps on its own was not tested.
+  screen. Two clocks in it are exact, and no player can see them: the one for the turn-round
+  (`mode_timer`) and the time the ghosts stay frightened (`energizer_timer`, which the maze
+  view has too). How much either helps on its own was not tested.
 - **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
-  and Pac-Man does not slow down as he eats dots.
+  Pac-Man does not speed up while they are frightened, and every turn he tries works, although
+  sticky actions sometimes repeat the last move.
 - **The gain came from the view.** The same network was copied from the same 789 planner games
   with each view. On seeds 99000-99299 the old view (`maze4`) cleared level 2 in 96 of 300
   games and the new one in 192; `maze3` got 99. Level 3 was cleared in 19, 87 and 12.
@@ -372,12 +380,6 @@ In order:
   2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
   corrected got 189 and `maze3` 91.
 - **No reinforcement learning.** The agent only copies the planner. PPO from it has not been tried.
-
-**Older results predate a PPO fix.** The trainer used to read the done flag one
-step late, so the last reward of an episode, including the final death penalty,
-never reached earlier steps. This affects the first agent and every LLM and
-Donkey Kong number below. The first agent was also published at 3,980:
-that was one game, repeated on every seed because all randomness was off.
 
 ### Reproducing the maze-view agent
 
@@ -430,7 +432,7 @@ The recorded rounds started from `maze0c.pt` after the maze-view fixes.
 The December 23 agent cannot be made again from this repository alone: the scripts that
 restarted games before deaths and worked out the new values for the 789 old games are not in
 it. `plan_games.py --maze-view maze_ahead` records new games with the view, and `pretrain.py`
-trains on them with the settings above. That gives the kind of agent that got 192 of 300.
+trains on them with the settings above. No agent has been trained on games recorded that way.
 
 ## Determinism, sticky actions, and start delays
 
