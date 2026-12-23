@@ -369,7 +369,16 @@ that was one game, repeated on every seed because all randomness was off.
   view has too). How much either helps on its own was not tested.
 - **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
   Pac-Man does not speed up while they are frightened, and every turn he tries works, although
-  sticky actions sometimes repeat the last move.
+  sticky actions sometimes repeat the last move. From level 6 on it has Blinky speed up later
+  than the game does: it keeps level 5's counts of 40 and 20 dots, where the game's table goes
+  on to 50 and 25 and beyond. Its frightened time is wrong from level 19 and Pac-Man's speed
+  from level 21, which no game here has reached.
+- **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
+  (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
+  and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
+  in 92% of 12,175 cases after 16 frames and in 57% of 7,674 after 256 frames, about the
+  length of a run; it was on that tile or the next in 96% and 78%. The script is not in the
+  repository.
 - **The gain came from the view.** The same network was copied from the same 789 planner games
   with each view. On seeds 99000-99299 the old view (`maze4`) cleared level 2 in 96 of 300
   games and the new one in 192; `maze3` got 99. Level 3 was cleared in 19, 87 and 12.

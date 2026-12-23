@@ -117,6 +117,13 @@ Verified API details (0.289):
   and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
   ghosts stand still in it. It costs about 10 ms a step. Its sums must keep their order: a
   hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
+- The view's ghosts are close to the real ones, not the same: over 18 games (seeds
+  310000-310017) a ghost was on the tile the view put it on in 92% of cases after 16 frames
+  and 57% after 256 (within one tile: 96% and 78%). Its `SPEEDS` table stops at level 5: the
+  game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
+  60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
+  19. The nets were trained and tested with the tables as they are; correct them only together
+  with a new training run, since that changes what the view says on those levels.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
