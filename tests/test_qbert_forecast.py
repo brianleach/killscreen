@@ -3,7 +3,7 @@
 import pytest
 
 from killscreen.env import resolve_game
-from killscreen.qbert_forecast import air_frames, chances, enemy_paths, snake_now
+from killscreen.qbert_forecast import WALKS, air_frames, chances, enemy_paths, snake_now
 from killscreen.qbert_route import CUBES, MOVES, NUMBER, State, in_air, spot
 
 NAMES = ("noop", *MOVES)
@@ -116,6 +116,45 @@ def test_a_walker_goes_up_or_across():
     walker = _enemy(1, 18, (1, 1), timer=17, x=64, y=58)
     through = _through(_state(6, 5, **walker))
     assert (through["down_right"], through["down_left"], through["up_right"]) == (0.5, 0.5, 1)
+
+
+def test_coily_in_the_air_is_followed_from_where_he_is():
+    # Halfway from (3, 1) to (4, 2); his timer says nothing until he lands.
+    x, y = in_air((3, 1), (4, 2), 12, 24)
+    flying = _state(5, 3, coily=2, **_enemy(0, 49, (4, 2), timer=0, x=round(x), y=round(y)))
+    cube, before, leaves = snake_now(flying)
+    assert (cube, before) == (NUMBER[4, 2], NUMBER[3, 1])
+    assert leaves == pytest.approx(air_frames(0, 49) - 12 + 17, abs=2)
+    assert _through(flying)["up_right"] == 0
+
+
+def test_a_ball_that_is_dropping_in_lands_on_its_cube_of_row_2():
+    x, _ = spot((2, 2))
+    ball = _enemy(2, 17, (2, 2), timer=5, x=round(x), y=220)
+    through = _through(_state(1, 1, **ball))
+    assert (through["down_left"], through["down_right"]) == (0, 1)
+
+
+def _walker_ways(hop, frame):
+    """The ways of a walker from the left that is this far into its first hop."""
+    x, y = WALKS[hop][frame] + (15, 34)
+    walker = _enemy(1, 18, (1, 1), timer=1, x=int(x), y=int(y))
+    ((_, ways),) = enemy_paths(_state(1, 1, **walker))
+    return ways
+
+
+def test_a_walker_that_has_just_left_may_be_on_either_hop():
+    lands = {tuple(way[20]) for _, way in _walker_ways(1, 2)}
+    assert {y for _, y in lands} == {34, 58}
+    late = {tuple(way[6]) for _, way in _walker_ways(1, 30)}
+    assert late == {(32, 58)}
+
+
+def test_a_walker_still_coming_on_starts_from_its_first_place():
+    walker = _enemy(1, 18, (1, 1), timer=1, x=5, y=20)
+    ((_, ways),) = enemy_paths(_state(1, 1, **walker))
+    # It gets there and stands before its first hop, which begins at frame 19.
+    assert {tuple(way[10]) for _, way in ways} <= {(14, 33), (14, 34)}
 
 
 def test_all_the_ways_of_an_enemy_add_up_to_one():
