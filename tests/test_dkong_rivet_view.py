@@ -148,14 +148,15 @@ needs_rom = pytest.mark.skipif(
 
 
 @needs_rom
-def test_the_env_gives_both_views_and_whose_turn_it_is():
-    both = KillscreenEnv("dkong", obs_mode="dkong+rivets")
-    barrels = KillscreenEnv("dkong", obs_mode="dkong")
+@pytest.mark.parametrize("view", ["dkong", "dkong_wide"])
+def test_the_env_gives_both_views_and_whose_turn_it_is(view):
+    both = KillscreenEnv("dkong", obs_mode=f"{view}+rivets")
+    barrels = KillscreenEnv("dkong", obs_mode=view)
     try:
         obs, plain = both.reset(seed=4)[0], barrels.reset(seed=4)[0]
         for _ in range(4):
             assert both.observation_space.contains(obs)
-            assert np.array_equal(obs["dkong"], plain)
+            assert np.array_equal(obs[view], plain)
             assert obs["turn"].tolist() == [1] and not obs["rivets"].any()
             obs, plain = both.step(2)[0], barrels.step(2)[0]
         # Only the RAM decides, so the rest can be asked with made-up states.

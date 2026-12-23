@@ -108,8 +108,10 @@ Examples come from the ROM, so keep them out of the repository too.
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
 `train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
-Donkey Kong's first screen, `obs_mode="rivets"` for the rivet screen that ends level 1, and
-`obs_mode="dkong+rivets"` gives both (see [Donkey Kong](#donkey-kong-second-game)).
+Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
+next ladder, `obs_mode="rivets"` is for the rivet screen that ends level 1, and
+`obs_mode="dkong+rivets"` or `"dkong_wide+rivets"` gives both screens (see
+[Donkey Kong](#donkey-kong-second-game)).
 
 ## Architecture
 
@@ -121,7 +123,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -640,7 +642,13 @@ uv run python scripts/eval_policy.py --game dkong --workers 24 \
 `plan_games.py --policy` lets a checkpoint play part of each game while the planner
 records what it should have done, as for Pac-Man. `--barrel-screen` pays for progress
 along the route, takes 5 for a lost life, pays 10 for the clear and ends the episode
-there; gates and evaluation still play full games. `eval_policy.py` prints how many games
+there; gates and evaluation still play full games. `--obs-mode dkong_wide` resumes from a
+`dkong` checkpoint with the same play and adds 97 values, mostly when barrels will pass over
+the ladders ahead. `--starts DIR` starts `--start-prob` of the episodes just before a life was
+lost, from machines that `scripts/save_dkong_starts.py` saved (keep them in `data/`) or the env
+saved itself. It also pays for a lost life or a clear at once, where `--barrel-screen` alone
+pays when the counters change, and does not train on the wait between lives. `--critic-warmup`
+gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
 ## Q*bert (third game, environment only)

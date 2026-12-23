@@ -489,5 +489,5 @@ def test_a_game_that_ends_on_the_barrels_saves_nothing(monkeypatch):
 
 
 def test_a_rivet_net_alone_cannot_play_to_the_rivets(monkeypatch):
-    with pytest.raises(ValueError, match="plays from rivets, not the dkong view"):
+    with pytest.raises(ValueError, match="plays from rivets, not a barrel view"):
         _save_arrivals(monkeypatch, [BARRELS], "rivets")

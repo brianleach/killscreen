@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+from collections import deque
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
@@ -12,6 +15,9 @@ State = dict[str, int]
 
 # The game's step while Mario can be moved.
 PLAYING = 0x0C
+DYING = 0x0D
+# What a lost life and a cleared screen are paid in training.
+LOST, CLEARED = -5.0, 10.0
 
 # Mario's y while standing on each girder, as (x, y) points, bottom girder first.
 GIRDERS = (
@@ -27,6 +33,7 @@ LADDERS = ((203,), (51, 115), (131, 203), (51, 91), (203,), (147,))
 TOP_Y = 48
 
 
+@cache
 def ground(girder: int, x: int) -> float:
     if girder == len(GIRDERS):
         return TOP_Y
@@ -34,6 +41,7 @@ def ground(girder: int, x: int) -> float:
     return float(np.interp(x, xs, ys))
 
 
+@cache
 def girder_at(x: int, y: int) -> int:
     for girder in reversed(range(len(GIRDERS))):
         if ground(girder, x) >= y - 4:
@@ -59,6 +67,50 @@ def route_cost(girder: int, x: int) -> float:
     return _cost_by(best_ladder(girder, x), girder, x)
 
 
+# At the left and right end of the girders: where barrels stop rolling, how far out they drift,
+# and where they roll on, a girder lower. From the first to the last they take as long as
+# rolling TURN pixels. Measured from logged games.
+ENDS = ((28, 17, 44), (226, 237, 209))
+TURN = 56
+DRIFT = 0.375  # pixels a frame on the way out
+
+
+def barrel_way(
+    x: int, y: int, motion: int, foot: int, speed: int, girder: int, column: int
+) -> float | None:
+    """Pixels a rolling barrel still covers before it is at `column` of `girder`, if it takes
+    no more ladders; None if it is past there. `motion`, `foot` and `speed` are its bytes in
+    RAM: bit 0 of `motion` is going down a ladder, to y `foot`, and bit 3 falling off a girder's
+    end, with `speed` 1 or 255 once it has landed and rolls back in."""
+    on, way = girder_at(x, y), 0.0
+    if motion & 1:
+        on, way = girder_at(x, foot), max(0.0, foot - y)
+    elif motion & 6 and bool(motion & 2) != (on % 2 == 1):
+        # girder_at puts a barrel on the right of the top girder one too low.
+        on += 1
+    elif motion & 8:
+        left_end = x < 128
+        if (on % 2 == 0) == left_end:  # still beside the girder it is leaving
+            on -= 1
+        if on < 0:
+            return None
+        _, turn, landing = ENDS[0 if left_end else 1]
+        if speed == (1 if left_end else 255):
+            way = abs(x - landing)
+        else:
+            way = max(0, x - turn if left_end else turn - x) / DRIFT + abs(turn - landing)
+        x = landing
+    if on < girder:
+        return None
+    while on > girder:
+        # Barrels roll right on odd girders and left on even ones.
+        out, _, landing = ENDS[on % 2]
+        way += max(0, x - out if on % 2 == 0 else out - x) + TURN
+        x, on = landing, on - 1
+    ahead = column - x if on % 2 else x - column
+    return way + ahead if ahead >= 0 else None
+
+
 def distance_left(state: State) -> float:
     x, y = state["mario_x"], state["mario_y"]
     girder = girder_at(x, y)
@@ -77,9 +129,9 @@ def playing(state: State) -> bool:
 def screen_reward(before: State, state: State) -> float:
     """What a step on the barrel screen earned: a clear, a lost life, or progress up the route."""
     if state["screen"] != before["screen"]:
-        return 10.0
+        return CLEARED
     if state["lives"] < before["lives"]:
-        return -5.0
+        return LOST
     # Mario's position jumps while he dies and when he comes back.
     if playing(before) and playing(state):
         return (distance_left(before) - distance_left(state)) / 60
@@ -95,3 +147,105 @@ class BarrelScreen(gym.Wrapper):
         state = self.env.last_state
         over = terminated or state["screen"] != 1
         return obs, screen_reward(before, state), over, truncated, info
+
+
+class BarrelStarts(gym.Wrapper):
+    """The barrel screen, with part of the episodes starting just before a life was lost.
+
+    `start_prob` of the episodes start from a saved machine and end with the life: half of
+    them from the `.sta` files in `starts`, half from states this env saved LEADS steps
+    before it lost lives in whole games. The others are whole games, up to the clear, and
+    after BEGINNINGS of them they start from a saved beginning, which is much quicker.
+
+    A lost life or a clear is paid when it happens, not when the game's counters change, and
+    the info's `lives` drops then too. `idle` in the info marks observations of the wait for
+    the next life, where no move counts."""
+
+    LEADS = (15, 45)
+    KEPT = 40
+    SAVE_EVERY = 5
+    BEGINNINGS = 8
+
+    def __init__(self, env: gym.Env, starts: str | Path, start_prob: float) -> None:
+        super().__init__(env)
+        self.files = sorted(Path(starts).resolve().glob("*.sta"))
+        if not self.files:
+            raise FileNotFoundError(f"no .sta files in {starts}")
+        self.start_prob = start_prob
+        self.own = self.begun = 0
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[Any, dict]:
+        # Steps and slots of the states saved in this life.
+        self.saved: deque[tuple[int, int]] = deque(maxlen=self.LEADS[1] // self.SAVE_EVERY + 1)
+        self.steps = 0
+        env, rng = self.env, self.env.np_random
+        self.practice = seed is None and rng.random() < self.start_prob
+        if self.practice:
+            if self.own and rng.random() < 0.5:
+                name = f"own{rng.integers(min(self.own, self.KEPT))}"
+            else:
+                chosen = int(rng.integers(len(self.files)))
+                name = f"file{chosen}"
+                link = env._bridge._state_path(name)
+                if not link.exists():
+                    link.symlink_to(self.files[chosen])
+            obs, info = env.reset(options={"state": name, "frames": 1})
+        elif seed is None and self.begun == self.BEGINNINGS:
+            name = f"begin{rng.integers(self.BEGINNINGS)}"
+            wait = 1 + int(rng.integers(env.start_delay_max_frames + 1))
+            obs, info = env.reset(options={"state": name, "frames": wait})
+        else:
+            obs, info = env.reset(seed=seed)
+            if self.begun < self.BEGINNINGS:
+                env._bridge.save_state(f"begin{self.begun}")  # taken when the next step starts
+                obs, _, _, _, info = env.step(0)
+                self.begun += 1
+        self.lives, self.idle = env.last_state["lives"], False
+        return obs, info | self._info(cleared=False)
+
+    def _info(self, *, cleared: bool) -> dict[str, int]:
+        # A game from a saved beginning is a whole one, whatever the env inside says.
+        return {
+            "cleared": int(cleared),
+            "idle": int(self.idle),
+            "lives": self.lives,
+            "practice_start": int(self.practice),
+        }
+
+    def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
+        env, before = self.env, self.env.last_state
+        if not (self.practice or self.idle) and self.steps % self.SAVE_EVERY == 0:
+            slot = self.steps // self.SAVE_EVERY % self.saved.maxlen
+            env._bridge.save_state(f"ring{slot}")
+            self.saved.append((self.steps, slot))
+        self.steps += 1
+        obs, _, over, truncated, info = env.step(action)
+        state = env.last_state
+        reward, cleared = 0.0, False
+        if self.idle:
+            self.idle = not playing(state)
+            if not self.idle:
+                self.lives = state["lives"]
+        elif playing(state):
+            reward = screen_reward(before, state)
+            self.lives = state["lives"]
+        elif state["step"] == DYING or state["lives"] < before["lives"]:
+            reward = LOST
+            self.lives -= 1
+            self.idle = True
+            self._keep()
+            over = over or self.practice or self.lives == 0
+        else:
+            reward, cleared, over = CLEARED, True, True
+        return obs, reward, over, truncated, info | self._info(cleared=cleared)
+
+    def _keep(self) -> None:
+        """Copy one of the states saved LEADS steps before the life was lost."""
+        near, far = self.LEADS
+        slots = [slot for step, slot in self.saved if near <= self.steps - 1 - step <= far]
+        self.saved.clear()
+        if slots:
+            path = self.env._bridge._state_path
+            slot = slots[self.env.np_random.integers(len(slots))]
+            shutil.copyfile(path(f"ring{slot}"), path(f"own{self.own % self.KEPT}"))
+            self.own += 1
