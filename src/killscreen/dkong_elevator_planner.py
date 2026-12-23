@@ -120,6 +120,13 @@ class ElevatorPlanner:
     `sees_luck` off each try writes a random number of its own, where the game's would tell it
     how the fireballs turn and where the next spring comes in."""
 
+    # What killscreen.dkong_conveyor_planner has its own of.
+    fields, gates, quick = FIELDS, GATES, QUICK
+    in_play = staticmethod(on_elevators)
+    floor_at = staticmethod(ledge_at)
+    frames_left = staticmethod(frames_left)
+    plan_move = staticmethod(plan_move)
+
     def __init__(
         self, env: KillscreenEnv, *, seed: int, plans: int = 9, sees_luck: bool = True
     ) -> None:
@@ -129,7 +136,7 @@ class ElevatorPlanner:
         self.sees_luck = sees_luck
         self.index = {a.name: i for i, a in enumerate(self.game.actions)}
         self.inputs = {name: self.game.action_input_string(name) for name in self.index}
-        self.reads = [spec for key in FIELDS for spec in self.game.ram[key].read_specs()]
+        self.reads = [spec for key in self.fields for spec in self.game.ram[key].read_specs()]
         self.forget()
 
     def forget(self) -> None:
@@ -146,8 +153,8 @@ class ElevatorPlanner:
     def choose(self, last_action: int) -> int:
         """Action to hold next; `last_action` is the one the env last ran."""
         state = self.env.last_state
-        if not on_elevators(state):
-            raise ValueError("the planner only knows the elevator screen, with Mario in play")
+        if not self.in_play(state):
+            raise ValueError("the planner only knows its own screen, with Mario in play")
         last = self.game.actions[last_action].name
         self.scores = None
         # A move that was neither the plan's nor a repeat was somebody else's: plan again.
@@ -162,14 +169,14 @@ class ElevatorPlanner:
         return self.index[move]
 
     def _first_move(self, plan: Plan, state: State, last: str) -> str:
-        return plan_move(plan[2][0] if plan[2] else WALK, plan, state, self.before, last)
+        return self.plan_move(plan[2][0] if plan[2] else WALK, plan, state, self.before, last)
 
     def _plan(self, state: State, last: str) -> Plan:
         self.env._bridge.save_state(ROOT)
         name = None
         if not (state["mario_on_ladder"] or state["mario_jumping"] or state["mario_on_lift"]):
-            name = ledge_at(state["mario_x"], state["mario_y"])
-        if name in GATES:
+            name = self.floor_at(state["mario_x"], state["mario_y"])
+        if name in self.gates:
             worth = self._gate(name, state, last)
         else:
             self.waited = 0
@@ -184,7 +191,7 @@ class ElevatorPlanner:
     def _gate(self, name: str, state: State, last: str) -> list[tuple[float, Plan]]:
         """Leave a safe ledge only when the plain way beyond it comes out well: the ways that
         do, best first, or to wait."""
-        steps, ways = GATES[name]
+        steps, ways = self.gates[name]
         allowed = min(MOST_BAD, self.waited // 10)
         good = []
         for style, late in ways:
@@ -199,7 +206,7 @@ class ElevatorPlanner:
         if not good:
             self.waited += 1
             self.due = 2
-            return [(-frames_left(state), (PASS, 0, ["noop"] * 2))]
+            return [(-self.frames_left(state), (PASS, 0, ["noop"] * 2))]
         good.sort(key=lambda w: w[0], reverse=True)
         style, late, _ = good[0][1]
         self.way, self.waited, self.due = (style, late), 0, LEAVE_FOR
@@ -213,7 +220,7 @@ class ElevatorPlanner:
         tries = [self._play(plain, last, state, HORIZON) for _ in range(RETRIES + 1)]
         values = [value for value, _, _ in tries]
         mean = sum(values) / len(values)
-        if all(lived for _, lived, _ in tries) and mean + frames_left(state) > QUICK:
+        if all(lived for _, lived, _ in tries) and mean + self.frames_left(state) > self.quick:
             self.due = CALM_EVERY
             return [(mean, plain)]
         self.due = REPLAN_EVERY
@@ -274,14 +281,15 @@ class ElevatorPlanner:
         for step in range(horizon + SETTLE):
             if step >= horizon and not state["mario_jumping"]:
                 break
-            move = plan_move(moves[step] if step < len(moves) else WALK, plan, state, before, last)
+            move = moves[step] if step < len(moves) else WALK
+            move = self.plan_move(move, plan, state, before, last)
             before = state
             if self.rng.random() >= env.sticky_action_prob:
                 last = move
             values, _, _ = env._bridge.step(
                 self.inputs[last], env.frame_skip, reads=self.reads, pixels=False
             )
-            state = dict(zip(FIELDS, values, strict=True))
+            state = dict(zip(self.fields, values, strict=True))
             if state["step"] == CLEARED_STEP:
                 return 1000.0 - 4 * (step + 1), True, state
             if (
@@ -289,5 +297,5 @@ class ElevatorPlanner:
                 or state["step"] != PLAYING
                 or state["lives"] < start["lives"]
             ):
-                return -frames_left(start) - DEATH + 10 * (step + 1), False, state
-        return -frames_left(state), True, state
+                return -self.frames_left(start) - DEATH + 10 * (step + 1), False, state
+        return -self.frames_left(state), True, state

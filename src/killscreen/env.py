@@ -11,6 +11,8 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.dkong_conveyor_route import CONVEYOR_SCREEN
+from killscreen.dkong_conveyor_view import ConveyorView, conveyor_feature_count
 from killscreen.dkong_elevator_route import ELEVATOR_SCREEN
 from killscreen.dkong_elevator_view import ElevatorView, elevator_feature_count
 from killscreen.dkong_rivet_route import RIVET_SCREEN
@@ -38,9 +40,11 @@ PRACTICE_SLOTS = 40
 MAZE_MODES = ("maze", "maze_ahead")
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
-    f"{barrels}+{others}" for others in ("rivets", "elevators+rivets") for barrels in _BARREL_SETS
+    f"{barrels}+{others}"
+    for others in ("rivets", "elevators+rivets", "conveyors+elevators+rivets")
+    for barrels in _BARREL_SETS
 )
-DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", *DKONG_JOINED)
+DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", "conveyors", *DKONG_JOINED)
 # The steps the views were made for, where they are not the usual 4 frames: how their games are
 # recorded, trained and played. Checkpoints carry their own.
 VIEW_TIMING = {"frogger": {"frame_skip": 5, "until_ready": True}}
@@ -112,6 +116,7 @@ class KillscreenEnv(gym.Env):
     the barrel screens from level 2 up, and the third's the rivets.
     obs_mode="elevators" is the like for the elevator screen, and with "+elevators+rivets" at
     the end that view is in the Dict too, and the net before the rivets' has its turn there.
+    obs_mode="conveyors" and "+conveyors+elevators+rivets" do the same for the conveyor screen.
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen.
     With obs_mode="text" the observation is a compact text prompt rendered
@@ -209,6 +214,7 @@ class KillscreenEnv(gym.Env):
         )
         self._rivet_view = RivetView()
         self._elevator_view = ElevatorView()
+        self._conveyor_view = ConveyorView()
         self._frogger_view = FroggerView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
@@ -289,7 +295,11 @@ class KillscreenEnv(gym.Env):
             )
         elif self.obs_mode in DKONG_MODES:
             actions = len(self.game.actions)
-            others = {"rivets": rivet_feature_count(), "elevators": elevator_feature_count()}
+            others = {
+                "rivets": rivet_feature_count(),
+                "elevators": elevator_feature_count(),
+                "conveyors": conveyor_feature_count(),
+            }
             views = {
                 mode: others.get(mode) or barrel_feature_count(mode, actions)
                 for mode in self.obs_mode.split("+")
@@ -364,6 +374,8 @@ class KillscreenEnv(gym.Env):
     def _see_dkong(self, state: dict[str, int]) -> np.ndarray | dict[str, np.ndarray]:
         modes, last = self.obs_mode.split("+"), self.game.actions[self._last_action].name
         seen = {}
+        if "conveyors" in modes:
+            seen["conveyors"] = self._conveyor_view.observe(state, last)
         if "elevators" in modes:
             seen["elevators"] = self._elevator_view.observe(state, last)
         if "rivets" in modes:
@@ -374,7 +386,11 @@ class KillscreenEnv(gym.Env):
             seen |= {mode: barrels[: barrel_feature_count(mode, actions)] for mode in barrel_modes}
         if len(modes) == 1:
             return seen[self.obs_mode]
-        own = {RIVET_SCREEN: "rivets", ELEVATOR_SCREEN: "elevators"}.get(state["screen"])
+        own = {
+            RIVET_SCREEN: "rivets",
+            ELEVATOR_SCREEN: "elevators",
+            CONVEYOR_SCREEN: "conveyors",
+        }.get(state["screen"])
         if own in modes:
             turn = modes.index(own) + 1 if seen[own].any() else 0
         else:
@@ -498,6 +514,7 @@ class KillscreenEnv(gym.Env):
             self._dkong_view.forget()
             self._rivet_view.forget()
             self._elevator_view.forget()
+            self._conveyor_view.forget()
             self._dkong_obs = self._see_dkong(state)
         elif self.obs_mode == "frogger":
             self._last_frame = pixels
