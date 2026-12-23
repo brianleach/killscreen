@@ -28,6 +28,7 @@ from killscreen.eval import (
 )
 from killscreen.features import dkong_feature_count, dkong_wide_feature_count, feature_count
 from killscreen.frogger_view import frogger_feature_count
+from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -58,7 +59,16 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide", "rivets", "frogger"],
+        choices=[
+            "pixels",
+            "pixels+ram",
+            "maze",
+            "maze_ahead",
+            "dkong",
+            "dkong_wide",
+            "rivets",
+            "frogger",
+        ],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -237,8 +247,10 @@ def main() -> None:
         if args.obs_mode == "frogger"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
+        else [ahead_feature_count(game_def)]
+        if args.obs_mode == "maze_ahead"
         else [args.stack_frames, obs_h, obs_w],
-        "ram_dim": len(game_def.state_keys()) if args.obs_mode == "pixels+ram" else 0,
+        "ram_dim": len(game_def.feature_fields()) if args.obs_mode == "pixels+ram" else 0,
         "n_actions": len(game_def.actions),
     }
 

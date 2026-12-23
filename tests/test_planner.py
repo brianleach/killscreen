@@ -7,6 +7,7 @@ import pytest
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import feature_count
 from killscreen.maze import Maze
+from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.planner import Planner, follow
 
 GAME = resolve_game("pacman")
@@ -178,7 +179,11 @@ def test_every_load_runs_its_frame_holding_the_live_action():
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
-def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
+@pytest.mark.parametrize(
+    ("view", "values"),
+    [("maze", feature_count(GAME)), ("maze_ahead", ahead_feature_count(GAME))],
+)
+def test_plan_games_writes_rows_pretrain_can_read(tmp_path, view, values):
     import importlib.util
 
     import numpy as np
@@ -187,9 +192,17 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path):
     spec = importlib.util.spec_from_file_location("plan_games", path)
     plan_games = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plan_games)
-    plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, policy=None, policy_share=0.0)
+    plan_games.play(
+        3,
+        game="pacman",
+        out=tmp_path,
+        max_steps=12,
+        policy=None,
+        policy_share=0.0,
+        maze_view=view,
+    )
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
-    assert rows["maze"].shape == (12, feature_count(GAME))
+    assert rows[view].shape == (12, values)
     assert len(rows["actions"]) == 12
     assert len(rows["states"]) == 13
     assert rows["actions"].any()

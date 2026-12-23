@@ -11,6 +11,9 @@ up to the next lost life, and the actor always copies the recorded action. The s
 actor and critic are each the ones that did best on the held-out games. --rivet-screen
 trains one for the rivet screen in the same way, from its rows of the same games.
 
+A folder with a `learn.npy` is a part of a game: only its rows marked True teach the actor, and
+none teach the critic, as what followed is not known.
+
 Frogger's view also comes from the saved states. Its scores are chances to get home, so
 moves are worth much less apart than Pac-Man's: see --score-temperature.
 """
@@ -99,6 +102,8 @@ def load_game_rows(
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
     level = np.array([s["level"] for s in states[:-1]])
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
+    rows["whole"] = np.full(len(level), "learn" not in rows)
+    rows.setdefault("learn", np.ones(len(level), dtype=bool))
     if rivet_screen:
         if "held" not in rows:
             raise SystemExit(f"{folder} was recorded without the held actions the rivet view needs")
@@ -138,6 +143,12 @@ def action_targets(actions: torch.Tensor, scores: torch.Tensor, temperature: flo
     return torch.where(scored.any(1, keepdim=True), shared, chosen)
 
 
+def batch_parts(shares: list[float], batch: int) -> list[int]:
+    """How many rows of a batch come from each part, adding up to `batch`."""
+    edges = np.round(np.cumsum([0.0, *shares]) / sum(shares) * batch).astype(int)
+    return np.diff(edges).tolist()
+
+
 def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
     found = {g["downscale"].item() for g in games}
     if len(found) != 1:
@@ -158,6 +169,12 @@ def stack_index(rows: torch.Tensor, first: torch.Tensor) -> torch.Tensor:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--examples", type=Path, nargs="+", required=True)
+    parser.add_argument(
+        "--shares",
+        type=float,
+        nargs="+",
+        help="part of each batch drawn from each --examples folder (default: by their rows)",
+    )
     parser.add_argument("--holdout", nargs="+", required=True, help="games kept for testing")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--resume", type=Path, help="checkpoint to start from")
@@ -188,7 +205,12 @@ def main() -> None:
     torch.manual_seed(args.seed)
     game = resolve_game(args.game)
 
-    folders = sorted(p.parent for root in args.examples for p in root.glob("*/actions.npy"))
+    if args.shares and len(args.shares) != len(args.examples):
+        raise SystemExit("--shares needs one number for each --examples folder")
+    found = sorted(
+        (p.parent, i) for i, r in enumerate(args.examples) for p in r.glob("*/actions.npy")
+    )
+    folders = [f for f, _ in found]
     missing = set(args.holdout) - {f.name for f in folders}
     if missing:
         raise SystemExit(f"no such game: {sorted(missing)}")
@@ -201,14 +223,15 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     # A saved dkong.npy holds an old view, so the rivets come first.
-    kinds = ("maze", "rivets", "dkong", "frogger")
+    kinds = ("maze_ahead", "maze", "rivets", "dkong", "frogger")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(
             f"examples mix {feature_kind}-view games and frame games: train on one kind"
         )
     dkong = feature_kind in ("rivets", "dkong")
-    columns = ("actions", "scores", "returns", "live", "level", *(("weight",) if dkong else ()))
+    columns = ("actions", "scores", "returns", "live", "level", "learn", "whole")
+    columns += ("weight",) if dkong else ()
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
@@ -221,12 +244,23 @@ def main() -> None:
         temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 4.0)
         data["targets"] = action_targets(data["actions"], data["scores"], temperature)
     scored = data["scores"].isfinite().any(1)
-    use = data["live"] & (scored | (not args.scored_only))
+    use = data["live"] & data["learn"] & (scored | (not args.scored_only))
     train_rows = torch.nonzero(use & ~test).squeeze(1)
-    test_rows = torch.nonzero(data["live"] & test).squeeze(1)
+    test_rows = torch.nonzero(data["live"] & data["learn"] & test).squeeze(1)
     if not len(train_rows):
         raise SystemExit("no steps to train on: --scored-only needs games from plan_games.py")
     print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
+    pools, parts = [train_rows], [args.batch]
+    if args.shares:
+        part = np.concatenate(
+            [np.full(len(g["live"]), i) for g, (_, i) in zip(games, found, strict=True)]
+        )
+        part = torch.from_numpy(part).to(device)[train_rows]
+        pools = [train_rows[part == i] for i in range(len(args.examples))]
+        parts = batch_parts(args.shares, args.batch)
+        for folder, pool in zip(args.examples, pools, strict=True):
+            if not len(pool):
+                raise SystemExit(f"no steps to train on in {folder}")
 
     meta = {
         "game": args.game,
@@ -271,10 +305,11 @@ def main() -> None:
     def keep_best(update: int) -> None:
         with torch.no_grad():
             logits = torch.cat([model.actor(batch(rows)) for rows in test_rows.split(4096)])
-            values = torch.cat([model.get_value(batch(rows)) for rows in test_rows.split(4096)])
+            whole = test_rows[data["whole"][test_rows]]
+            values = torch.cat([model.get_value(batch(rows)) for rows in whole.split(4096)])
         losses = {
             "actor": policy_loss(logits, test_rows).item(),
-            "critic": ((values - data["returns"][test_rows]) ** 2).mean().item(),
+            "critic": ((values - data["returns"][whole]) ** 2).mean().item(),
         }
         for part, loss in losses.items():
             if loss < best_loss[part]:
@@ -314,10 +349,17 @@ def main() -> None:
         keep_best(0)
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
-        rows = train_rows[torch.randint(len(train_rows), (args.batch,), device=device)]
+        rows = torch.cat(
+            [
+                pool[torch.randint(len(pool), (n,), device=device)]
+                for pool, n in zip(pools, parts, strict=True)
+            ]
+        )
         obs = batch(rows)
         actor_loss = policy_loss(model.actor(obs), rows)
-        value_loss = 0.5 * ((model.get_value(obs) - data["returns"][rows]) ** 2).mean()
+        whole = data["whole"][rows]
+        errors = (model.get_value(obs) - data["returns"][rows]) ** 2
+        value_loss = 0.5 * (errors * whole).sum() / whole.sum().clamp_min(1)
         optimizer.zero_grad()
         (actor_loss + 0.5 * value_loss).backward()
         nn.utils.clip_grad_norm_(model.actor.parameters(), 0.5)

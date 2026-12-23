@@ -108,8 +108,10 @@ Examples come from the ROM, so keep them out of the repository too.
 `obs_mode="maze"` (`killscreen.features`) replaces the screen with a vector read from
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
-`train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
-Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
+`obs_mode="maze_ahead"` (`killscreen.pacman_ahead`, Pac-Man only) adds how each direction
+holds up when many paths are played against the ghosts' own rules, and when the ghosts will
+next turn round. `train_ppo.py` and `eval_policy.py` accept both. `obs_mode="dkong"` does the
+same for Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will be over the
 next ladder, `obs_mode="rivets"` is for the rivet screen that ends level 1, and
 `obs_mode="dkong+rivets"` or `"dkong_wide+rivets"` gives both screens (see
 [Donkey Kong](#donkey-kong-second-game)).
@@ -155,6 +157,25 @@ verified MAME 0.289 API notes.
 
 ## Results (Pac-Man)
 
+**Final test, December 23, 2026.** The best agent was played once on 100 games it had never
+seen (seeds 50000-50099, sticky actions 0.25, start delay 0-30). It cleared level 1 in 98,
+level 2 in 66, level 3 in 35, level 4 in 19 and level 5 in 9. The mark set beforehand was 50
+level 2 clears. It copied the planner from the `maze_ahead` view; no reinforcement
+learning made it. The agent before it, `maze3`, is compared on its own final test and on 600
+practice games that both played:
+
+| agent | seeds | games | level 1 cleared | level 2 cleared | level 3 cleared | level 2 with 2+ lives | level 1 without dying | mean score |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `maze3`, final test | 70000-70099 | 100 | 96 | 38 | | 63 | 17 | 6,803 |
+| **new agent, final test** | 50000-50099 | 100 | 98 | **66** | 35 | 73 | 25 | 9,370 |
+| `maze3`, practice games | 99000-99599 | 600 | 553 | 190 | 26 | 344 | 88 | 6,403 |
+| new agent, practice games | 99000-99599 | 600 | 588 | 386 | 173 | 454 | 181 | 8,953 |
+
+The two final tests are different games; the practice rows are the same ones. What the gain
+came from is under [December 23](#december-23-showing-where-the-ghosts-will-go).
+
+The results below are from December 21, 2026 and earlier.
+
 PPO rows: greedy policy, 100 games, with sticky actions (0.25) and start delays
 (0-30) on; ± is the standard error (`eval_policy.py --sticky-action-prob 0.25
 --start-delay-max-frames 30 --seeds 30000-30099`). No gate uses these seeds. The
@@ -177,32 +198,33 @@ Dots count level 1 only, at most 244 a game.
 | the same run at 4.0M steps | 3,136 ± 49 | 239.9 | 42 of 100 |
 | same settings, 5.0M more steps | 3,813 ± 76 | 241.4 | 73 of 100 |
 | the same run at 10.0M steps | 4,867 ± 83 | 243.1 | 91 of 100 |
-| **best so far**: maze view, copied the planner, three correction rounds | 6,280 ± 213 | 243.1 | 88 of 100 |
+| maze view, copied the planner, three correction rounds (`maze3`) | 6,280 ± 213 | 243.1 | 88 of 100 |
 | that agent, 2.0M steps of PPO | 6,169 ± 182 | 243.6 | 93 of 100 |
 | second PPO run, 10M steps with practice starts | 6,813 ± 213 | 242.4 | 97 of 100 |
 
-"Best" here goes by the lives an agent keeps, which this table does not show. Games out
+The lives an agent keeps, which this table does not show, are what set `maze3` apart. Games out
 of 100 on seeds 70000-70099, same settings:
 
 | agent | level 2 with 2+ lives | level 1 cleared | without dying | level 2 cleared | score |
 |---|---:|---:|---:|---:|---:|
 | best screen agent (the 91-clear row above) | 0 | 82 | 0 | 0 | |
 | maze view, copied the planner | 30 | 69 | 2 | 4 | 4,622 ± 140 |
-| **after three correction rounds** | 63 | 96 | 17 | 38 | 6,803 ± 211 |
+| after three correction rounds (`maze3`) | 63 | 96 | 17 | 38 | 6,803 ± 211 |
 | that agent, 2.0M steps of PPO | 47 | 90 | 6 | 23 | 6,084 ± 181 |
 | second PPO run, 10M steps with practice starts | 64 | 95 | 15 | 32 | 6,495 ± 198 |
 
-Headline metric: highest level reached. The champion reaches level 2 in 9% of
+Metric of the gate: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
 "Champion" is the gate's word for that checkpoint. The maze-view agents came later and
 were never gated against it. The `ppo_maze` reports compare each PPO checkpoint with
 `maze3` (the copy the run started from, saved in that separate worktree as
 `checkpoints/pacman_clear_champion.pt`, which is why the reports show the champion's
 file name). Three of them promote a checkpoint on the gate's 20 games, a gain the
-100-game tests below did not show. The furthest any agent has got in these 100-game
-tests is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
+100-game tests below did not show. The furthest any agent got in these 100-game
+tests to December 21 is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
 locally and gitignored; gate comparisons are tracked in `reports/`. The best local
-maze-view checkpoint is `checkpoints/pacman_best_maze.pt` (a copy of `maze3`); the
+checkpoint is `checkpoints/pacman_ahead_best.pt`, the December 23 agent. `maze3` is
+`checkpoints/pacman_best_maze.pt`; the
 second PPO run's best is `checkpoints/ppo_maze_practice/step_9996288.pt` (also copied
 to `checkpoints/pacman_best_rl.pt`).
 
@@ -228,7 +250,7 @@ better than the champion's 9.
 
 ### What was tried (to December 21, 2026)
 
-Pac-Man training is paused here. In order:
+In order:
 
 - **Observation.** The 84x84 view used to keep single pixels, which left out 180 of
   the 244 dots. It now averages them. A small network located the
@@ -331,6 +353,50 @@ never reached earlier steps. This affects the first agent and every LLM and
 Donkey Kong number below. The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
 
+### December 23: showing where the ghosts will go
+
+- **What was missing.** On 50,018 planned steps `maze3` picked 995 moves that lead to a death
+  the planner could avoid, and in 97% of them the maze view called the move safe.
+- **The `maze_ahead` view.** It keeps the maze view and adds 18 values. Every path Pac-Man can run
+  for the next 24 tiles is played against the ghosts' own known rules: their targets, the order
+  they prefer turns in, their speeds, and the clock that turns them round. For each direction
+  the view gives the share of paths alive after 12 and after 24 tiles, the longest, and the most
+  dots a surviving one eats. The last two values say whether the ghosts scatter and how long until that
+  changes.
+- **What it knows that a player could not.** It is computed from the game's memory, not from the
+  screen. Two clocks in it are exact, and no player can see them: the one for the turn-round
+  (`mode_timer`) and the time the ghosts stay frightened (`energizer_timer`, which the maze
+  view has too). How much either helps on its own was not tested.
+- **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
+  Pac-Man does not speed up while they are frightened, and every turn he tries works, although
+  sticky actions sometimes repeat the last move. From level 6 on it has Blinky speed up later
+  than the game does: it keeps level 5's counts of 40 and 20 dots, where the game's table goes
+  on to 50 and 25 and beyond. Its frightened time is wrong from level 19 and Pac-Man's speed
+  from level 21, which no game here has reached.
+- **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
+  (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
+  and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
+  in 92% of 12,175 cases after 16 frames and in 57% of 7,674 after 256 frames, about the
+  length of a run; it was on that tile or the next in 96% and 78%. About 3% were four to six
+  tiles off after 16 frames: the real ghost took another turn at the first junction than the
+  view expected. The game is known to choose a ghost's turn a tile before it gets there, and
+  the view chooses on arrival. Ghosts in the house at the start were not counted, stretches
+  cut short by a death, an energizer or a new level were left out, and the two ends of the
+  tunnel counted as far apart (under 3% of cases). On the first step after a reset, a lost
+  life or a new level no heading is known yet and the view takes every ghost to have come in
+  going up: in the 22 such cases a ghost was where it expected in 3. The script is not in
+  the repository.
+- **The gain came from the view.** The same network was copied from the same 789 planner games
+  with each view. On seeds 99000-99299 the old view (`maze4`) cleared level 2 in 96 of 300
+  games and the new one in 192; `maze3` got 99. Level 3 was cleared in 19, 87 and 12.
+- **It did not come from corrections.** Games were restarted 2, 4 or 8 seconds before a death or
+  late in a level, with the agent playing 80% and the planner labelling every step. With 1,631
+  of these stretches the agent cleared level 2 in 197 of the same 300 games, 5 more than without
+  them (95% interval -17 to +27). That is the agent in the final test. After a second round,
+  2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
+  corrected got 189 and `maze3` 91.
+- **No reinforcement learning.** The agent only copies the planner. PPO from it has not been tried.
+
 ### Reproducing the maze-view agent
 
 The correction rounds and the PPO run used these commands (the `data/plans` tree is
@@ -376,8 +442,13 @@ uv run python scripts/eval_policy.py --policy checkpoints/teach/maze3.pt \
     --max-steps 30000 --workers 26 --out runs/maze3_70000.json
 ```
 
-The recorded rounds started from `maze0c.pt` after the maze-view fixes. The local
-best checkpoint, `checkpoints/pacman_best_maze.pt`, is a copy of `maze3.pt`.
+The recorded rounds started from `maze0c.pt` after the maze-view fixes.
+`checkpoints/pacman_best_maze.pt` is a copy of `maze3.pt`.
+
+The December 23 agent cannot be made again from this repository alone: the scripts that
+restarted games before deaths and worked out the new values for the 789 old games are not in
+it. `plan_games.py --maze-view maze_ahead` records new games with the view, and `pretrain.py`
+trains on them with the settings above. No agent has been trained on games recorded that way.
 
 ## Determinism, sticky actions, and start delays
 
@@ -984,7 +1055,7 @@ first wave in 4 of them.
 `pixels+ram`, `maze` and `text`. No agent has been trained on it. A random policy scores
 653 ± 52 over 20 games and never clears a level.
 
-- **The best Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
+- **An earlier Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
   6,504 ± 428 over 20 games (seeds 63000-63019), clears level 1 in all of them and level 2 in
   10. One game reached level 5.
 - **Four mazes.** The maze view follows the game from one to the next.
@@ -998,8 +1069,8 @@ first wave in 4 of them.
 
 ## Known limitations
 
-- **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
-  usually loses a life on every board. Level 256 takes 255 of them.
+- **The kill screen is far off.** The best Pac-Man agent clears level 2 in 66 of 100 games and
+  level 5 in 9. None of those games got past level 6. Level 256 takes 255 of them.
 - **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
   and PPO work from any game file. The maze view, text view and planner need a tilemap maze
   with dots and ghosts, and use Pac-Man's field names.

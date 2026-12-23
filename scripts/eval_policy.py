@@ -71,7 +71,7 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide", "frogger"],
+        choices=["pixels", "pixels+ram", "maze", "maze_ahead", "dkong", "dkong_wide", "frogger"],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
