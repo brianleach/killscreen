@@ -532,7 +532,7 @@ Verified API details (0.289):
   Coily follows his rule, and a quarter of the inputs are not read (fixed at 0.25 there,
   whatever the env is given). Times in the air by round and kind were read from the game frame
   by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
-  the bottom row were followed as well (3 of 832 after), but 154 of 773 side walkers in the
+  the bottom row were followed as well (after: 3 of 832 in the air, 9 of 491 standing), but 154 of 773 side walkers in the
   air were: their two hops start alike and they turn back at the edges. A view takes about
   10 ms of CPU.
 - `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
@@ -572,7 +572,8 @@ Verified API details (0.289):
   less than the worst one. Squared error on the scores made copies that waited forever.
 - Forecast faults cost the most: hops start 2 frames after the input, inputs not read a
   quarter of the time turn a last way out into a death, and balls on the bottom row hop off it
-  sideways. Counting the unread inputs alone took level 1 clears from 78 to 96 of 100.
+  sideways. Counting the unread inputs, with
+  waits of 4 frames for 12, took level 1 clears from 78 to 96 of 100 (at most 3,000 choices).
 - Copies take far longer over level 2 than the planner (a median of 1,387 choices against 360
   in round 8, for the first copy) and lose lives in that time. In 30 games of the last copy
   (seeds 267500-267529) nearly every lost life began with a hop the view gave 0.9 or better; the

@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 710 tests; some need the ROMs or torch
+uv run pytest                          # 714 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -733,6 +733,9 @@ instead of one every 4 frames.
 uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
     --out data/qbert_plans --max-steps 8000
 ```
+
+The recorded games the agent copied stop when level 3 starts; the script now goes on to the end
+of level 3.
 
 - **An agent copied it.** On seeds 63200-63399, with sticky actions 0.25 and start delays of 0-30
   frames, it cleared level 1 (four rounds) in 195 of 200 games, 164 of them with two or more lives,
