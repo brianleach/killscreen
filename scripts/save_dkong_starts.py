@@ -6,7 +6,7 @@ the game's memory: never commit them.
 
 Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/save_dkong_starts.py \
-      --policy checkpoints/dkong_champion.pt --seeds 250000-250299 --out data/dkong_starts
+      --policy checkpoints/dkong_champion.pt --seeds 250000-250249 --out data/dkong_starts
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def play(policy: str, seed: int, out: Path, leads: tuple[int, ...], *, rivets: b
             state = env.last_state
             if in_play(before) and len(life) == any_step:
                 keep(step, "any")
-            if state["level"] > 1 or (state["screen"] != 1 and not rivets):
+            if state["screen"] != before["screen"] and (before["screen"] == 4 or not rivets):
                 break
             if state["lives"] < before["lives"]:
                 for lead in leads:

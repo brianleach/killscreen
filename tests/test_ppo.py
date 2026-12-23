@@ -347,27 +347,38 @@ def test_train_learns_from_the_float_vector_the_env_gave(monkeypatch):
 
 
 def test_critic_warmup_leaves_the_actor_alone():
-    def actor(warmup):
-        _VectorEnv.given = []
-        config = PPOConfig(
-            total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=warmup
-        )
-        first = {}
-        model = train(
-            lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
-            config,
-            on_checkpoint=lambda step, model, _: first.setdefault(
-                step, model.actor[1].weight.detach().clone()
-            ),
-            checkpoint_every=4,
-        )
-        return first[4], model.actor[1].weight.detach(), model.critic
-
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=1
+    )
+    after = {}
+    train(
+        lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
+        config,
+        on_checkpoint=lambda step, model, _: after.setdefault(
+            step, model.actor[1].weight.detach().clone()
+        ),
+        checkpoint_every=4,
+    )
     torch.manual_seed(1)
     start = ActorCritic(_VectorEnv.observation_space, 2)
-    after_one, after_two, _ = actor(1)
-    torch.testing.assert_close(after_one, start.actor[1].weight.detach())
-    assert not torch.equal(after_two, after_one)
+    torch.testing.assert_close(after[4], start.actor[1].weight.detach())
+    assert not torch.equal(after[8], after[4])
+
+
+class _ClearedEnv(_VectorEnv):
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 3, False, info | {"cleared": 1, "lives": 2}
+
+
+def test_episode_records_carry_the_envs_clears_and_lives():
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=4, num_steps=4, num_minibatches=1, device="cpu")
+    records = []
+    train(lambda: gym.vector.SyncVectorEnv([_ClearedEnv]), config, log_fn=records.append)
+    episodes = [record for record in records if record["type"] == "episode"]
+    assert [(episode["cleared"], episode["lives"]) for episode in episodes] == [(1, 2)]
 
 
 class _IdleEnv(_VectorEnv):

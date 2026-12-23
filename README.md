@@ -11,7 +11,7 @@ its Lua scripting API.
 
 The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
 agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-only),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-and-planner),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -123,7 +123,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "frogger" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -135,6 +135,7 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives on the barrels
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
 scripts/join_nets.py             Donkey Kong: a barrel net and a rivet net as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
@@ -459,10 +460,53 @@ sequential gameplay evals.
 
 ## Donkey Kong (second game)
 
-The best agent clears the first screen in **79 of 100 games** it had never played: 59 with
-two or more lives left and 37 without losing one. The mark set before training was 60. A
-second net plays the rivet screen that ends level 1. Together they cleared level 1 in 49 of
-100 new games, one short of the mark of 50 (see [The rivet screen](#the-rivet-screen)).
+The best agent clears the first screen in **99 of 100 games** it had never played (Dec 22, 2026,
+evening): 95 with two or more lives left and 67 without losing one. The mark set before training
+was 85. It plays that screen only. A second net plays the rivet screen that ends level 1. With
+the first barrel agent it cleared level 1 in 49 of 100 new games, one short of the mark of 50
+(see [The rivet screen](#the-rivet-screen)). The new barrel agent has not been tested on level 1
+as a whole.
+
+| agent | seeds | games | first screen cleared | two or more lives | no life lost |
+|---|---|---:|---:|---:|---:|
+| first agent, practice | 95100-95299 | 200 | 157 | 128 | 83 |
+| new agent, practice | 95100-95299 | 200 | 192 | 177 | 135 |
+| new agent, choosing between checkpoints | 97000-97299 | 300 | 295 | 278 | 211 |
+| **new agent, final test** | 96000-96099 | 100 | **99** | 95 | 67 |
+
+The agents play greedily and alone, with sticky actions 0.25 and a start delay of 0-30
+frames. Each of these games ran in a new MAME process and stopped once the screen was cleared.
+Ten checkpoints played the practice games and three of them the next 300, where the ones at
+5.06M, 4.05M and 2.53M steps cleared 295, 289 and 288. The final test was run once. It cost 39
+lives.
+
+The new agent started as the first one and was trained further with PPO. Three things changed at
+once, so how much each one helped is not known:
+
+- **It sees when barrels arrive.** `obs_mode="dkong_wide"` adds when barrels will pass over the
+  ladders ahead and reach Mario, what each barrel is doing, and the throw Kong is making.
+- **It knows a wild barrel before a player can.** The view reads Kong's throw from the game's
+  memory. A wild barrel is marked there as the throw starts, 48 frames (12 steps) before Kong
+  lets it go, and on the screen that throw looks like any other until then. Played with
+  Kong's values set to zero, the agent cleared 96 of the practice games 95100-95199, as many
+  as with them (98 with only the kind of barrel hidden). Training without them was not tried.
+- **It practises just before lost lives.** 80% of the training episodes start from a saved game.
+  About half of those are from 250 games of the first agent: two thirds from 20, 30 or 45 steps
+  before it lost a life, the rest from random steps. The others are from 15 to 45 steps before
+  the agent in training lost one itself. The other 20% are whole games, which after the first
+  8 of an env start from one of those 8 saved beginnings with a new start delay.
+- **A lost life or a clear is paid at once,** not when the game's counters change.
+
+The run stopped at 5.3M of 6M planned steps, when the disk for temporary files ran out of file
+slots. In training it had cleared about 93% of its whole games from 3.3M steps and 95-97% from
+4.2M, so it was not resumed.
+
+**It is a level 1 agent.** On the barrel screens of later levels the first agent cleared 8 of 40
+practice starts on level 2 and none on levels 3 to 5. The new one has not been measured there.
+
+### The first agent (Dec 22, 2026, morning)
+
+It cleared the first screen in 79 of 100 games in its own final test. The mark was 60.
 
 | agent | games | first screen cleared | two or more lives | no life lost |
 |---|---:|---:|---:|---:|
@@ -471,8 +515,7 @@ second net plays the rivet screen that ends level 1. Together they cleared level
 | PPO from that copy (6M steps), practice seeds | 300 | 245 | 199 | 111 |
 | **the same agent, final test** | 100 | **79** | 59 | 37 |
 
-The agents play greedily and alone, with sticky actions 0.25 and a start delay of 0-30
-frames. The practice seeds, 91000-91299, picked the checkpoint. The final test is seeds
+The practice seeds, 91000-91299, picked the checkpoint. The final test is seeds
 70000-70099, run once with `eval_policy.py --workers 24 --max-steps 30000`. The copy was
 measured with the prototype's player, which gave the PPO agent 236 on the practice seeds.
 
@@ -485,13 +528,13 @@ measured with the prototype's player, which gave the PPO agent 236 on the practi
 - **The planner sees the game's luck.** A save state holds the random number, so its tries
   show which barrels will come down a ladder. With that hidden it cleared 41 of 48 games
   instead of 48, but copies trained on those games were no better.
-- **Most lives are lost at the ladder at x=91** on the fourth girder.
+- **It lost most lives at the ladder at x=91** on the fourth girder.
 
 ### The rivet screen
 
 Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over
 them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels
-(the agent above), another the rivets, saved as one checkpoint. On the final test, seeds
+(here the first agent), another the rivets, saved as one checkpoint. On the final test, seeds
 30000-30099, run once:
 
 | | of 100 games |
@@ -509,7 +552,9 @@ The net copied a look-ahead planner for this screen and was then trained with PP
 steps. The training ran from prototype scripts. The code here plays their nets the same. Its
 `rivets` view has since grown from 214 to 377 values: what the game itself notes for each
 fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one. A shorter
-net still plays, and `--resume` widens it with the same play.
+net still plays, and `--resume` widens it with the same play. The
+prototype first trained the critic alone, which is now `--critic-warmup`, and here each life is
+an episode of its own.
 
 ```sh
 uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
@@ -618,7 +663,7 @@ still work, because `pretrain.py` works the view out from their saved RAM states
 ### Training it
 
 Record games with the look-ahead planner, copy them, then run PPO on the barrel screen
-alone. The agent above also copied the three correction rounds, and its copying and PPO
+alone. The first agent also copied the three correction rounds, and its copying and PPO
 ran from a prototype script with the same view, reward and PPO settings. The full run has not been
 repeated with these commands:
 
@@ -642,6 +687,28 @@ uv run python scripts/eval_policy.py --game dkong --workers 24 \
     --policy checkpoints/ppo_dkong_route/step_5996544.pt --seeds 90000-90099 \
     --sticky-action-prob 0.25 --start-delay-max-frames 30
 ```
+
+The new agent was trained with these commands, from the first agent's checkpoint:
+
+```sh
+uv run python scripts/save_dkong_starts.py --seeds 250000-250249 --out data/dkong_starts \
+    --policy checkpoints/ppo_dkong_route/step_5996544.pt
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode dkong_wide \
+    --barrel-screen --starts data/dkong_starts --start-prob 0.8 \
+    --resume checkpoints/ppo_dkong_route/step_5996544.pt \
+    --num-envs 12 --num-steps 680 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --critic-warmup 5 --life-loss-ends-return --checkpoint-every 500000 \
+    --no-gate --run-name ppo_dkong_wide
+
+uv run python scripts/eval_policy.py --game dkong --workers 20 \
+    --policy checkpoints/ppo_dkong_wide/step_5059200.pt --seeds 95100-95119 \
+    --sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps 30000
+```
+
+As many workers as seeds gives each game its own MAME process, as in the tables. If `/tmp` is
+small or crowded, set `TMPDIR` to a folder on disk before a long run.
 
 `plan_games.py --policy` lets a checkpoint play part of each game while the planner
 records what it should have done, as for Pac-Man. `--barrel-screen` pays for progress
@@ -705,11 +772,11 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 - **Not done:** no view of its own for `obs_mode`, no planner, no text view, and the reward
   weights are untested. Only the first screen was cleared in play, once.
 
-## Frogger (environment only)
+## Frogger (environment and planner)
 
-`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
-has been trained on it. A random policy scores 19.5 ± 2.1 over 20 games and never leaves the
-road.
+`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels`, `pixels+ram` and a view of
+its own, `obs_mode="frogger"`. No agent has been trained on it. A random policy scores
+19.5 ± 2.1 over 20 games and never leaves the road.
 
 - **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
   car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
@@ -721,7 +788,22 @@ road.
   variety.
 - **No kill screen was found.** With the level written into memory, 255 goes to 0 and the game
   plays on.
-- **Not done:** no Frogger view for `obs_mode`, no planner, no text view, and the reward weights
+- **One decision per hop.** With `until_ready=True` a step lasts until the frog can hop again:
+  10 frames for a hop, 5 for waiting, and all of a death or a trip home.
+- **The planner clears level after level.** `killscreen.frogger_planner` works out where every
+  lane will be, then the chance to get home from every place and time, sticky actions included.
+  On seeds 64000-64019, which were also used to find its faults, it cleared levels 1 to 5 in 20
+  of 20 games, where they were stopped, and lost 6 frogs for 500 brought home. On seeds
+  65000-65099, played to the end of level 4, it cleared all four levels in 100 of 100 games and
+  lost 7 frogs for 2,000 brought home (4 to snakes, 2 to the otter, 1 to traffic).
+  It reads the game's memory, so this is a teacher's result, not an agent's.
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 65000-65099 \
+    --out data/frogger_plans --workers 2
+  ```
+- **Not done:** no text view, nothing trained from the recorded games, `pretrain.py`,
+  `train_ppo.py` and `eval_policy.py` do not know this view's timing yet, and the reward weights
   are untested.
 
 ## Centipede (environment only)
