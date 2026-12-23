@@ -37,6 +37,9 @@ class PPOConfig:
     # Cut returns at every lost life, so dying costs all that could still be
     # earned. The env plays on; it must report "lives" in its infos.
     life_loss_ends_return: bool = False
+    # Updates at the start that train the critic alone, for resumed weights whose critic
+    # learned another reward.
+    critic_warmup: int = 0
     seed: int = 1
     device: str = "auto"
 
@@ -239,6 +242,9 @@ def train(
     # rows are not real transitions and must not be trained on.
     buf_is_reset = np.zeros((config.num_steps, num_envs), dtype=bool)
     done = np.zeros(num_envs, dtype=bool)
+    # Envs may mark observations where no move counts with "idle" in their infos. Those rows
+    # are not trained on either.
+    idle = np.zeros(num_envs, dtype=bool)
 
     for update in range(1, n_updates + 1):
         if config.anneal_lr:
@@ -258,10 +264,12 @@ def train(
             buf_actions[step] = action.cpu()
             buf_logprobs[step] = logprob.cpu()
             buf_values[step] = value.cpu()
-            buf_is_reset[step] = done
+            buf_is_reset[step] = done | idle
 
             next_obs, reward, terminations, truncations, infos = env.step(action.cpu().numpy())
             done = np.logical_or(terminations, truncations)
+            if "idle" in infos:
+                idle = infos["idle"].astype(bool)
             buf_rewards[step] = torch.as_tensor(reward, dtype=torch.float32)
             return_ends = done
             if config.life_loss_ends_return:
@@ -318,6 +326,10 @@ def train(
                     "length": int(ep_lengths[i]),
                     "practice_start": bool(practice_start[i]),
                 }
+                if "cleared" in infos:
+                    record["cleared"] = int(infos["cleared"][i])
+                if "lives" in infos:
+                    record["lives"] = int(infos["lives"][i])
                 if log_fn is not None:
                     log_fn(record)
                 ep_returns[i] = 0.0
@@ -352,8 +364,9 @@ def train(
         flat_advantages = advantages.reshape(-1)
         flat_returns = returns.reshape(-1)
 
-        pg_losses, v_losses, entropy_losses = [], [], []
+        pg_losses, v_losses, entropy_losses, kls = [], [], [], []
         indices = np.flatnonzero(~buf_is_reset.reshape(-1))
+        explained = 1 - (flat_advantages[indices].var() / flat_returns[indices].var()).item()
         for _ in range(config.update_epochs):
             np.random.shuffle(indices)
             for mb in np.array_split(indices, config.num_minibatches):
@@ -375,7 +388,9 @@ def train(
                 pg_loss = torch.max(pg_loss1, pg_loss2).mean()
                 v_loss = 0.5 * ((newvalue - flat_returns[mb].to(device)) ** 2).mean()
                 entropy_loss = entropy.mean()
-                loss = pg_loss - config.ent_coef * entropy_loss + config.vf_coef * v_loss
+                loss = config.vf_coef * v_loss
+                if update > config.critic_warmup:
+                    loss = loss + pg_loss - config.ent_coef * entropy_loss
                 optimizer.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
@@ -383,6 +398,7 @@ def train(
                 pg_losses.append(pg_loss.item())
                 v_losses.append(v_loss.item())
                 entropy_losses.append(entropy_loss.item())
+                kls.append((ratio - 1 - logratio).mean().item())
 
         stats = {
             "type": "update",
@@ -391,6 +407,8 @@ def train(
             "pg_loss": float(np.mean(pg_losses)),
             "v_loss": float(np.mean(v_losses)),
             "entropy": float(np.mean(entropy_losses)),
+            "kl": float(np.mean(kls[-config.num_minibatches :])),
+            "explained_variance": explained,
             "mean_return": float(np.mean(recent_returns)) if recent_returns else 0.0,
             "mean_score": float(np.mean(recent_scores)) if recent_scores else 0.0,
             "mean_highest_level": float(np.mean(recent_levels)) if recent_levels else 0.0,
@@ -443,9 +461,20 @@ def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict[s
     return model, meta
 
 
+def widen_inputs(state_dict: dict[str, Any], size: int) -> dict[str, Any]:
+    """Weights of a vector-view model for a view with values added at the end. The new
+    inputs start at zero weight, so it plays the same until it is trained."""
+    wide = dict(state_dict)
+    for name in ("actor.0.fc.0.weight", "critic.0.fc.0.weight"):
+        weight = wide[name]
+        added = weight.new_zeros(weight.shape[0], size - weight.shape[1])
+        wide[name] = torch.cat([weight, added], dim=1)
+    return wide
+
+
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
-    if meta["obs_mode"] in ("maze", "dkong"):
+    if meta["obs_mode"] in ("maze", "dkong", "dkong_wide"):
         return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)

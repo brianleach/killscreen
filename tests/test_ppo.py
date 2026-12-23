@@ -282,3 +282,55 @@ def test_train_learns_from_the_float_vector_the_env_gave(monkeypatch):
     )
     train(lambda: gym.vector.SyncVectorEnv([_VectorEnv]), config)
     assert sorted(trained) == pytest.approx(_VectorEnv.given[:8])
+
+
+def test_critic_warmup_leaves_the_actor_alone():
+    def actor(warmup):
+        _VectorEnv.given = []
+        config = PPOConfig(
+            total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=warmup
+        )
+        first = {}
+        model = train(
+            lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
+            config,
+            on_checkpoint=lambda step, model, _: first.setdefault(
+                step, model.actor[1].weight.detach().clone()
+            ),
+            checkpoint_every=4,
+        )
+        return first[4], model.actor[1].weight.detach(), model.critic
+
+    torch.manual_seed(1)
+    start = ActorCritic(_VectorEnv.observation_space, 2)
+    after_one, after_two, _ = actor(1)
+    torch.testing.assert_close(after_one, start.actor[1].weight.detach())
+    assert not torch.equal(after_two, after_one)
+
+
+class _IdleEnv(_VectorEnv):
+    """After the third step of an episode no move counts for two steps."""
+
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 9, False, info | {"idle": int(self.t in (4, 5))}
+
+
+def test_train_skips_idle_rows(monkeypatch):
+    trained = []
+    original = ActorCritic.get_action_and_value
+
+    def spy(self, obs, action=None):
+        if action is not None:
+            trained.extend(obs[:, 0].tolist())
+        return original(self, obs, action)
+
+    monkeypatch.setattr(ActorCritic, "get_action_and_value", spy)
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=8, update_epochs=1, num_minibatches=1, device="cpu"
+    )
+    train(lambda: gym.vector.SyncVectorEnv([_IdleEnv]), config)
+    # Reset shows value 0; steps show 1 to 8. Those with t 4 and 5 are values 3 and 4.
+    kept = [v for i, v in enumerate(_VectorEnv.given[:8]) if i not in (3, 4)]
+    assert sorted(trained) == pytest.approx(kept)

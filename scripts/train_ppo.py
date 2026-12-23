@@ -11,9 +11,10 @@ import argparse
 import json
 import shutil
 import time
+from functools import partial
 from pathlib import Path
 
-from killscreen.dkong_route import BarrelScreen
+from killscreen.dkong_route import BarrelScreen, BarrelStarts
 from killscreen.env import resolve_game
 from killscreen.eval import (
     checkpoint_policy,
@@ -22,8 +23,15 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.features import dkong_feature_count, feature_count
-from killscreen.ppo import PPOConfig, auto_device, load_checkpoint, save_checkpoint, train
+from killscreen.features import dkong_feature_count, dkong_wide_feature_count, feature_count
+from killscreen.ppo import (
+    PPOConfig,
+    auto_device,
+    load_checkpoint,
+    save_checkpoint,
+    train,
+    widen_inputs,
+)
 from killscreen.vec import make_vector_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +44,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
     parser.add_argument(
-        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze", "dkong"]
+        "--obs-mode",
+        default="pixels+ram",
+        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide"],
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -70,6 +80,23 @@ def main() -> None:
         action="store_true",
         help="Donkey Kong: train on the first screen alone, paid for following the way up",
     )
+    parser.add_argument(
+        "--starts",
+        default=None,
+        help="with --barrel-screen: folder of machines saved just before lives were lost",
+    )
+    parser.add_argument(
+        "--start-prob",
+        type=float,
+        default=0.5,
+        help="with --starts: share of training episodes that start from a saved machine",
+    )
+    parser.add_argument(
+        "--critic-warmup", type=int, default=0, help="updates that train the critic alone"
+    )
+    parser.add_argument(
+        "--no-gate", action="store_true", help="save checkpoints without playing gate games"
+    )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
     parser.add_argument(
@@ -89,6 +116,8 @@ def main() -> None:
     game_def = resolve_game(args.game)
     if args.barrel_screen and "mario_x" not in game_def.ram:
         raise SystemExit(f"--barrel-screen is for Donkey Kong, not {game_def.name}")
+    if args.starts and not args.barrel_screen:
+        raise SystemExit("--starts needs --barrel-screen")
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
     )
@@ -110,6 +139,7 @@ def main() -> None:
         clip_coef=args.clip_coef,
         seed=args.seed,
         life_loss_ends_return=args.life_loss_ends_return,
+        critic_warmup=args.critic_warmup,
     )
 
     log_file = log_path.open("a")
@@ -136,6 +166,8 @@ def main() -> None:
         "downscale": args.downscale,
         "obs_shape": [dkong_feature_count()]
         if args.obs_mode == "dkong"
+        else [dkong_wide_feature_count(len(game_def.actions))]
+        if args.obs_mode == "dkong_wide"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [args.stack_frames, obs_h, obs_w],
@@ -166,6 +198,8 @@ def main() -> None:
     def on_checkpoint(step: int, model, cfg: PPOConfig) -> None:
         cand_path = ckpt_dir / f"step_{step:07d}.pt"
         save_checkpoint(str(cand_path), model, cfg, meta=run_meta)
+        if args.no_gate:
+            return
         candidate = eval_checkpoint(cand_path, str(cand_path.relative_to(ROOT)))
         champion = None
         champion_label = None
@@ -208,11 +242,15 @@ def main() -> None:
                 flush=True,
             )
 
+    wrapper = BarrelScreen if args.barrel_screen else None
+    if args.starts:
+        wrapper = partial(BarrelStarts, starts=args.starts, start_prob=args.start_prob)
+
     def env_fn():
         return make_vector_env(
             args.game,
             num_envs=args.num_envs,
-            wrapper=BarrelScreen if args.barrel_screen else None,
+            wrapper=wrapper,
             obs_mode=args.obs_mode,
             frame_skip=args.frame_skip,
             stack_frames=args.stack_frames,
@@ -226,6 +264,14 @@ def main() -> None:
     init_state_dict = None
     if args.resume:
         model, meta = load_checkpoint(args.resume, device="cpu")
+        weights = model.state_dict()
+        if (
+            args.obs_mode == "dkong_wide"
+            and meta["obs_mode"] == "dkong"
+            and meta["obs_shape"] == [dkong_feature_count()]
+        ):
+            weights = widen_inputs(weights, run_meta["obs_shape"][0])
+            meta |= {key: run_meta[key] for key in ("obs_mode", "obs_shape")}
         for key in (
             "obs_mode",
             "frame_skip",
@@ -238,7 +284,7 @@ def main() -> None:
                 raise SystemExit(
                     f"--resume checkpoint has {key}={meta.get(key)!r}, args give {run_meta[key]!r}"
                 )
-        init_state_dict = model.state_dict()
+        init_state_dict = weights
         for name in ("actor.1.weight", "actor.1.bias"):
             init_state_dict[name] = init_state_dict[name] * args.resume_logit_scale
 
