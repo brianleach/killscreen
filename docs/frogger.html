@@ -47,7 +47,7 @@
 
 <section class="band"><div class="in">
   <h2>Four levels clear, then level 5</h2>
-  <p>The agent copied a planner that reads the game's memory. It also plays from a view made from that memory, which says what each hop would do, and not from the screen. No reinforcement learning was used.</p>
+  <p>The agent copied a planner that reads the game's memory. It also plays from a view made from that memory, which says what each hop would do, and not from the screen. The view works out the next second and a half by the game's fixed rules. It holds no luck still to come: not when a snake or the otter will appear, nor which bay the next crocodile or fly will take. It does hold things the screen does not show exactly, such as when the turtles will dive and where a snake on a log will turn. No reinforcement learning was used.</p>
   <p>The final test was 100 games it had never played, stopped after level 4. The marks set beforehand were 60 games for level 1 and 30 for level 2. It scored 16,864 on average and lost 36 frogs: 10 to the water, 10 to snakes, 7 to traffic, 5 carried off the screen, 3 to the otter and 1 to a river crocodile.</p>
   <table>
     <thead><tr><th>player</th><th>games</th><th>level 1</th><th>level 2</th><th>level 3</th><th>level 4</th><th>frogs lost</th></tr></thead>
