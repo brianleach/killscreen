@@ -9,8 +9,10 @@ from killscreen.dkong_start import (
     BARRELS,
     CONVEYORS,
     ELEVATORS,
+    HEIGHT,
     LEVEL,
     LIVES,
+    ORDER,
     POINTER,
     RIVETS,
     SCREEN,
@@ -39,6 +41,8 @@ def test_screens_a_level_does_not_show_are_refused():
         screen_writes(1, ELEVATORS)
     with pytest.raises(ValueError, match="does not show"):
         screen_writes(3, BARRELS, visit=1)
+    with pytest.raises(ValueError, match="does not show"):
+        screen_writes(5, BARRELS, visit=-1)
     with pytest.raises(ValueError, match="1 to 21"):
         screen_writes(22, BARRELS)
 
@@ -61,17 +65,35 @@ def test_a_written_start_is_played_and_comes_back_after_a_death():
     env = KillscreenEnv("dkong", sticky_action_prob=0, start_delay_max_frames=0)
     try:
         env.reset(seed=0)
-        start_at(env, 2, ELEVATORS, lives=2)
+        flat = [screen for level in ORDER for screen in level]
+        assert env._bridge.read([(SCREEN_LIST + i, 1) for i in range(len(flat))]) == flat
+        env.step(2)
+        # "How high" shows as many Kongs as the game itself counts up to, also for the
+        # screen the game is on already.
+        start_at(env, 1, BARRELS)
+        assert env._bridge.read([(HEIGHT, 1)]) == [1]
+        obs, info = start_at(env, 4, BARRELS, visit=1, lives=2)
+        assert env._bridge.read([(HEIGHT, 1)]) == [3]
         state = env.last_state
-        assert (state["level"], state["screen"], state["lives"]) == (2, ELEVATORS, 2)
-        assert (state["mario_x"], state["mario_y"]) == (22, 224)
+        assert (state["level"], state["screen"], state["lives"]) == (4, BARRELS, 2)
+        assert (state["mario_x"], state["mario_y"], state["bonus_left"]) == (63, 240, 80)
+        assert (info["level"], info["lives"]) == (4, 2)
+        # No frame of the screen before is left in the stack.
+        assert (obs == obs[-1]).all()
         env._bridge.write({0x6200: 0})
         while env.last_state["step"] == PLAYING:
             env.step(0)
         with pytest.raises(RuntimeError, match="in play"):
-            start_at(env, 2, ELEVATORS)
+            start_at(env, 4, BARRELS, visit=1)
         while env.last_state["step"] != PLAYING:
             env.step(0)
-        assert env._bridge.read([(SCREEN, 1), (LIVES, 1), (LEVEL, 1)]) == [ELEVATORS, 1, 2]
+        assert env._bridge.read([(SCREEN, 1), (LIVES, 1), (LEVEL, 1)]) == [BARRELS, 1, 4]
+        # At the goal the game moves on by its own list, from where the start pointed.
+        env._bridge.write({0x6203: 130, 0x6205: 0x30})
+        while env.last_state["step"] == PLAYING:
+            env.step(0)
+        while env.last_state["step"] != PLAYING:
+            env.step(0)
+        assert env._bridge.read([(SCREEN, 1), (LEVEL, 1)]) == [ELEVATORS, 4]
     finally:
         env.close()

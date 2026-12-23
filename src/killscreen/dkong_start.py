@@ -7,6 +7,8 @@ write, so the game itself then builds the screen, its bonus timer and its diffic
 
 from __future__ import annotations
 
+import numpy as np
+
 from killscreen.dkong_route import PLAYING
 from killscreen.env import KillscreenEnv
 
@@ -36,7 +38,7 @@ def screen_writes(level: int, screen: int, *, visit: int = 0) -> dict[int, int]:
         raise ValueError(f"level {level} is not 1 to 21")  # 22 is the kill screen
     at = min(level, len(ORDER)) - 1
     places = [i for i, other in enumerate(ORDER[at]) if other == screen]
-    if visit >= len(places):
+    if not 0 <= visit < len(places):
         raise ValueError(f"level {level} does not show screen {screen} {visit + 1} time(s)")
     place = places[visit]
     pointer = SCREEN_LIST + sum(map(len, ORDER[:at])) + place
@@ -55,9 +57,10 @@ def screen_writes(level: int, screen: int, *, visit: int = 0) -> dict[int, int]:
 
 def start_at(
     env: KillscreenEnv, level: int, screen: int, *, visit: int = 0, lives: int | None = None
-) -> None:
+) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
     """Send a game in play to a screen and wait until Mario can be moved. Call it right after
-    `env.reset`, whose seed then still decides the game. Read `env.last_state` afterwards."""
+    `env.reset`, whose seed then still decides the game. The env begins again there as after
+    a reset, and this returns what `reset` returns."""
     if env.last_state["step"] != PLAYING:
         raise RuntimeError("start_at needs a game in play")
     writes = screen_writes(level, screen, visit=visit)
@@ -70,4 +73,7 @@ def start_at(
             break
     else:
         raise RuntimeError(f"level {level} screen {screen} never started")
-    env.step(0)
+    # A step would pay for the change of screen, could repeat the last action of the screen
+    # before, and would leave that screen's frames in the stack.
+    counts = {key: env.last_state[key] for key in env.game.counters}
+    return env._begin(*env._bridge_step("noop", 1), counts)

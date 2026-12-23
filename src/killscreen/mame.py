@@ -330,7 +330,9 @@ class MameBridge:
         return [int(v) for v in parts[1].split(",")]
 
     def write(self, values: dict[int, int]) -> None:
-        """Set bytes of the main CPU's memory, by address, without advancing a frame."""
+        """Set bytes of the main CPU's memory, by address, without advancing a frame.
+
+        A save still waiting for its step is taken after the write, so it holds these bytes."""
         self._send("WRITE " + ",".join(f"{addr:x}:{value:x}" for addr, value in values.items()))
         reply = self._read_line()
         if reply != "OK":
