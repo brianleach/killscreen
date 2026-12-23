@@ -7,8 +7,6 @@ Costs are frames. All numbers were measured on MAME 0.289; x and y are Mario's R
 from __future__ import annotations
 
 import heapq
-import shutil
-from collections import deque
 from collections.abc import Iterator, Sequence
 from functools import cache
 from pathlib import Path
@@ -17,6 +15,7 @@ from typing import Any
 import gymnasium as gym
 
 from killscreen.dkong_route import State, playing
+from killscreen.near_death import NearDeathStarts
 
 RIVET_SCREEN = 4
 # The actions of games/dkong.toml, in its order.
@@ -376,7 +375,7 @@ class Waited:
 PARTLY_SLOTS = 6
 
 
-class RivetScreen(gym.Wrapper):
+class RivetScreen(NearDeathStarts):
     """The rivet screen alone, one life an episode, paid by `rivet_reward` less WAIT_COST for
     every step without progress after FREE_WAIT of them.
 
@@ -386,10 +385,6 @@ class RivetScreen(gym.Wrapper):
     `starts` files, half from states this env saved LEADS steps before it lost a life itself.
     After a death the game plays on to its next life while it has one, except in these.
     """
-
-    LEADS = (15, 60)
-    KEPT = 40
-    SAVE_EVERY = 5
 
     def __init__(
         self,
@@ -407,13 +402,7 @@ class RivetScreen(gym.Wrapper):
         for name, path in zip(self.arrivals + self.starts, [*arrivals, *starts], strict=True):
             env._bridge.add_state(name, path)
         self.saved = dict.fromkeys(range(1, 8), 0)
-        self.own = 0
         self.died = self.near_death = self.practice = False
-        self._begin()
-
-    def _begin(self) -> None:
-        self.steps = 0
-        self.ring: deque[tuple[int, int]] = deque(maxlen=self.LEADS[1] // self.SAVE_EVERY + 1)
 
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[Any, dict]:
         self._begin()
@@ -443,7 +432,7 @@ class RivetScreen(gym.Wrapper):
         )
         if self.near_death:
             if self.own and rng.random() < 0.5:
-                name = f"own{rng.integers(min(self.own, self.KEPT))}"
+                name = self._own_start()
             else:
                 name = self.starts[rng.integers(len(self.starts))]
             return {"state": name, "frames": 1}
@@ -469,11 +458,7 @@ class RivetScreen(gym.Wrapper):
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
         before = self.env.last_state
         # A start already near a death would only save states nearer to it.
-        if not self.near_death and self.steps % self.SAVE_EVERY == 0:
-            slot = self.steps // self.SAVE_EVERY % self.ring.maxlen
-            self.env._bridge.save_state(f"ring{slot}")
-            self.ring.append((self.steps, slot))
-        self.steps += 1
+        self._save(wanted=not self.near_death)
         obs, _, terminated, truncated, info = self.env.step(action)
         state = self.env.last_state
         reward, over = rivet_reward(before, state)
@@ -489,13 +474,3 @@ class RivetScreen(gym.Wrapper):
         self.died = lost and not terminated and not self.near_death
         info = info | {"cleared": int(over and not lost), "practice_start": int(self.practice)}
         return obs, reward, over or terminated, truncated, info
-
-    def _keep(self) -> None:
-        """Copy one of the states saved LEADS steps before the life was lost."""
-        near, far = self.LEADS
-        slots = [slot for step, slot in self.ring if near <= self.steps - 1 - step <= far]
-        if slots:
-            path = self.env._bridge._state_path
-            slot = slots[self.env.np_random.integers(len(slots))]
-            shutil.copyfile(path(f"ring{slot}"), path(f"own{self.own % self.KEPT}"))
-            self.own += 1

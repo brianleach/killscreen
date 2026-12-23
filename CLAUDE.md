@@ -122,11 +122,9 @@ Verified API details (0.289):
   and 57% after 256 (within one tile: 96% and 78%). The early misses are another turn at the
   first junction: the view picks a ghost's turn on arrival, the game a tile before. On the
   first step after a reset, a lost life or a new level the headings are unknown and every
-  ghost counts as going up, which was right in 3 of 22 cases. Its `SPEEDS` table stops at level 5: the
-  game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
-  60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
-  19. The nets were trained and tested with the tables as they are; correct them only together
-  with a new training run, since that changes what the view says on those levels.
+  ghost counts as going up, which was right in 3 of 22 cases. `SPEEDS` and `FRIGHTENED` follow
+  the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
+  `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -223,6 +221,11 @@ Verified API details (0.289):
   episodes from states each env saved when `[practice].field` dropped to a
   `save_at` value (last 40 kept per env). Evaluation never uses them. Episode
   records carry `practice_start`, and the printed averages skip those episodes.
+- `train_ppo.py --near-deaths SHARE` (Pac-Man, `killscreen.pacman_lives`) pays only for dots,
+  clears and lost lives and starts that share of the episodes 15 to 60 steps before a life the
+  env lost itself. These end after 120 steps, and an episode cut short like that is credited
+  with the critic's value of its last observation. `killscreen.near_death` saves the states, for
+  Donkey Kong's `--starts` too.
 - `--life-loss-ends-return` cuts returns at each lost life in the learner only;
   episodes, records and evaluation still run to game over.
 

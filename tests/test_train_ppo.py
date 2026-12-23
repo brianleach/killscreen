@@ -10,6 +10,7 @@ from killscreen.dkong_rivet_view import rivet_feature_count  # noqa: E402
 from killscreen.dkong_route import BarrelScreen, BarrelStarts  # noqa: E402
 from killscreen.features import dkong_feature_count, dkong_wide_feature_count  # noqa: E402
 from killscreen.frogger_view import frogger_feature_count  # noqa: E402
+from killscreen.pacman_lives import PacmanLives  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -259,6 +260,15 @@ def test_starts_wrap_the_barrel_screen_only(run):
         run(*DKONG, "--starts", "x", "--start-prob", "0.3")
     with pytest.raises(SystemExit, match="needs --start-prob"):
         run(*DKONG, "--barrel-screen", "--starts", "x")
+
+
+def test_near_deaths_wraps_pacman_only(run):
+    wrapper = run("--near-deaths", "0.8")["env"]["wrapper"]
+    assert wrapper.func is PacmanLives
+    assert wrapper.keywords == {"start_prob": 0.8}
+    assert run()["env"]["wrapper"] is None
+    with pytest.raises(SystemExit, match="for Pac-Man, not dkong"):
+        run(*DKONG, "--near-deaths", "0.8")
 
 
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
