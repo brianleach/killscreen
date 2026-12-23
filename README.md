@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 839 tests; some need the ROMs or torch
+uv run pytest                          # 842 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -135,7 +135,8 @@ python scripts/jobs.py list            # or list --watch
 `run` waits for its turn, passes the output on to the terminal and to a log, and exits with the
 command's exit code. `--light` is for a small job that may run beside a heavy one; light jobs take
 turns too. `--total` is the number of steps, updates or games in all, and gives a percent.
-`list` shows what runs and waits, how far it is and for how long it has printed nothing.
+`list` shows what runs and waits, how far it is and for how long it has printed nothing. It reads
+the last megabyte of each log, so in a longer one the games counted are only those.
 `eval_policy.py` prints only at its end, so a long silence there is normal.
 
 Ctrl-C or SIGTERM ends the job with all its processes, and so does the end of the command itself. If

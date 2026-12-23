@@ -20,6 +20,7 @@ import fcntl
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -32,6 +33,7 @@ FOLDER = "KILLSCREEN_JOBS_DIR"
 GRACE = 10.0  # seconds between asking a process to stop and killing it, and again to give up
 POLL = 0.2
 SHOWN = 5  # finished jobs in the list
+TAIL = 1 << 20  # bytes at the end of a log that the list reads
 
 # What train_ppo.py (its gate lines too) and pretrain.py print.
 STEP = re.compile(r'(?:\[gate )?(step) +(\d+)|\{?"?(update)"?:? (\d+)')
@@ -50,7 +52,7 @@ def jobs_folder() -> Path:
 def load(folder: Path, number: int) -> dict | None:
     try:
         return json.loads((folder / f"{number}.json").read_text())
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):  # ValueError: cut short, as after a power cut
         return None
 
 
@@ -84,10 +86,12 @@ def join(folder: Path, job: dict):
         fcntl.flock(one_at_a_time, fcntl.LOCK_EX)
         there = numbers(folder)
         job["number"] = max(there, default=0) + 1
+        # A job whose file cannot be read is waited for too, whatever its kind.
         ahead = [
             n
             for n in there
-            if (other := load(folder, n)) and other["kind"] == job["kind"] and "ended" not in other
+            if not (other := load(folder, n))
+            or (other["kind"] == job["kind"] and "ended" not in other)
         ]
         lock = open(folder / f"{job['number']}.lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -142,6 +146,20 @@ def write(stream, data: bytes) -> None:
         os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
 
 
+def show(log) -> None:
+    """Pass on what the reader takes right now. One that has stopped reading must not hold up
+    the job, its end or a signal, and the log has everything."""
+    try:
+        # A pipe that can be written takes 4096 bytes without waiting. What the command writes
+        # from now on is left for the next call, so that a flood cannot keep a signal waiting.
+        size = os.fstat(log.fileno()).st_size
+        while log.tell() < size and select.select([], [1], [], 0)[1]:
+            data = log.read(min(4096, size - log.tell()))
+            log.seek(os.write(1, data) - len(data), 1)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)  # the terminal is gone
+
+
 def say(text: str) -> None:
     write(sys.stderr, f"jobs: {text}\n".encode())
 
@@ -173,9 +191,13 @@ def run(args: argparse.Namespace, command: list[str], folder: Path) -> int:
     if MARK in os.environ:
         sys.exit("jobs: already inside a job, which would wait for itself. Run the command alone.")
     got: list[int] = []
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        if signal.getsignal(signum) != signal.SIG_IGN:  # as under nohup
-            signal.signal(signum, lambda number, _: got.append(number))
+    caught = [
+        signum
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        if signal.getsignal(signum) != signal.SIG_IGN  # as under nohup
+    ]
+    for signum in caught:
+        signal.signal(signum, lambda number, _: got.append(number))
 
     job = {
         "name": args.name,
@@ -198,12 +220,20 @@ def run(args: argparse.Namespace, command: list[str], folder: Path) -> int:
         if got:
             end(folder, job, 128 + got[0], "stopped while waiting")
             return 128 + got[0]
-        code, note = start(folder, job, command, got)
+        code, note, seen = start(folder, job, command, got)
         end(folder, job, code, note)
-        return code
+    # The turn is over, so waiting for a slow reader now holds up nothing but this.
+    for signum in caught:
+        signal.signal(signum, signal.SIG_DFL)
+    with open(folder / f"{job['number']}.log", "rb") as rest:
+        rest.seek(seen)
+        while data := rest.read(1 << 20):
+            write(sys.stdout, data)
+    return code
 
 
-def start(folder: Path, job: dict, command: list[str], got: list[int]) -> tuple[int, str]:
+def start(folder: Path, job: dict, command: list[str], got: list[int]) -> tuple[int, str, int]:
+    """Run the command. Returns its exit code, a note and how much of the log was shown."""
     log = folder / f"{job['number']}.log"
     say(f"job {job['number']} starts, log {log}")
     job["started"] = time.time()
@@ -222,12 +252,12 @@ def start(folder: Path, job: dict, command: list[str], got: list[int]) -> tuple[
             )
         except OSError as error:
             say(str(error))
-            return 127, str(error)
+            return 127, str(error), 0
     with open(log, "rb") as shown:
         try:
             while True:
                 code = child.poll()
-                write(sys.stdout, shown.read())
+                show(shown)
                 if code is not None or got:
                     break
                 time.sleep(POLL)
@@ -235,13 +265,14 @@ def start(folder: Path, job: dict, command: list[str], got: list[int]) -> tuple[
             stopped = got[0] if got else None
             # Also after a normal end: nothing of this job may run beside the next one.
             stuck = stop(job["token"])
-        write(sys.stdout, shown.read())
+        show(shown)
+        seen = shown.tell()
     note = f"{len(stuck)} processes would not stop: {stuck}" if stuck else ""
     if note:
         say(note)
     if code is None:
-        return 128 + stopped, note or f"stopped by {signal.Signals(stopped).name}"
-    return (code if code >= 0 else 128 - code), note
+        return 128 + stopped, note or f"stopped by {signal.Signals(stopped).name}", seen
+    return (code if code >= 0 else 128 - code), note, seen
 
 
 def span(seconds: float) -> str:
@@ -254,7 +285,8 @@ def span(seconds: float) -> str:
 
 
 def progress(text: str, total: int | None) -> str:
-    """The last step in a log, or its last line when it has none."""
+    """The last step in a log, or its last line when it has none. Games are counted, so the
+    count is short when the list read only the end of a long log."""
     done = unit = None
     games = 0
     last = ""
@@ -281,7 +313,10 @@ def output(folder: Path, job: dict, now: float) -> list[str]:
     quiet = now - stat.st_mtime
     recent = quiet < 60 and stat.st_size
     grew = f"output {span(quiet)} ago" if recent else f"no output for {span(quiet)}"
-    return [grew, progress(log.read_text(errors="replace"), job["total"])]
+    with open(log, "rb") as end_of_log:
+        end_of_log.seek(max(0, stat.st_size - TAIL))
+        text = end_of_log.read().decode(errors="replace")
+    return [grew, progress(text, job["total"])]
 
 
 def flywheel(commands: dict[int, list[str]]) -> str:

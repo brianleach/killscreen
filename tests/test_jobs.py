@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +36,8 @@ def note(what):
     with open(notes, "a") as f:
         f.write(f"{what} {name}\\n")
 note("start")
-while not pathlib.Path(go).exists():
+give_up = time.monotonic() + 300
+while not pathlib.Path(go).exists() and time.monotonic() < give_up:
     time.sleep(0.02)
 time.sleep(0.05)
 note("end")
@@ -94,12 +96,24 @@ class Jobs:
 def queue(tmp_path):
     queue = Jobs(tmp_path / "jobs")
     yield queue
+    # Everything a test starts has the test's own folder in its environment. Found by that and
+    # not through jobs.py, so that a broken jobs.py leaves nothing behind either.
+    ours = f"{jobs.FOLDER}={queue.folder}".encode()
+
+    def kill_ours():
+        found = False
+        for path in Path("/proc").glob("[0-9]*"):
+            try:
+                if ours in (path / "environ").read_bytes().split(b"\0"):
+                    os.kill(int(path.name), signal.SIGKILL)
+                    found = True
+            except OSError:
+                pass
+        return not found
+
+    until(kill_ours)
     for process in queue.started:
-        if process.poll() is None:
-            process.kill()
         process.wait()
-    for number in jobs.numbers(queue.folder):
-        jobs.stop(jobs.load(queue.folder, number)["token"])
 
 
 @pytest.mark.parametrize("options", [(), ("--light",)])
@@ -175,20 +189,31 @@ def test_what_a_killed_jobs_py_leaves_is_shown_and_stopped_before_the_next(queue
     assert "its jobs.py was killed, the next job stopped 2 processes" in queue.list()
 
 
+def test_a_job_file_cut_short_does_not_block_the_list(queue):
+    queue.folder.mkdir()
+    (queue.folder / "1.json").write_text('{"name": "cut", "ki')
+    assert queue.start("true").wait(30) == 0
+    assert "heavy  job  exit 0" in queue.list()
+    lock, ahead = jobs.join(queue.folder, {"kind": "light"})
+    lock.close()
+    assert ahead == [1]  # its jobs.py may live, so its lock is waited for
+
+
 def test_a_process_that_ignores_sigterm_is_killed(monkeypatch):
+    token = uuid.uuid4().hex  # not one that another run of these tests has
     monkeypatch.setattr(jobs, "GRACE", 0.5)
     code = (
         "import signal as s, time; s.signal(15, s.SIG_IGN); print(1, flush=True); time.sleep(300)"
     )
     process = subprocess.Popen(
         [sys.executable, "-c", code],
-        env={**os.environ, jobs.MARK: "stubborn"},
+        env={**os.environ, jobs.MARK: token},
         stdout=subprocess.PIPE,
     )
     with process:
         process.stdout.readline()
         try:
-            assert jobs.stop("stubborn") == []
+            assert jobs.stop(token) == []
             assert process.wait(10) == -signal.SIGKILL
         finally:
             process.kill()
@@ -274,6 +299,22 @@ def test_a_job_goes_on_when_its_terminal_is_gone(queue, tmp_path):
     assert notes.read_text() == "start 0\nend 0\n"
 
 
+def test_a_reader_that_stopped_reading_holds_up_neither_a_signal_nor_the_next_job(queue, tmp_path):
+    family = tmp_path / "family"
+    code = "print('x' * 300000, flush=True)\n" + FAMILY
+    job = queue.python(code, family, stdout=subprocess.PIPE)
+    until(family.exists)
+    pids = family.read_text().split()
+    job.terminate()
+    until(lambda: not any(map(alive, pids)))
+    assert queue.start("true", name="next").wait(30) == 0
+    assert "stopped by SIGTERM" in queue.list()
+    # It still waits for the reader, and nothing else waits for it.
+    until(lambda: job.terminate() or job.poll() is not None)
+    assert job.returncode == -signal.SIGTERM
+    job.stdout.close()
+
+
 def test_a_job_inside_a_job_is_refused(queue):
     assert queue.start(sys.executable, SCRIPT, "run", "--name", "in", "--", "true").wait(30) == 1
     assert len(jobs.numbers(queue.folder)) == 1
@@ -298,6 +339,12 @@ def test_the_list_shows_running_waiting_and_finished_jobs(queue, tmp_path):
     assert str(tmp_path).replace(str(Path.home()), "~", 1) in running
     assert "heavy  next  waiting" in waiting
     assert "heavy  done  exit 0  ran " in finished
+
+
+def test_the_list_reads_only_the_end_of_a_long_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "TAIL", 1000)
+    (tmp_path / "1.log").write_text("step 5\n" + "later\n" * 1000)
+    assert jobs.output(tmp_path, {"number": 1, "total": None}, time.time())[1] == "last line: later"
 
 
 @pytest.mark.parametrize(
