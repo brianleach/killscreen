@@ -747,11 +747,11 @@ Verified API details (0.289):
 - Known result (Dec 23, 2026): `checkpoints/qbert_best.pt` copied the planner and had two
   correction rounds, no reinforcement learning. Final test, run once on 62000-62099 (sticky 0.25,
   start delay 0-30, greedy, to game over or 8,000 choices, which 2 games reached): level 1 cleared in 99 of 100 (mark set
-  before training: 50), 83 with two or more lives and 46 without losing one, level 2 in 28, level 3
+  before training: 50), 83 with two or more of the starting lives and 46 without losing one, level 2 in 28, level 3
   in 0; 6.77 rounds, score 39,487. 560 lives lost: 238 to red balls, 168 to Coily, 119 to side
   walkers, 35 off the edge. Do not use those seeds again.
 - Practice before it, seeds 63200-63399 with the same settings (2 games reached 8,000 choices):
-  it cleared level 1 in 195 of 200 games, 164 with two or more lives and 89 without losing one,
+  it cleared level 1 in 195 of 200 games, 164 with two or more of the starting lives and 89 without losing one,
   level 2 in 53 and level 3 in none. It cleared 6.63 ± 0.10 rounds and scored 37,573 ± 1,090. It lost 1,087 lives: 404 to red
   balls, 336 to Coily, 289 to side walkers and 58 off the edge. Round 7 (level 2 round 3) took
   264 of them. No PPO was run: it was meant for copies below level 1 in 80 of 100.

@@ -1223,7 +1223,7 @@ of level 3.
 - **The final test and the practice games before it**, with sticky actions 0.25 and start delays of
   0-30 frames, played to game over or 8,000 choices:
 
-  | games | level 1 | with 2+ lives | no life lost on it | level 2 | level 3 | rounds a game | score |
+  | games | level 1 | at most 1 life lost on it | no life lost on it | level 2 | level 3 | rounds a game | score |
   |---|---:|---:|---:|---:|---:|---:|---:|
   | practice, seeds 63200-63399 | 195 of 200 | 164 | 89 | 53 | 0 | 6.63 | 37,573 |
   | **final test, seeds 62000-62099** | **99 of 100** | 83 | 46 | **28** | **0** | 6.77 | 39,487 |
