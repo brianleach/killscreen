@@ -179,14 +179,17 @@ def test_recorded_frames_still_train_a_pixel_policy(tmp_path, monkeypatch, capsy
     assert meta["downscale"] == "area"
 
 
-def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("view", ["maze", "maze_ahead"])
+def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys, view):
     from killscreen.ppo import greedy_action, load_checkpoint
 
     _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    for name in ("a", "b"):
+        (tmp_path / "games" / name / "maze.npy").rename(tmp_path / "games" / name / f"{view}.npy")
     _pretrain(monkeypatch, tmp_path, None, updates=300)
     assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
     model, meta = load_checkpoint(str(tmp_path / "out.pt"))
-    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == ("maze", [6], 0)
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == (view, [6], 0)
     assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == 3
     assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
 
@@ -549,3 +552,56 @@ def test_scored_only_needs_scored_steps(tmp_path, monkeypatch):
     _examples(tmp_path / "games", resolve_game("pacman"), "area")
     with pytest.raises(SystemExit, match="no steps to train on"):
         _pretrain(monkeypatch, tmp_path, None, extra=["--scored-only"])
+
+
+def test_a_part_of_a_game_teaches_the_actor_its_marked_rows_and_the_critic_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    np.save(tmp_path / "games" / "a" / "learn.npy", np.array([False, True]))
+    start = _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=20)
+    assert "2 games, 1 training steps, 2 test steps" in capsys.readouterr().out
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    for before, after in zip(start.critic.parameters(), saved.critic.parameters(), strict=True):
+        assert torch.equal(before, after)
+    changed = zip(start.actor.parameters(), saved.actor.parameters(), strict=True)
+    assert any(not torch.equal(before, after) for before, after in changed)
+
+
+def test_a_held_out_part_of_a_game_is_tested_on_its_marked_rows_alone(
+    tmp_path, monkeypatch, capsys
+):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    np.save(tmp_path / "games" / "b" / "learn.npy", np.array([False, True]))
+    _pretrain(monkeypatch, tmp_path, None)
+    assert "2 games, 2 training steps, 1 test steps" in capsys.readouterr().out
+
+
+def test_batches_are_split_by_shares():
+    assert pretrain.batch_parts([0.7, 0.3], 1024) == [717, 307]
+    assert sum(pretrain.batch_parts([1, 1, 1], 1024)) == 1024
+
+
+@pytest.mark.parametrize(("shares", "picked"), [(["1", "3"], 2), (["3", "1"], 3)])
+def test_shares_decide_which_folder_is_copied(tmp_path, monkeypatch, shares, picked):
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    game = resolve_game("pacman")
+    for name, action in (("games", 3), ("more", 2)):
+        _maze_examples(tmp_path / name, game)
+        for part in ("a", "b"):
+            np.save(tmp_path / name / part / "actions.npy", np.array([action, action]))
+            np.save(tmp_path / name / part / "scores.npy", np.full((2, 5), np.nan, np.float32))
+    extra = ["--examples", str(tmp_path / "games"), str(tmp_path / "more"), "--shares", *shares]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=extra)
+    model, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == picked
+
+
+def test_shares_need_one_number_for_each_folder(tmp_path, monkeypatch):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    with pytest.raises(SystemExit, match="one number for each"):
+        _pretrain(monkeypatch, tmp_path, None, extra=["--shares", "1", "2"])

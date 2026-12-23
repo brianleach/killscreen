@@ -168,7 +168,7 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
     settings = {"policy": None, "policy_share": 0.5, "hide_luck": False}
-    settings |= {"barrel_level": None, "elevator_level": None}
+    settings |= {"barrel_level": None, "elevator_level": None, "maze_view": "maze"}
     result = play(1, game="frogger", out=tmp_path, max_steps=40, **settings)
     assert result["steps"] == 40 and result["score"] > 600
     folder = tmp_path / "1"
