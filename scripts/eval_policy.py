@@ -168,6 +168,9 @@ def main() -> None:
             f"with 2+ lives {summary['first_screen_two_plus_lives']}  "
             f"clean {summary['first_screen_clean']}"
         )
+    for name, reached in summary["reached_by_screen"].items():
+        cleared = summary["cleared_by_screen"][name]
+        print(f"level-screen {name}: reached {reached}, cleared {cleared}")
     print(
         f"return         mean {summary['mean_return']:.1f}  "
         f"per-seed highest levels: {[e['highest_level'] for e in summary['episodes']]}"

@@ -281,7 +281,8 @@ def _plan_games():
 
 @needs_rom
 def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
-    settings = {"policy": None, "policy_share": 0.0, "barrel_level": None, "hide_luck": False}
+    settings = {"policy": None, "policy_share": 0.0, "hide_luck": False}
+    settings |= {"barrel_level": None, "elevator_level": None}
     _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
     assert set(rows) == {"actions", "scores", "states", "keys", "held"}
@@ -296,7 +297,8 @@ def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
 
 def _recorded(tmp_path, monkeypatch, script, **options):
     """Records a game whose env goes through the states in `script`, with a barrel planner that
-    always wants to go right and a rivet planner that always wants to go left."""
+    always wants to go right, a rivet planner that always wants to go left and an elevator planner
+    that always wants to go up."""
     log = SimpleNamespace(held=[], forgotten=[], played=[], modes=[])
 
     class Env:
@@ -339,6 +341,10 @@ def _recorded(tmp_path, monkeypatch, script, **options):
         log.sees_luck = sees_luck
         return planner("barrels", 2)
 
+    def elevator_planner(env, seed, sees_luck):
+        log.elevators_see_luck = sees_luck
+        return planner("elevators", 3)
+
     def start_at(env, level, screen):
         log.started = (level, screen)
         return np.zeros(3), env._info()
@@ -348,11 +354,17 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     monkeypatch.setattr(module, "start_at", start_at)
     monkeypatch.setattr(module, "DkongPlanner", barrel_planner)
     monkeypatch.setattr(module, "RivetPlanner", lambda env, seed: planner("rivets", 1))
+    monkeypatch.setattr(module, "ElevatorPlanner", elevator_planner)
     if "view" in options:
         policy = (lambda obs: 5, options["view"])
-        monkeypatch.setattr(module, "load_policy", lambda path, views: policy)
+
+        def load_policy(path, views):
+            log.views = views
+            return policy
+
+        monkeypatch.setattr(module, "load_policy", load_policy)
     settings = {"policy": "a.pt" if "view" in options else None, "policy_share": 1.0}
-    settings |= {key: options.get(key) for key in ("barrel_level", "hide_luck")}
+    settings |= {key: options.get(key) for key in ("barrel_level", "elevator_level", "hide_luck")}
     log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
     return log
 
@@ -390,6 +402,27 @@ def test_one_barrel_screen_of_a_later_level_is_recorded_alone(tmp_path, monkeypa
     assert not log.sees_luck
     assert log.result["events"] == [["cleared_barrels", 2, 3, 1]]
     assert log.result["steps"] == 2
+
+
+def test_the_elevators_of_a_level_are_recorded_alone_until_the_clear(tmp_path, monkeypatch):
+    start = _state(27, 224, level=2, screen=3)
+    script = [start, start, start | {"lives": 2}, start | {"step": 0x16, "lives": 2}, start]
+    log = _recorded(tmp_path, monkeypatch, script, elevator_level=2, hide_luck=True)
+    assert log.started == (2, 3)
+    assert not log.elevators_see_luck
+    assert log.played == [3, 3, 3]
+    assert log.result["events"] == [["died", 2, 0, 1], ["cleared_elevators", 2, 2, 2]]
+
+
+def test_an_elevator_policy_plays_only_games_of_that_screen(tmp_path, monkeypatch):
+    start = _state(27, 224, level=2, screen=3)
+    options = {"elevator_level": 2, "view": "elevators"}
+    log = _recorded(tmp_path / "a", monkeypatch, [start] * 3, **options)
+    assert log.modes == ["elevators"] and log.played == [5, 5]
+    assert np.load(tmp_path / "a" / "5" / "actions.npy").tolist() == [3, 3]
+    assert "elevators" in log.views and "dkong" not in log.views
+    log = _recorded(tmp_path / "b", monkeypatch, [_state(100, 240)] * 3, view="dkong")
+    assert "elevators" not in log.views
 
 
 @pytest.mark.parametrize(

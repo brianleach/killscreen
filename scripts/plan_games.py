@@ -2,9 +2,9 @@
 
 Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
-action held at each. A Donkey Kong game stops once level 1 is cleared, as its two
-planners know no other screens than the barrels and the rivets. --barrel-level plays the first
-barrel screen of another level instead and stops when it is over. Frogger has one row for each
+action held at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
+the rivets. --barrel-level and --elevator-level play the first barrel screen or the elevator
+screen of another level instead and stop when it is over. Frogger has one row for each
 time the frog can hop, also without its view, and stops when level 4 is cleared.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
@@ -25,12 +25,14 @@ from pathlib import Path
 
 import numpy as np
 
+from killscreen.dkong_elevator_planner import ElevatorPlanner
+from killscreen.dkong_elevator_route import CLEARED_STEP, ELEVATOR_SCREEN, on_elevators
 from killscreen.dkong_planner import DkongPlanner
 from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
-from killscreen.env import DKONG_MODES, KillscreenEnv, resolve_game
+from killscreen.env import DKONG_JOINED, KillscreenEnv, resolve_game
 from killscreen.features import BARREL_VIEWS
 from killscreen.frogger_planner import BEAT, FroggerPlanner
 from killscreen.frogger_route import cause_of_death
@@ -61,26 +63,36 @@ def play(
     policy: Path | None,
     policy_share: float,
     barrel_level: int | None,
+    elevator_level: int | None,
     hide_luck: bool,
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = tuple(BARREL_VIEWS)
-    joined = tuple(mode for mode in DKONG_MODES if mode.endswith("+rivets"))
-    views = (*barrels, *joined) if dkong else ("frogger",) if frogger else ("maze",)
+    if elevator_level:
+        barrels = ("elevators",)
+    views = (*barrels, *DKONG_JOINED) if dkong else ("frogger",) if frogger else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     timing = {"frame_skip": BEAT, "until_ready": True} if frogger else {}
     env = KillscreenEnv(game, obs_mode=view, **timing)
     if dkong:
         planner = DkongPlanner(env, seed=seed, sees_luck=not hide_luck)
+        others = {
+            RIVET_SCREEN: (RivetPlanner(env, seed=seed), on_rivets),
+            ELEVATOR_SCREEN: (
+                ElevatorPlanner(env, seed=seed, sees_luck=not hide_luck),
+                on_elevators,
+            ),
+        }
     else:
         planner = (FroggerPlanner if frogger else Planner)(env, seed=seed)
-    rivet_planner = RivetPlanner(env, seed=seed) if dkong else None
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
     seen, actions, held, scores, events = [], [], [], [], []
     obs, info = env.reset(seed=seed)
     if barrel_level:
         obs, info = start_at(env, barrel_level, BARRELS)
+    elif elevator_level:
+        obs, info = start_at(env, elevator_level, ELEVATOR_SCREEN)
     states = [env.last_state]
     policy_turn = False
     for step in range(max_steps):
@@ -89,8 +101,8 @@ def play(
             policy_turn = act is not None and turns.random() < policy_share
         if dkong:
             rivets = state["screen"] == RIVET_SCREEN
-            live = on_rivets(state) if rivets else playing(state)
-            judge = rivet_planner if rivets else planner
+            judge, in_play = others.get(state["screen"], (planner, playing))
+            live = in_play(state)
         elif frogger:
             rivets, live, judge = False, True, planner  # a step ends only when the frog can hop
         else:
@@ -107,7 +119,7 @@ def play(
         seen.append(obs)
         actions.append(wanted)
         held.append(env._last_action)
-        policy_plays = policy_turn and (not rivets or view in joined)
+        policy_plays = policy_turn and (not rivets or view in DKONG_JOINED)
         obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
         level_cleared = info["level"] > state["level"]
@@ -121,12 +133,15 @@ def play(
         barrels_cleared = dkong and state["screen"] == BARRELS != states[-1]["screen"]
         if barrels_cleared:
             events.append(["cleared_barrels", state["level"], info["lives"], step])
+        elevators_cleared = elevator_level and states[-1]["step"] == CLEARED_STEP
+        if elevators_cleared:
+            events.append(["cleared_elevators", state["level"], info["lives"], step])
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
         if over or (dkong and level_cleared) or (frogger and info["level"] > FROGGER_LEVELS):
             break
-        if barrel_level and barrels_cleared:
+        if (barrel_level and barrels_cleared) or elevators_cleared:
             break
     env.close()
     folder = out / str(seed)
@@ -162,13 +177,17 @@ def main() -> None:
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument(
+    alone = parser.add_mutually_exclusive_group()
+    alone.add_argument(
         "--barrel-level", type=int, help="Donkey Kong: play this level's first barrel screen alone"
+    )
+    alone.add_argument(
+        "--elevator-level", type=int, help="Donkey Kong: play this level's elevator screen alone"
     )
     parser.add_argument(
         "--hide-luck",
         action="store_true",
-        help="Donkey Kong's barrels: plan without the random number the game will use",
+        help="Donkey Kong's barrels and elevators: plan without the game's next random number",
     )
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))
@@ -180,6 +199,7 @@ def main() -> None:
         policy=args.policy,
         policy_share=args.policy_share,
         barrel_level=args.barrel_level,
+        elevator_level=args.elevator_level,
         hide_luck=args.hide_luck,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:

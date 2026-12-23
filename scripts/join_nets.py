@@ -1,6 +1,6 @@
 """Join a barrel-screen and a rivet-screen checkpoint into one that plays Donkey Kong's level 1.
 With --later-barrels, a third net plays the barrel screens from level 2 up. Its view must be
-wider than that of --barrels.
+wider than that of --barrels. With --elevators, a net plays the elevator screens.
 
 load_checkpoint, eval_policy.py, gate.py, save_arrivals.py and `plan_games.py --policy` take
 the result. It cannot be trained on, resumed or joined again, so keep the two nets it came from.
@@ -19,6 +19,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--barrels", required=True)
     parser.add_argument("--later-barrels", help="net for the barrel screens from level 2 up")
+    parser.add_argument("--elevators", help="net for the elevator screens")
     parser.add_argument("--rivets", required=True)
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
@@ -32,6 +33,8 @@ def main() -> None:
         if any(views.index(mode) <= views.index(other) for other in nets):
             raise SystemExit(f"{flag} plays from {mode}, which is no wider than --barrels' view")
         nets[mode] = path
+    if args.elevators:
+        nets["elevators"] = args.elevators
     join_checkpoints(nets | {"rivets": args.rivets}, args.out)
 
 
