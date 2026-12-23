@@ -49,7 +49,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 572 tests; some need the ROMs or torch
+uv run pytest                          # 644 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -719,28 +719,29 @@ pays when the counters change, and does not train on the wait between lives. `--
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
-**Barrel screens of later levels (a trial, not a finished agent).** `--obs-mode dkong_levels`
+**Barrel screens of later levels (trials, not a finished agent).** `--obs-mode dkong_levels`
 resumes from either narrower view with the same play and adds 46 values: the level, the bonus
 and difficulty, where wild barrels will land, and which ladders barrels may come down.
-`--levels 1,2,3` with `--starts` makes each env begin its games on those levels in turn. The
-level 1 agent was copied from 50 planner games, nearly all on levels 3 and 5, and trained for
-762k steps on levels 1 to 5 (the best of four checkpoints on other seeds). Barrel screens cleared in 40 games per level, 3 lives, seeds
-141000-141039:
+`--levels 2,2,3` with `--starts` makes each env begin its games on those levels in turn. Barrel
+screens cleared on seeds from 149000, 3 lives, 100 games on levels 2 and 3 and 40 on 4 and 5:
 
-| agent | level 1 | level 2 | level 3 | level 4 | level 5 |
-|---|---:|---:|---:|---:|---:|
-| trained on level 1 only | 39 | 14 | 0 | 0 | 0 |
-| after copying | 36 | 10 | 0 | 1 | 0 |
-| after the trial | 33 | 19 | 17 | 11 | 14 |
+| agent | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
+| first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
+| latest trial, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
 
-It got worse at level 1: 165 of 200 games on seeds 95100-95299, against 192 before. So a joined
-checkpoint can keep the level 1 net and use another one for the barrels from level 2 up:
+The standard error is about 5 games in 100 and 3 in 40. The latest trial copied 136 planner
+games lightly onto the first and trained 475k steps from there. The first trial had got worse
+at level 1 (165 of 200 games against 192), so a joined checkpoint keeps the level 1 net there
+and plays another one on the barrels from level 2 up:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
     --seeds 144000-144047 --out data/dkong_plans/level2
 uv run python scripts/pretrain.py --game dkong --barrel-view dkong_levels \
-    --examples data/dkong_plans/level2 --holdout 144000 144008 --resume LEVEL1.pt --out LATER.pt
+    --examples data/dkong_plans/level2 --holdout 144000 144008 --resume LEVEL1.pt --out LATER.pt \
+    --updates 600 --batch 1024 --learning-rate 3e-5 --weight-decay 0.001
 uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
     --rivets RIVETS.pt --out JOINED.pt
 ```
