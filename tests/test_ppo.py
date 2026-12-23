@@ -71,7 +71,8 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         meta = {
             "game": "pacman",
             "obs_mode": mode,
-            "frame_skip": 4,
+            "frame_skip": 5,
+            "until_ready": True,
             "stack_frames": 4,
             "obs_size": [84, 84],
             "downscale": "area",
@@ -83,9 +84,10 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         save_checkpoint(str(path), model, PPOConfig(), meta=meta)
         loaded, loaded_meta = load_checkpoint(str(path), device="cpu")
         assert loaded_meta == meta
-        del meta["downscale"]
+        del meta["downscale"], meta["until_ready"]
         save_checkpoint(str(path), model, PPOConfig(), meta=meta)
-        assert load_checkpoint(str(path))[1]["downscale"] == "nearest"
+        old = load_checkpoint(str(path))[1]
+        assert (old["downscale"], old["until_ready"]) == ("nearest", False)
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
 

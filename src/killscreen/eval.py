@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import numpy as np
 
 from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv
+from killscreen.frogger_route import cause_of_death
 
 PolicyFn = Callable[[Any, dict], int]
 
@@ -40,6 +42,12 @@ def checkpoint_policy(model: Any, device: str = "cuda") -> PolicyFn:
         return greedy_action(model, obs, device=device)
 
     return policy
+
+
+def env_settings(meta: dict[str, Any]) -> dict[str, Any]:
+    """The env a checkpoint was trained for, from its meta: what it sees and how long a step is."""
+    names = ("obs_mode", "frame_skip", "until_ready", "stack_frames", "downscale")
+    return {name: meta[name] for name in names} | {"obs_size": tuple(meta["obs_size"])}
 
 
 class _VideoWriter:
@@ -89,8 +97,10 @@ def run_episode(
     seed: int,
     *,
     max_steps: int = 10_000,
+    stop_after_level: int | None = None,
     video_path: str | None = None,
 ) -> dict[str, Any]:
+    """Play one game, to its end or until `stop_after_level` is cleared."""
     obs, info = env.reset(seed=seed)
     prev_dots = int(info["dots_eaten"] or 0)
     prev_ghosts = int(info["ghosts_eaten"] or 0)
@@ -109,6 +119,9 @@ def run_episode(
     first_screen_lives = None
     # Every (level, screen) in the order it was first played, where the game has screens.
     screens_played: list[str] = []
+    frogger = isinstance(state, dict) and "frog_x" in state
+    frogs_lost: list[list] = []
+    dying = 0
     dots_total = 0
     ghosts_total = 0
     levels_cleared = 0
@@ -151,6 +164,10 @@ def run_episode(
                 lives_by_level[level] = int(lives) if lives is not None else None
                 dots_by_level[level] = 0
             dots_by_level[level] = dots_by_level.get(level, 0) + dots_delta
+            for state in env.step_states if frogger else ():
+                if state["dying"] and not dying:
+                    frogs_lost.append([state["level"], cause_of_death(state), steps])
+                dying = state["dying"]
             state = getattr(env, "last_state", None)
             if isinstance(state, dict):
                 if start_y is not None and "mario_y" in state:
@@ -172,6 +189,8 @@ def run_episode(
             if writer is not None:
                 writer.write(env.render())
             if terminated or truncated:
+                break
+            if stop_after_level is not None and level > stop_after_level:
                 break
     finally:
         if writer is not None:
@@ -195,6 +214,7 @@ def run_episode(
         "screens_cleared": int(screens_cleared),
         "first_screen_lives": first_screen_lives,
         "screens_played": screens_played,
+        "frogs_lost": frogs_lost,
     }
 
 
@@ -263,6 +283,11 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out.update(headline_metrics(episodes))
     out.update(first_screen_metrics(episodes))
     out.update(screen_metrics(episodes))
+    levels = range(1, int(out["max_highest_level"]))
+    out["level_clears"] = {n: sum(e["highest_level"] > n for e in episodes) for n in levels}
+    out["frogs_lost"] = dict(
+        Counter(cause for e in episodes for _, cause, _ in e.get("frogs_lost", ())).most_common()
+    )
     out["mean_level1_dots"] = float(
         np.mean(
             [
@@ -285,12 +310,14 @@ def evaluate_policy(
     *,
     obs_mode: str = "pixels",
     frame_skip: int = 4,
+    until_ready: bool = False,
     stack_frames: int = 4,
     obs_size: tuple[int, int] = (84, 84),
     downscale: str = "area",
     sticky_action_prob: float = 0.0,
     start_delay_max_frames: int = 0,
     max_steps: int = 10_000,
+    stop_after_level: int | None = None,
     video_path: str | None = None,
     video_seed: int | None = None,
 ) -> dict[str, Any]:
@@ -304,6 +331,7 @@ def evaluate_policy(
         game,
         obs_mode=obs_mode,
         frame_skip=frame_skip,
+        until_ready=until_ready,
         stack_frames=stack_frames,
         obs_size=obs_size,
         downscale=downscale,
@@ -316,7 +344,16 @@ def evaluate_policy(
         for seed in seeds:
             policy = policy_factory(seed)
             record = video_path if seed == video_seed else None
-            episodes.append(run_episode(env, policy, seed, max_steps=max_steps, video_path=record))
+            episodes.append(
+                run_episode(
+                    env,
+                    policy,
+                    seed,
+                    max_steps=max_steps,
+                    stop_after_level=stop_after_level,
+                    video_path=record,
+                )
+            )
     finally:
         env.close()
     return summarize(episodes)

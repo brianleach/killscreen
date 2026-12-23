@@ -41,13 +41,13 @@
   <div>
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
-    <p><a href="pac-man.html">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 96 of 100 test games and level 2 in 38. The furthest it got in those games is level 5.</p>
+    <p><a href="pac-man.html">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in 98 of 100 test games and level 2 in 66. The furthest it got in those games is level 6.</p>
     <nav class="links" aria-label="Project links">
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
       <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
       <a href="https://github.com/brianleach/killscreen/tree/master/reports">Gate reports</a>
     </nav>
-    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 22, 2026.</p>
+    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 23, 2026.</p>
   </div>
   <figure class="screen"><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">The Pac-Man kill screen, level 256, reached by an expert player and replayed on our MAME. Our agent has not been here.</figcaption></figure>
 </div></section>
@@ -56,14 +56,14 @@
   <h2>The games</h2>
   <ul class="cards">
     <li id="pac-man">
-      <img src="img/pac-man-level-4.png" width="224" height="288" alt="Pac-Man screenshot: the start of level 4 with 10,250 points">
+      <img src="img/pac-man-level-7.png" width="224" height="288" alt="Pac-Man screenshot: level 7 with 21,440 points, two blue ghosts and the eyes of two eaten ones">
       <h3><a href="pac-man.html">Pac-Man</a></h3>
-      <p>Clears level 1 in 96 of 100 test games and level 2 in 38.</p>
+      <p>Clears level 1 in 98 of 100 test games and level 2 in 66.</p>
     </li>
     <li id="donkey-kong">
-      <img src="img/donkey-kong-new-agent-cleared.png" width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart, with a bonus of 3,600">
+      <img src="img/donkey-kong-level-1-cleared.png" width="224" height="256" alt="Donkey Kong screenshot: Mario and Pauline on the top floor under a heart, with Kong upside down on the fallen floors">
       <h3><a href="donkey-kong.html">Donkey Kong</a></h3>
-      <p>Clears the first screen in 99 of 100 test games. With a second net, an earlier agent finished level 1 in 49 of 100, one short of the mark of 50.</p>
+      <p>Clears level 1 in 95 of 100 test games, with one net for the barrels and one for the rivets. Level 2 is not cleared yet.</p>
     </li>
     <li id="qbert">
       <img src="img/qbert-coily.png" width="240" height="256" alt="Q*bert screenshot: Q*bert on the right side of the pyramid with Coily the snake close behind him">
@@ -81,9 +81,9 @@
       <p>Set up, but no agent is trained yet. The picture is from a rough look-ahead player.</p>
     </li>
     <li id="frogger">
-      <img src="img/frogger-lady-frog.png" width="224" height="256" alt="Frogger screenshot: the frog carrying the lady frog across the river on level 3">
+      <img src="img/frogger-agent-level-8.png" width="224" height="256" alt="Frogger screenshot: level 8, with the frog on the middle strip just behind two snakes, and the pink lady frog on a log">
       <h3><a href="frogger.html">Frogger</a></h3>
-      <p>Set up, but no agent is trained yet. The picture is from a planning program.</p>
+      <p>Clears levels 1 to 3 in 100 of 100 test games and level 4 in 99. Played to game over, it usually ends on level 5.</p>
     </li>
     <li id="centipede">
       <img src="img/centipede-fifth-wave.png" width="240" height="256" alt="Centipede screenshot: the fifth wave, with pieces of centipede among the mushrooms and a scorpion at the right">
@@ -93,7 +93,7 @@
     <li id="ms-pac-man">
       <img src="img/ms-pac-man-maze-1.png" width="224" height="288" alt="Ms. Pac-Man screenshot: level 1, with blue ghosts and a cherry">
       <h3><a href="ms-pac-man.html">Ms. Pac-Man</a></h3>
-      <p>No agent is trained yet. The best Pac-Man agent, playing it as it is, cleared level 1 in 20 of 20 games and level 2 in 10.</p>
+      <p>No agent is trained yet. An earlier Pac-Man agent, playing it as it is, cleared level 1 in 20 of 20 games and level 2 in 10.</p>
     </li>
   </ul>
 </div></section>

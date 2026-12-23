@@ -83,7 +83,7 @@ def test_pixels_plus_ram_observation():
         assert set(obs) == {"pixels", "ram"}
         assert obs["pixels"].shape == (4, 84, 84)
         assert obs["ram"].dtype == np.float32
-        assert obs["ram"].shape == (len(e.game.state_keys()),)
+        assert obs["ram"].shape == (len(e.game.feature_fields()),)
         assert np.all((obs["ram"] >= 0.0) & (obs["ram"] <= 1.0))
         assert e.observation_space.contains(obs)
         frame = e.render()

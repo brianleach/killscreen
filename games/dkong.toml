@@ -76,6 +76,8 @@ credits = { address = 0x6001, encoding = "bcd" }
 mode = { address = 0x6005 }
 # Step within the mode: 0x0C playing (only step where Mario is alive), 0x0D dying.
 step = { address = 0x600A }
+# Counts frames down. A new fireball comes when it reaches 0, if fewer than five are out.
+frame_clock = { address = 0x601A }
 # Lives left for the current player; 0 after the last death (game over).
 lives = { address = 0x6228 }
 # Level number as shown (1-based); screen: 1 barrels, 2 conveyors, 3 elevators, 4 rivets.
@@ -130,8 +132,17 @@ name = "fireball"
 base = 0x6400
 count = 5
 stride = 0x20
-# way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder.
-fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D } }
+# way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder. base: y without the bobbing.
+# wait: half the frames until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, end = { offset = 0x1F } }
+
+# The hammers, lower one first: in place, and being held.
+[[ram_records]]
+name = "hammer"
+base = 0x6680
+count = 2
+stride = 0x10
+fields = { there = { offset = 0x00 }, used = { offset = 0x01 } }
 
 # The elevator screen's springs. arc: low byte of the address in the game's table of bounces
 # (at $39AA) that the next frame's rise or fall is read from.
