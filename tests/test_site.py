@@ -22,6 +22,7 @@ class Page(HTMLParser):
         self.menu_links: list[str] = []
         self.menu_label = ""
         self.link_names: dict[str, str] = {}
+        self.h1 = ""
         self.cards: list[str] = []
         self.images: list[dict] = []
         self.headings: list[int] = []
@@ -30,6 +31,7 @@ class Page(HTMLParser):
         self._in_menu = False
         self._in_summary = False
         self._nav_link = ""
+        self._in_h1 = False
         self._in_cards = False
         self._in_column_name = False
         self.feed((DOCS / name).read_text(encoding="utf-8"))
@@ -62,6 +64,7 @@ class Page(HTMLParser):
             self.images.append(attrs)
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.headings.append(int(tag[1]))
+            self._in_h1 = tag == "h1"
         elif tag == "table":
             self.tables.append(([], []))
         elif tag == "tr":
@@ -79,6 +82,8 @@ class Page(HTMLParser):
             self.menu_label += data
         if self._nav_link:
             self.link_names[self._nav_link] = data
+        if self._in_h1:
+            self.h1 += data
 
     def handle_endtag(self, tag):
         if tag == "nav":
@@ -89,6 +94,8 @@ class Page(HTMLParser):
             self._in_summary = False
         elif tag == "a":
             self._nav_link = ""
+        elif tag == "h1":
+            self._in_h1 = False
         elif tag == "ul":
             self._in_cards = False
         elif tag == "th":
@@ -146,8 +153,10 @@ def test_every_page_has_a_closed_menu_with_every_game_that_names_the_page(name):
     assert len(page.menus) == 1 and "open" not in page.menus[0]
     assert page.menu_links == [ref for ref in page.nav if ref != "index.html"]
     assert page.link_names == Page("index.html").link_names
-    here = "" if name == "index.html" else f" {page.link_names[name]}"
-    assert page.menu_label == f"Games{here}"
+    if name == "index.html":
+        assert page.menu_label == "Games"
+    else:
+        assert page.menu_label == f"Games {page.h1}" and page.link_names[name] == page.h1
     assert "menu.js" in page.refs
 
 

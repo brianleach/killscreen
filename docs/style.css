@@ -80,8 +80,8 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 .menu summary:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 .menu summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 3px 0;border:solid;border-width:0 3px 3px 0;transform:rotate(45deg)}
 .menu[open] summary::after{margin-top:5px;transform:rotate(225deg)}
-.menu summary span{overflow:hidden;text-overflow:ellipsis;text-decoration:underline #ffe04a 4px;text-underline-offset:3px}
-.menu ul{position:absolute;z-index:10;top:calc(100% + 4px);right:0;width:260px;max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);overflow-y:auto;overscroll-behavior:contain;margin:0;padding:6px 0;list-style:none;background:var(--bg);color:var(--ink);border:2px solid var(--bar);box-shadow:0 8px 24px #0006}
+.menu summary span{overflow:hidden;text-overflow:ellipsis;text-decoration-line:underline;text-decoration-color:#ffe04a;text-decoration-thickness:4px;text-underline-offset:3px}
+.menu ul{position:absolute;z-index:10;top:calc(100% + 4px);right:0;width:260px;max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);overflow-y:auto;overscroll-behavior:contain;margin:0;padding:6px 0;list-style:none;background:var(--bg);color:var(--ink);border:2px solid var(--ink);box-shadow:0 8px 24px #0006}
 .menu li a{display:block;padding:10px 16px}
 .menu li a:focus-visible{outline-offset:-4px}
 .site .menu [aria-current]{background:var(--soft);box-shadow:inset 5px 0 var(--hot);text-decoration:none}
