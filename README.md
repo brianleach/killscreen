@@ -540,8 +540,8 @@ sequential gameplay evals.
 The best player clears level 2 in **145 of 200 full games** it had never played (Dec 23, 2026),
 starting from level 1. The mark was 130, set before the test and after practice games had given 153
 of 200. It is four nets saved as one checkpoint: one for level 1's barrels, one for the barrels of
-later levels, one for the elevators and one for the rivets. The level and the screen decide which of them plays. All four play from views made from the
-game's memory, not from the screen.
+later levels, one for the elevators and one for the rivets. The level and the screen decide which of
+them plays. All four play from views made from the game's memory, not from the screen.
 
 | final test, seeds 155000-155199, run once | reached | cleared | lives lost there |
 |---|---:|---:|---:|
@@ -635,8 +635,8 @@ And on seeds from 157000, which picked the last checkpoint among three that play
 | short run | 129/200 | 50/100 | 30/100 | 31/100 |
 | full run, 6M steps on from it | 191/200 | 93/100 | 80/100 | 84/100 |
 
-Joined with the level 1 and rivet nets, before any net knew the elevators, the full run got past the
-level 2 barrels in 33 of 40 full games (seeds 158000-158039), and all 33 ended on the elevators.
+Joined with the level 1 and rivet nets only, with no net for the elevators, 35 of 40 full games
+reached level 2 (seeds 158000-158039). 33 cleared its barrels, and all 33 ended on the elevators.
 
 The first trial had got worse at level 1 (165 of 200 games against 192), so the joined
 player keeps the level 1 net there. The short run copied 136 planner games (32 of them by a

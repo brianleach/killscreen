@@ -72,18 +72,14 @@
   <p class="note">Practice seed 159115. It lost no life before the conveyors, and all of them there.</p>
   <h3>Four nets, and what each one is</h3>
   <p>There is one net for the elevators, one for the rivets and two for the barrels. The conveyors have none. The level and the screen decide which one plays. All of them play from views made from the game's memory, not from the screen.</p>
-  <ul>
-    <li><b>Level 1 barrels.</b> The <a href="#barrels">barrel net</a> of Dec 22.</li>
-    <li><b>Later barrels.</b> Trained further on the barrel screens of levels 2 to 5.</li>
-    <li><b>Elevators.</b> A copy of a look-ahead planner. It is given the move of hand-written rules, which alone cleared 198 of 200 screens started directly, against its 200. So the rules do most of the work there.</li>
-    <li><b>Rivets.</b> The <a href="#level-1">rivet net</a>, trained on level 1 only. On level 2 it lost 99 lives, 84 of them to fireballs.</li>
-  </ul>
+  <p><b>Level 1 barrels.</b> The <a href="#barrels">barrel net</a> of Dec 22.</p>
+  <p><b>Later barrels.</b> Trained further on the barrel screens of levels 2 to 5.</p>
+  <p><b>Elevators.</b> A copy of a look-ahead planner. It is given the move of hand-written rules, which alone cleared 198 of 200 screens started directly, against its 200. So the rules do most of the work there.</p>
+  <p><b>Rivets.</b> The <a href="#level-1">rivet net</a>, trained on level 1 only. On level 2 it lost 99 lives, 84 of them to fireballs.</p>
   <h3>What they know before a player can</h3>
-  <ul>
-    <li><b>Barrels:</b> that Kong's next throw is a wild barrel, 12 steps before the screen shows it. Both barrel nets have this. The later one also gets the game's difficulty counter, which is not drawn but follows from the level and the time.</li>
-    <li><b>Rivets:</b> how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.</li>
-    <li><b>Elevators:</b> the same difficulty counter, and a new spring one frame early. The memory holds new springs up to 11 frames early and the fireballs' next turns, and the view leaves those out.</li>
-  </ul>
+  <p><b>Barrels:</b> that Kong's next throw is a wild barrel, 12 steps before the screen shows it. Both barrel nets have this. The later one also gets the game's difficulty counter, which is not drawn but follows from the level and the time.</p>
+  <p><b>Rivets:</b> how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.</p>
+  <p><b>Elevators:</b> the same difficulty counter, and a new spring one frame early. The memory holds new springs up to 11 frames early and the fireballs' next turns, and the view leaves those out.</p>
   <p>Hiding this has been tested on level 1 alone, where it made little or no difference. The numbers are in the sections below.</p>
 </div></section>
 
@@ -117,7 +113,7 @@
 
 <section class="band" id="level-1"><div class="in">
   <h2>The rivet net: level 1 in 95 of 100</h2>
-  <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets. Both play from views made from the game's memory, not from the screen.</p>
+  <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets.</p>
   <p>The final test on Dec 23, 2026 was 100 games the nets had never played, run once. The mark set beforehand was 60. The pair reached the rivets in 99 games and cleared level 1 in 95: 83 with two or more of the three starting lives, and 61 without losing one. It lost 34 lives on the barrels and 27 on the rivets, 21 of those to fireballs, 4 in gaps and 2 off a floor end.</p>
   <h3>One practice game on the rivets</h3>
   <ul class="shots">
@@ -138,7 +134,7 @@
     </tbody>
   </table>
   <p class="note">Practice games on seeds 145000-145299, which picked the net, all with the same barrel net. The gain over the earlier net is well outside chance. The lead over the other two checkpoints is not. Clears levelled off from about 2M steps.</p>
-  <p>The rivet view holds two counters a player cannot see: how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn. Which direction a fireball will pick is not in the view. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
+  <p>The rivet view holds the two counters named <a href="#level-2">above</a>, but not which direction a fireball will pick. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
 </div></section>
 
 <section class="band soft" id="barrels"><div class="in">
