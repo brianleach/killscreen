@@ -530,7 +530,7 @@ Verified API details (0.289):
   for one frame before every load.
 - The random policy scored 0 in all 20 games (seeds 50000-50019) and cleared no screen.
 
-## Frogger (environment and planner, nothing trained)
+## Frogger (environment, planner and a trained copy)
 
 - `games/frogger.toml` holds the RAM map, read out of the game's own Z80 code and checked
   against the screen in one planned game of 12,384 frames, levels 1 to 5. Levels 6, 15 to 17
@@ -565,8 +565,9 @@ Verified API details (0.289):
 - Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
   stays 0, and if the stick is still held when the river carries the frog out, it hops. The
   view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
-  set. The planner takes the last action alone, which is right as long as the frog stays under
-  the bay.
+  set, and `Table.options` takes that flag as `read`. Before it did, the planner scored a press
+  there like waiting and the first copy learned to press: 37 of its 288 lost frogs hopped into
+  the bank that way.
 - `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
   state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
   641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
@@ -593,6 +594,23 @@ Verified API details (0.289):
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
   games. 66000-66099 are kept for the final test of trained agents and have not been played.
+  68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
+  are the correction rounds.
+- Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
+  frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
+  `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
+  `until_ready` plays as it always did. A new view with its own step only needs a line there.
+- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+  (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
+  lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
+  and of round 1 were worked out again after the planner was mended
+  (`data/tools/frogger_train/rescore.py`).
+- `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
+  0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
+  round 1 (79 and 87 frogs lost in 100 games).
+- Known gaps, left alone: pressing the direction still held takes 10 frames and the planner
+  counts 5 (81 presses in round 3, not looked at one by one), and in round 3 the last move
+  of 7 of the frogs lost to snakes was a wait the view called safe for the next 5 frames.
 
 ## Centipede (environment only, nothing trained)
 

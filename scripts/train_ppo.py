@@ -17,15 +17,17 @@ from pathlib import Path
 from killscreen.dkong_rivet_route import RivetScreen
 from killscreen.dkong_rivet_view import rivet_feature_count
 from killscreen.dkong_route import BarrelScreen
-from killscreen.env import resolve_game
+from killscreen.env import resolve_game, view_timing
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
+    env_settings,
     evaluate_policy,
     gate_report,
     parse_seeds,
 )
 from killscreen.features import dkong_feature_count, feature_count
+from killscreen.frogger_view import frogger_feature_count
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -48,9 +50,9 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "rivets"],
+        choices=["pixels", "pixels+ram", "maze", "dkong", "rivets", "frogger"],
     )
-    parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")
     parser.add_argument("--downscale", default="area", choices=["area", "nearest"])
@@ -172,10 +174,13 @@ def main() -> None:
         if champion_meta["obs_mode"].startswith("dkong") and barrels != [dkong_feature_count()]:
             raise SystemExit(f"{champion_path} plays from an older dkong view: move it away")
 
+    timing = view_timing(args.obs_mode)
+    if args.frame_skip:
+        timing = timing | {"frame_skip": args.frame_skip}
     run_meta = {
         "game": args.game,
         "obs_mode": args.obs_mode,
-        "frame_skip": args.frame_skip,
+        **timing,
         "stack_frames": args.stack_frames,
         "obs_size": [obs_h, obs_w],
         "downscale": args.downscale,
@@ -183,6 +188,8 @@ def main() -> None:
         if args.obs_mode == "dkong"
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
+        else [frogger_feature_count()]
+        if args.obs_mode == "frogger"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [args.stack_frames, obs_h, obs_w],
@@ -198,11 +205,7 @@ def main() -> None:
             meta["game"],
             lambda seed: checkpoint_policy(model, device=eval_device),
             gate_seeds,
-            obs_mode=meta["obs_mode"],
-            frame_skip=meta["frame_skip"],
-            stack_frames=meta["stack_frames"],
-            obs_size=tuple(meta["obs_size"]),
-            downscale=meta["downscale"],
+            **env_settings(meta),
             sticky_action_prob=args.gate_sticky_action_prob,
             start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
@@ -266,7 +269,7 @@ def main() -> None:
             num_envs=args.num_envs,
             wrapper=wrapper,
             obs_mode=args.obs_mode,
-            frame_skip=args.frame_skip,
+            **timing,
             stack_frames=args.stack_frames,
             obs_size=(obs_h, obs_w),
             downscale=args.downscale,
@@ -281,6 +284,7 @@ def main() -> None:
         for key in (
             "obs_mode",
             "frame_skip",
+            "until_ready",
             "stack_frames",
             "obs_size",
             "downscale",
