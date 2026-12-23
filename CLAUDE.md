@@ -606,19 +606,22 @@ Verified API details (0.289):
 
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
   plain HTML with no build step: `index.html` is the home page, each game has its own page
-  (such as `pac-man.html`), `style.css` is shared and pictures are PNG files in `docs/img/`
-  at the game's own size. Keep the numbers in step with the README, on the home page's
-  cards too.
+  (such as `pac-man.html`), `style.css` and `menu.js` are shared and pictures are PNG
+  files in `docs/img/` at the game's own size. Keep the numbers in step with the README,
+  on the home page's cards too.
 - To add a game: copy `qbert.html` to a new page and change its title, descriptions and
   text; add one card to "The games" in `index.html` and name the game in that page's
-  `description`; add one link to the "Games" navigation. There is no shared header file, so
-  paste that same line into every page, with `aria-current="page"` only on the page's own.
+  `description`; add one link to the "Games" menu in the header. There is no shared header file,
+  so paste that same line into every page, with `aria-current="page"` only on the page's own.
+  A game page also names its game in the menu's `<summary>`.
   A picture takes its shape from its `width` and `height`. On phones a results table drops its
   header row, so every cell but the first in a row needs its column name in `data-l`.
+- The menu is a `<details>` that works without scripts. `menu.js` only closes it on Escape,
+  on a press or Tab elsewhere, and on leaving the page.
 - Links between pages are relative, because the site lives under `/killscreen/`. Keep the
   `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
 - `tests/test_site.py` checks links, anchors, pictures and their sizes, alt text, heading
-  order, column names, the navigation on every page and that each game has a card.
+  order, column names, the menu on every page and that each game has a card.
 
 ## Layout
 
