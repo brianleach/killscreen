@@ -620,7 +620,7 @@ Verified API details (0.289):
   it out.
 - Teach that net only from a planner whose plain way is the rules. With another plain way the two
   differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
-  with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 and 164000-164099 (tests),
+  with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 (test), 164000-164099 (practice),
   180000-181079 and 184000-186079 (recorded games).
 - The kept net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`) cleared
   182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives a game.
