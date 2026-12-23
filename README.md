@@ -113,7 +113,8 @@ next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
 `obs_mode="rivets"` is for the rivet screen that ends level 1, and
 `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
 [Donkey Kong](#donkey-kong-second-game)). `"dkong_wide+dkong_levels+rivets"` is for three nets: level 1
-barrels, later barrels and rivets.
+barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator screen, and with
+`"+elevators+rivets"` at the end that net has its turn there too.
 
 ## Architecture
 
@@ -126,7 +127,7 @@ killscreen.game.load_game -> GameDef
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
    |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
-   |            "frogger" | "text"
+   |            "elevators" | "frogger" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -140,7 +141,7 @@ killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
 scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives on the barrels
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
-scripts/join_nets.py             Donkey Kong: a barrel net and a rivet net as one checkpoint
+scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
@@ -595,6 +596,53 @@ to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, 
 `--barrel-net` refuses the champion file: give it the barrel net's own checkpoint.
 
 The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
+
+### The elevator screen
+
+From level 2 on the elevators come before the rivets. Mario rides one lift up and jumps to
+another going down, while springs cross the top ledge and two fireballs patrol. A net with a view
+of its own (`obs_mode="elevators"`) copied a look-ahead planner that cannot see the game's next
+random number, in 176 games and two rounds of corrections. A third round did not help, and PPO was
+not needed. Screens started directly, with three lives, on seeds 153000-153199, played once:
+
+| level 2 elevators | cleared | without losing a life | lives lost |
+|---|---:|---:|---:|
+| the net | **200/200** | 168 | 38 of 238 |
+| hand-written rules, no net | 198/200 | 159 | 52 of 250 |
+
+**Most of this is the hand-written way up, not learning.** The move of those rules is one of the
+view's inputs, and three lives are plenty for either. The net's smaller share of lives lost (16%
+against 21%, standard error about 2.5 points each) is within chance. The net lost 15 lives to
+fireballs, 14 to springs and 9 to falls.
+
+Joined with the nets for the barrels, the later barrels and the rivets, on 100 full games
+(seeds 154000-154099, played once):
+
+| screen | reached | cleared |
+|---|---:|---:|
+| level 1 barrels | 100 | 95 |
+| level 1 rivets | 95 | 72 |
+| level 2 barrels | 72 | 46 |
+| level 2 elevators | 46 | **44** |
+| level 2 rivets | 44 | 24 |
+| level 3 barrels | 24 | 9 |
+| level 3 conveyors, which no net knows | 9 | 0 |
+
+On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
+and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
+
+```sh
+uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
+    --seeds 170000-170119 --out data/dkong_plans/elevators --max-steps 6000 --workers 8
+uv run python scripts/pretrain.py --game dkong --elevator-screen \
+    --examples data/dkong_plans/elevators --holdout 170006 170036 170066 170096 \
+    --out checkpoints/teach/dkong_elevators.pt --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
+    --elevators checkpoints/teach/dkong_elevators.pt --rivets RIVETS.pt --out JOINED.pt
+```
+
+The kept net also learned from 56 level 3 games, and from 112 correction games a round (84 on level
+2, 28 on level 3), recorded with `--policy` and `--policy-share 0.8`.
 
 ### Adding the game
 

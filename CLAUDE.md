@@ -489,6 +489,26 @@ Verified API details (0.289):
 - `DkongPlanner(sees_luck=False)` (`plan_games.py --hide-luck`) writes a random `$6018` before each
   try; the load at the end of the plan restores the live one. `pretrain.py --barrel-view` works
   the wider views out from `states.npy` and `held.npy`, and widens a narrower `--resume` net.
+- Elevators (screen 3): `dkong_elevator_route` (map, lifts, springs, `plain_walk`, `guard`),
+  `dkong_elevator_view` (`obs_mode="elevators"`, 208 values; add new ones only as a part at the
+  end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
+  it net 1 still plays that screen. Lifts and springs follow a fixed course and are predicted
+  exactly but for lifts turning at their ends. A new spring's x comes from `$6018`.
+- RAM knows two things early there, and the view leaves both out: a new spring 3 to 8 frames
+  before it shows at the left edge, and a fireball's next turn (`fireball_<i>_way`) up to a step
+  before it moves.
+- On the down lift "right" can stick, and the lift holds only 11 px each side. Mario stops
+  walking at x 124 and jumps to B2 or R1 only from the heights in `TO_B2` and `_lift_move`. Those
+  windows were measured: change them only with new trials.
+- `plain_walk` alone clears level 2 with three lives in 198 of 200 starts, so compare nets by lives
+  lost and always against it on the same seeds. The kept net (`checkpoints/elevators/`, round 2 of
+  3, games 170000-170255, 171000-171227, 172000-172227) cleared 200 of 200 on 153000-153199,
+  which picked nothing and are used up. 152000-152099 picked it.
+- Level 4's elevators are not solved: springs come every 15 steps and the planner without the luck
+  cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge. On level 3 it cleared
+  20 of 21 with three lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
+- `eval_policy.py` prints the games that reached and cleared each level and screen
+  (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
   turn. The trial (`dklevel2_trial`, 1M steps, lr 1e-4) lost level 1 play: its step 761,856,
   picked from four checkpoints on 147000-147019, cleared 165 of 200 on 95100-95299 against 192
