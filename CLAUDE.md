@@ -280,6 +280,12 @@ Verified API details (0.289):
   `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
   `data/tools/pacman_corrections` (gitignored).
+- Heavy jobs (training, recording planner games, long evaluations) go through
+  `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
+  in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
+  and has gone quiet. Do not start one from inside another (refused), and do not kill `jobs.py` with
+  SIGKILL: its command runs on until the next job of that kind stops it. The list is in
+  `data/jobs/` of the main checkout. Leave the power profile on balanced.
 - Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
@@ -901,7 +907,7 @@ Verified API details (0.289):
   maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
-  gameplay eval, Flywheel scorer)
+  gameplay eval, Flywheel scorer, job list)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus the results site (see above)
   and the logo and favicon files that it and the README use
