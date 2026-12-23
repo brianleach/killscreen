@@ -514,6 +514,8 @@ def load_checkpoint(
     meta = ckpt.get("meta", {})
     # Checkpoints from before this setting were trained on nearest-pixel frames.
     meta.setdefault("downscale", "nearest")
+    # And those from before this one were trained on steps of a fixed length.
+    meta.setdefault("until_ready", False)
     if isinstance(meta["obs_shape"], dict):
         model = NetsByTurn(meta["obs_shape"], meta["n_actions"]).to(device)
     else:
@@ -536,7 +538,7 @@ def widen_inputs(state_dict: dict[str, Any], size: int) -> dict[str, Any]:
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
-    if meta["obs_mode"] in ("maze", "dkong", "dkong_wide", "dkong_levels", "rivets", "elevators"):
+    if len(obs_shape) == 1:
         return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)

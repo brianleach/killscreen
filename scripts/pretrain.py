@@ -12,6 +12,9 @@ actor and critic are each the ones that did best on the held-out games. --barrel
 one of the wider barrel views. --rivet-screen
 trains one for the rivet screen in the same way, from its rows of the same games, and
 --elevator-screen one for the elevator screen.
+
+Frogger's view also comes from the saved states. Its scores are chances to get home, so
+moves are worth much less apart than Pac-Man's: see --score-temperature.
 """
 
 import argparse
@@ -28,8 +31,9 @@ from killscreen.dkong_elevator_view import ElevatorView
 from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
-from killscreen.env import resolve_game
+from killscreen.env import resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS, DkongWideView, widens_to
+from killscreen.frogger_view import FroggerView
 from killscreen.ppo import (
     ActorCritic,
     PPOConfig,
@@ -44,6 +48,7 @@ from killscreen.reward import compute_reward
 STACK = 4
 # The stick does nothing in the air, so what was held there says little.
 JUMPING_WEIGHT = 0.1
+SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001}
 
 
 def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
@@ -107,6 +112,13 @@ def elevator_screen_rows(
     return {"elevators": seen, "returns": returns, "live": live, "weight": weight}
 
 
+def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str, np.ndarray]:
+    view = FroggerView()
+    seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
+    # The view is zeros while no frog is in play.
+    return {"frogger": seen, "live": seen.any(1)}
+
+
 def load_game_rows(
     folder: Path,
     game,
@@ -142,6 +154,10 @@ def load_game_rows(
     for i in range(len(returns) - 1, -1, -1):
         total = compute_reward(states[i], states[i + 1], game.reward) + gamma * total
         returns[i] = total
+    if "frog_x" in keys and "frames" not in rows:
+        names = game.action_names()
+        view_rows = frogger_view_rows(states, [names[a] for a in rows["held"]])
+        return {**rows, **view_rows, "returns": returns, "level": level}
     if "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     elif "mode" in states[0] and "step" in states[0]:
@@ -199,8 +215,9 @@ def main() -> None:
     parser.add_argument(
         "--score-temperature",
         type=float,
-        default=4.0,
-        help="Pac-Man: score gap, in dots, that makes a move e times less likely to be copied",
+        help="score gap that makes a move e times less likely to be copied: default "
+        f"{SCORE_TEMPERATURE['maze']} dots for Pac-Man, a chance of {SCORE_TEMPERATURE['frogger']} "
+        "to get home for Frogger",
     )
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
@@ -251,7 +268,7 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     # A saved dkong.npy holds an old view, so the other screens come first.
-    kinds = ("maze", "rivets", "elevators", *BARREL_VIEWS)
+    kinds = ("maze", "rivets", "elevators", *BARREL_VIEWS, "frogger")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(
@@ -268,7 +285,8 @@ def main() -> None:
     if dkong:
         data["targets"] = nn.functional.one_hot(data["actions"], len(game.actions)).float()
     else:
-        data["targets"] = action_targets(data["actions"], data["scores"], args.score_temperature)
+        temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 4.0)
+        data["targets"] = action_targets(data["actions"], data["scores"], temperature)
     scored = data["scores"].isfinite().any(1)
     use = data["live"] & (scored | (not args.scored_only))
     train_rows = torch.nonzero(use & ~test).squeeze(1)
@@ -280,7 +298,7 @@ def main() -> None:
     meta = {
         "game": args.game,
         "obs_mode": feature_kind or "pixels+ram",
-        "frame_skip": 4,
+        **view_timing(feature_kind or "pixels+ram"),
         "stack_frames": STACK,
         "obs_size": [84, 84] if feature_kind else list(data["frames"].shape[1:]),
         "downscale": "area" if feature_kind else examples_downscale(games),
@@ -297,7 +315,7 @@ def main() -> None:
         if widens_to(start_meta, meta["obs_mode"]):
             weights = widen_inputs(weights, meta["obs_shape"][0])
             start_meta |= {key: meta[key] for key in ("obs_mode", "obs_shape")}
-        for key in ("obs_mode", "obs_shape", "downscale"):
+        for key in ("obs_mode", "obs_shape", "downscale", "frame_skip", "until_ready"):
             if start_meta[key] != meta[key]:
                 raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
         model.load_state_dict(weights)
@@ -352,9 +370,9 @@ def main() -> None:
                     "level_1_accuracy": round(right[one].float().mean().item(), 4),
                     "test_loss": round(policy_loss(logits, test_rows).item(), 4),
                     # How much worse the picked move was than the planner's best, in the
-                    # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels and
-                    # frames on its rivets.
-                    "score_lost": round(lost.mean().item(), 3) if len(lost) else None,
+                    # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
+                    # its rivets and the chance to get home for Frogger.
+                    "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
                 }
             ),
             flush=True,
@@ -362,7 +380,8 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
-    if dkong:
+    keeps_best = feature_kind in ("rivets", "dkong", "frogger")
+    if keeps_best:
         keep_best(0)
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
@@ -377,7 +396,7 @@ def main() -> None:
         optimizer.step()
         if update % max(1, args.updates // 10) == 0:
             report(update)
-        if dkong and update % max(1, args.updates // 20) == 0:
+        if keeps_best and update % max(1, args.updates // 20) == 0:
             keep_best(update)
     for part, weights in best_weights.items():
         getattr(model, part).load_state_dict(weights)

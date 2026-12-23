@@ -7,6 +7,8 @@ Costs are frames. All numbers were measured on MAME 0.289; x and y are Mario's R
 from __future__ import annotations
 
 import heapq
+import shutil
+from collections import deque
 from collections.abc import Iterator, Sequence
 from functools import cache
 from pathlib import Path
@@ -348,42 +350,104 @@ def rivet_reward(before: State, state: State) -> tuple[float, bool]:
     return 10 * (_paid_distance(before) - _paid_distance(state)) / WHOLE_SCREEN, False
 
 
+PROGRESS = 10  # frames of the way that count as getting further
+# Steps without progress that are free, and the price of each after them. A game is cleared with
+# waits of up to 100 steps in three of four lives, and a lost life costs 5.
+FREE_WAIT, WAIT_COST = 80, 0.01
+
+
+class Waited:
+    """Counts the steps since Mario last got further on his way, in any part of the screen."""
+
+    def __init__(self, state: State) -> None:
+        self.rivets, self.best, self.steps = state["rivets_left"], frames_left(state), 0
+
+    def observe(self, state: State) -> int:
+        left = frames_left(state)
+        # The way is the shortest for all the rivets left, so taking one can make it longer.
+        if state["rivets_left"] != self.rivets or left < self.best - PROGRESS:
+            self.rivets, self.best, self.steps = state["rivets_left"], left, 0
+        elif not state["mario_hammer"]:  # he can neither climb nor jump with one
+            self.steps += 1
+        return self.steps
+
+
 # States a training env keeps for each number of rivets left; the oldest goes first.
 PARTLY_SLOTS = 6
 
 
 class RivetScreen(gym.Wrapper):
-    """The rivet screen alone, one life an episode, paid by `rivet_reward`.
+    """The rivet screen alone, one life an episode, paid by `rivet_reward` less WAIT_COST for
+    every step without progress after FREE_WAIT of them.
 
     An episode starts at one of the `arrivals` (state files from scripts/save_arrivals.py)
     after 0-30 frames, or, for a share `partly` of them, at a state this env saved when a
-    rivet went. After a death the game plays on to its next life while it has one.
+    rivet went. A further share `start_prob` starts just before a life was lost: half from the
+    `starts` files, half from states this env saved LEADS steps before it lost a life itself.
+    After a death the game plays on to its next life while it has one, except in these.
     """
 
-    def __init__(self, env: gym.Env, *, arrivals: Sequence[Path], partly: float) -> None:
+    LEADS = (15, 60)
+    KEPT = 40
+    SAVE_EVERY = 5
+
+    def __init__(
+        self,
+        env: gym.Env,
+        *,
+        arrivals: Sequence[Path],
+        partly: float,
+        starts: Sequence[Path],
+        start_prob: float,
+    ) -> None:
         super().__init__(env)
-        self.partly = partly
+        self.partly, self.start_prob = partly, start_prob if starts else 0.0
         self.arrivals = [f"arrival{i}" for i in range(len(arrivals))]
-        for name, path in zip(self.arrivals, arrivals, strict=True):
+        self.starts = [f"start{i}" for i in range(len(starts))]
+        for name, path in zip(self.arrivals + self.starts, [*arrivals, *starts], strict=True):
             env._bridge.add_state(name, path)
         self.saved = dict.fromkeys(range(1, 8), 0)
-        self.died = False
+        self.own = 0
+        self.died = self.near_death = self.practice = False
+        self._begin()
+
+    def _begin(self) -> None:
+        self.steps = 0
+        self.ring: deque[tuple[int, int]] = deque(maxlen=self.LEADS[1] // self.SAVE_EVERY + 1)
 
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[Any, dict]:
+        self._begin()
         if seed is not None:
             self.env.np_random, _ = gym.utils.seeding.np_random(seed)
         elif self.died and (start := self._next_life()):
-            return start
+            obs, info = start
+            self.practice = False
+            return self._started(obs, info)
         self.died = False
         while True:
             obs, info = self.env.reset(options=self._start())
             if on_rivets(self.env.last_state):
-                return obs, info
+                return self._started(obs, info)
+
+    def _started(self, obs: Any, info: dict) -> tuple[Any, dict]:
+        self.waited = Waited(self.env.last_state)
+        return obs, info | {"cleared": 0, "practice_start": int(self.practice)}
 
     def _start(self) -> dict[str, Any]:
         rng = self.env.np_random
+        roll = rng.random()
+        self.near_death = roll < self.start_prob
         kept = [left for left, count in self.saved.items() if count]
-        if kept and rng.random() < self.partly:
+        self.practice = self.near_death or bool(
+            kept and roll < self.start_prob + (1 - self.start_prob) * self.partly
+        )
+        if self.near_death:
+            if self.own and rng.random() < 0.5:
+                name = f"own{rng.integers(min(self.own, self.KEPT))}"
+            else:
+                name = self.starts[rng.integers(len(self.starts))]
+            return {"state": name, "frames": 1}
+        if self.practice:
             left = int(rng.choice(kept))
             slot = rng.integers(min(self.saved[left], PARTLY_SLOTS))
             return {"state": f"partly{left}_{slot}", "frames": 1}
@@ -404,12 +468,34 @@ class RivetScreen(gym.Wrapper):
 
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
         before = self.env.last_state
+        # A start already near a death would only save states nearer to it.
+        if not self.near_death and self.steps % self.SAVE_EVERY == 0:
+            slot = self.steps // self.SAVE_EVERY % self.ring.maxlen
+            self.env._bridge.save_state(f"ring{slot}")
+            self.ring.append((self.steps, slot))
+        self.steps += 1
         obs, _, terminated, truncated, info = self.env.step(action)
         state = self.env.last_state
         reward, over = rivet_reward(before, state)
-        if state["rivets_left"] < before["rivets_left"] and not over:
-            left = state["rivets_left"]
-            self.env._bridge.save_state(f"partly{left}_{self.saved[left] % PARTLY_SLOTS}")
-            self.saved[left] += 1
-        self.died = over and reward < 0 and not terminated
+        lost = over and reward < 0
+        if not over:
+            reward -= WAIT_COST * (self.waited.observe(state) > FREE_WAIT)
+            if state["rivets_left"] < before["rivets_left"]:
+                left = state["rivets_left"]
+                self.env._bridge.save_state(f"partly{left}_{self.saved[left] % PARTLY_SLOTS}")
+                self.saved[left] += 1
+        elif lost:
+            self._keep()
+        self.died = lost and not terminated and not self.near_death
+        info = info | {"cleared": int(over and not lost), "practice_start": int(self.practice)}
         return obs, reward, over or terminated, truncated, info
+
+    def _keep(self) -> None:
+        """Copy one of the states saved LEADS steps before the life was lost."""
+        near, far = self.LEADS
+        slots = [slot for step, slot in self.ring if near <= self.steps - 1 - step <= far]
+        if slots:
+            path = self.env._bridge._state_path
+            slot = slots[self.env.np_random.integers(len(slots))]
+            shutil.copyfile(path(f"ring{slot}"), path(f"own{self.own % self.KEPT}"))
+            self.own += 1
