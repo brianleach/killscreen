@@ -602,8 +602,15 @@ Verified API details (0.289):
   stays 0, and if the stick is still held when the river carries the frog out, it hops. The
   view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
   set, and `Table.options` takes that flag as `read`. Before it did, the planner scored a press
-  there like waiting and the first copy learned to press: 37 of its 288 lost frogs hopped into
-  the bank that way.
+  there like waiting and the first copy learned to press: while round 1 was recorded, 37 of its 288
+  lost frogs hopped into the bank.
+- A press still unread when its step ends is the last action for certain, as that step has no noop
+  after it, and `Table._hops` scores it so. This was mended in review, after the agent was trained:
+  the recorded scores have such a press that would hop into the bank at about 0.94 of waiting, where
+  it is now 0.75, and were not worked out again. On seeds 64000-64019 to the end of level 4 the
+  planner cleared 20 of 20 games and lost 2 frogs three times over: before either change, with
+  `read` (4 games played differently) and with this one (6 more did, all with levels 1 to 3
+  cleared at the same steps).
 - `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
   state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
   641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
@@ -619,6 +626,10 @@ Verified API details (0.289):
   as nothing held. It is zeros while no frog is
   in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
   order of its values.
+- The view holds no luck still to come. It looks 90 frames ahead by fixed rules and reads none of
+  the random numbers, the countdowns or `bay_next`; a snake or otter is in it only once it is on
+  the board. It does hold what the screen does not show exactly: the lanes' wait counters, the dive
+  clocks, a log snake's turn (by rule, with a margin) and a bay crocodile left unseen after a death.
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
   next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
