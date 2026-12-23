@@ -75,11 +75,22 @@ score = { sum = [{ address = 0x83ED, size = 2, encoding = "bcd", weight = 10 }] 
 lives = { sum = [{ address = 0x83E5 }, { address = 0x83FE }] }
 # From 1. Goes up 16 frames before the next level starts.
 level = { address = 0x83B7 }
+# 1 while the board is up and a frog is or will be on it, 0 while the game sets up the next
+# frog or level.
+in_play = { address = 0x83EA }
+# Frames until the first frog of a game can move, once its board is up.
+start_wait = { address = 0x829D, size = 2 }
+# 1 for a while after a frog gets home, then new_frog_wait counts 16 frames down. The next frog
+# cannot move before both are over.
+home_pause = { address = 0x826C }
+new_frog_wait = { address = 0x8268 }
 # 1 during a one-player game, 0 in the attract mode and after a game over (2 with two
 # players, by the code).
 game_state = { address = 0x83FE }
 # 1 from the hit until the death animation ends, also when the time runs out.
 dying = { address = 0x8004 }
+# 1 while a frog that fell in the water, or into a river crocodile's mouth, is dying.
+drowned = { address = 0x829C }
 # 1 from the moment a frog reaches a home bay until the next frog appears.
 frog_home = { address = 0x83CD }
 # Runs down from 255 after the fifth frog is home (after a wait of 64 frames at 255). The frog
@@ -145,10 +156,10 @@ lady_present = { address = 0x8135 }
 lady_carried = { address = 0x8134 }
 lady_x = { address = 0x8040 }
 
-# Otter, from level 3, on any river row. state 0: none. right: 1 when it faces right (see
-# snake). It bites when frog_y is otter_y and frog_x is within 16 pixels in front of it.
+# Otter, from level 3, on any river row. state 0: none. left: 1 when it faces left, the other
+# way round from the snakes. It bites when frog_y is otter_y and frog_x is within 16 pixels in front of it.
 otter_state = { address = 0x8486 }
-otter_right = { address = 0x8485, mask = 0x80 }
+otter_left = { address = 0x8485, mask = 0x80 }
 otter_x = { address = 0x8058 }
 otter_y = { address = 0x805B }
 
@@ -293,3 +304,61 @@ level_clear_bonus = 1000.0
 field = "lives"
 op = "=="
 value = 0
+
+# The frog can hop: the board is up, no frog is dying, home or waiting to start, and the last hop
+# is over with its stick let go. On the very frame a hop ends the last cannot be seen yet: if
+# the stick is still held then, that direction does nothing until it is let go.
+[[ready]]
+field = "hop_up"
+op = "=="
+value = 0
+
+[[ready]]
+field = "hop_down"
+op = "=="
+value = 0
+
+[[ready]]
+field = "hop_left"
+op = "=="
+value = 0
+
+[[ready]]
+field = "hop_right"
+op = "=="
+value = 0
+
+[[ready]]
+field = "dying"
+op = "=="
+value = 0
+
+[[ready]]
+field = "frog_home"
+op = "=="
+value = 0
+
+[[ready]]
+field = "clear_timer"
+op = "=="
+value = 0
+
+[[ready]]
+field = "start_wait"
+op = "=="
+value = 0
+
+[[ready]]
+field = "home_pause"
+op = "=="
+value = 0
+
+[[ready]]
+field = "new_frog_wait"
+op = "=="
+value = 0
+
+[[ready]]
+field = "in_play"
+op = "=="
+value = 1
