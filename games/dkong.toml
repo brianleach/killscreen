@@ -91,6 +91,15 @@ mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
 mario_past_apex = { address = 0x621F }
+# Sideways speed in the air (8.8 signed, high byte first), frames left of the landing pause,
+# and whether the fall was too far to live.
+mario_jump_dx = { address = 0x6210, size = 2, order = "big" }
+mario_landing = { address = 0x621E }
+mario_fell = { address = 0x6220 }
+# Kong's next barrel: bit 0 wild, bit 7 blue; then a throw wanted, and one in progress.
+next_barrel = { address = 0x6382 }
+throw_wanted = { address = 0x6392 }
+throwing = { address = 0x6393 }
 oil_lit = { address = 0x6348 }
 # Bonus timer in hundreds: start value for the screen and current value.
 bonus_start = { address = 0x62B0 }
@@ -105,7 +114,10 @@ name = "barrel"
 base = 0x6700
 count = 10
 stride = 0x20
-fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+# wild: 1 bounces straight down the screen. motion: bit 0 going down a ladder, 1 rolling
+# right, 2 rolling left, 3 falling off the end of a girder. foot: y at the foot of the ladder
+# it is going down. speed: whole pixels a frame sideways while it falls, signed.
+fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 [[ram_records]]
 name = "fireball"

@@ -5,8 +5,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from killscreen.dkong_route import BarrelScreen  # noqa: E402
-from killscreen.features import dkong_feature_count  # noqa: E402
+from killscreen.dkong_route import BarrelScreen, BarrelStarts  # noqa: E402
+from killscreen.features import dkong_feature_count, dkong_wide_feature_count  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -93,3 +93,36 @@ def test_a_champion_of_an_older_dkong_view_is_reported_before_training(run, tmp_
     for values, obs_mode in ((dkong_feature_count(), "dkong"), (108, "maze")):
         _checkpoint(champion, values, obs_mode)
         assert run(*DKONG)
+
+
+def test_a_dkong_checkpoint_resumes_into_the_wide_view_with_the_same_play(run, tmp_path):
+    start = _checkpoint(tmp_path / "start.pt", dkong_feature_count())
+    given = run(
+        *("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "start.pt")
+    )["init_state_dict"]
+    wide = dkong_wide_feature_count(8)
+    model = ActorCritic(_space_from_meta({"obs_mode": "dkong_wide", "obs_shape": [wide]}), 8)
+    model.load_state_dict(given)
+    old = ActorCritic(_space_from_meta({"obs_mode": "dkong", "obs_shape": [111]}), 8)
+    old.load_state_dict(start)
+    seen = torch.randn(5, wide)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :111]))
+    torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :111]))
+
+
+def test_starts_wrap_the_barrel_screen_only(run):
+    wrapper = run(*DKONG, "--barrel-screen", "--starts", "x", "--start-prob", "0.3")["env"][
+        "wrapper"
+    ]
+    assert wrapper.func is BarrelStarts
+    assert wrapper.keywords == {"starts": "x", "start_prob": 0.3}
+    with pytest.raises(SystemExit, match="needs --barrel-screen"):
+        run(*DKONG, "--starts", "x")
+
+
+def test_no_gate_only_saves_checkpoints(run, monkeypatch):
+    saved = []
+    monkeypatch.setattr(train_ppo, "save_checkpoint", lambda path, *a, **kw: saved.append(path))
+    monkeypatch.setattr(train_ppo, "evaluate_policy", lambda *a, **kw: pytest.fail("played"))
+    run(*DKONG, "--no-gate")["on_checkpoint"](5, None, None)
+    assert len(saved) == 1
