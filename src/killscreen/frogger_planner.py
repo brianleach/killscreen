@@ -143,10 +143,10 @@ class Table:
             landed &= (frames >= HOP) | frogs.wants
             if landed.any():
                 there = (step + frames // BEAT, frogs.y[landed] >> 4, frogs.x[landed] & 255)
-                value = (1 - self.sticky) * self.free[there]
                 stick = (which[landed], *there)
-                unread = frogs.wants[landed]
-                value += self.sticky * np.where(unread, self.pressed[stick], self.held[stick])
+                value = (1 - self.sticky) * self.free[there] + self.sticky * self.held[stick]
+                # A press not read yet ends its step at once, so it is the action played last.
+                value = np.where(frogs.wants[landed], self.pressed[stick], value)
                 worth[landed] = value * HURRY ** (frames // BEAT)
                 waiting &= ~landed
             if frames >= HOP and not (waiting & frogs.on).any():

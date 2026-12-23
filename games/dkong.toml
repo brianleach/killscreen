@@ -76,6 +76,8 @@ credits = { address = 0x6001, encoding = "bcd" }
 mode = { address = 0x6005 }
 # Step within the mode: 0x0C playing (only step where Mario is alive), 0x0D dying.
 step = { address = 0x600A }
+# Counts frames down. A new fireball comes when it reaches 0, if fewer than five are out.
+frame_clock = { address = 0x601A }
 # Lives left for the current player; 0 after the last death (game over).
 lives = { address = 0x6228 }
 # Level number as shown (1-based); screen: 1 barrels, 2 conveyors, 3 elevators, 4 rivets.
@@ -90,6 +92,13 @@ mario_on_ladder = { address = 0x6215 }
 mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
+mario_on_lift = { address = 0x6398 }
+# The lower conveyor belt: 1 or 2 runs right, 254 or 255 left, and half the frames until it turns.
+belt_way = { address = 0x62A6 }
+belt_count = { address = 0x62A5 }
+# The left one of the two middle belts, which always run opposite ways.
+middle_belt_way = { address = 0x62A3 }
+middle_belt_count = { address = 0x62A2 }
 mario_past_apex = { address = 0x621F }
 # Sideways speed in the air (8.8 signed, high byte first), frames left of the landing pause,
 # and whether the fall was too far to live.
@@ -120,15 +129,60 @@ count = 10
 stride = 0x20
 # wild: 1 bounces straight down the screen. motion: bit 0 going down a ladder, 1 rolling
 # right, 2 rolling left, 3 falling off the end of a girder. foot: y at the foot of the ladder
-# it is going down. speed: whole pixels a frame sideways while it falls, signed.
-fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+# it is going down. speed: whole pixels a frame sideways while it falls, signed, and speed_part
+# the 256ths to add. air: frames since a wild barrel last hit a girder.
+fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, speed_part = { offset = 0x11 }, air = { offset = 0x14 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 [[ram_records]]
 name = "fireball"
 base = 0x6400
 count = 5
 stride = 0x20
+# way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder. base: y without the bobbing.
+# wait: half the frames until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, end = { offset = 0x1F } }
+
+# The elevator screen's springs. arc: low byte of the address in the game's table of bounces
+# (at $39AA) that the next frame's rise or fall is read from.
+[[ram_records]]
+name = "spring"
+base = 0x6500
+count = 10
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, arc = { offset = 0x0E } }
+
+# Its six lifts. Mario stands 12 px above a lift's y.
+[[ram_records]]
+name = "lift"
+base = 0x6600
+count = 6
+stride = 0x10
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# The hammers, lower one first: in place, and being held.
+[[ram_records]]
+name = "hammer"
+base = 0x6680
+count = 2
+stride = 0x10
+fields = { there = { offset = 0x00 }, used = { offset = 0x01 } }
+
+# The conveyor screen's pies. They lie 4 px lower than Mario stands.
+[[ram_records]]
+name = "pie"
+base = 0x65A0
+count = 6
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# Its two ladders to the top belt, left one first. phase: 0 up, 1 sinking, 2 down, 3 rising.
+# count: half the frames until it sinks. y: of its upper end.
+[[ram_records]]
+name = "side_ladder"
+base = 0x6280
+count = 2
+stride = 0x08
+fields = { phase = { offset = 0x00 }, count = { offset = 0x01 }, y = { offset = 0x03 } }
 
 # One flag per rivet, 1 while it is in place, from the top floor down and the left (x 75)
 # before the right (x 179). Leftovers of another screen may stand there off the rivet screen.

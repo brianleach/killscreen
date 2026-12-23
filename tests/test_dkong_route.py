@@ -12,6 +12,8 @@ from killscreen.dkong_route import (
     BarrelStarts,
     barrel_way,
     screen_reward,
+    wild_speed,
+    wild_way,
 )
 
 BOTTOM = {"mario_x": 100, "mario_y": 240, "mario_on_ladder": 0}
@@ -94,6 +96,59 @@ def test_a_barrel_leaving_the_bottom_girder_has_nowhere_to_go():
     assert barrel_way(20, 245, 8, 0, 255, 0, 10) is None
 
 
+FIRST = {"oil_lit": 0, "difficulty": 3, "mario_x": 100}
+
+
+@pytest.mark.parametrize(
+    ("level", "barrel", "girder", "frames", "x", "hits"),
+    [
+        # A logged first barrel of level 3 and one of level 2, as they leave Kong's girder.
+        (3, (59, 79, 233 / 256, 0), 0, 164, 206, 4),
+        (2, (59, 79, 177 / 256, 0), 0, 164, 170, 4),
+        # The first of them later on: falling past girder 3, and about to land.
+        (3, (99, 116, 233 / 256, 11), 0, 119, 206, 3),
+        (3, (99, 116, 233 / 256, 11), 2, 54, 148, 1),
+        (3, (198, 225, 233 / 256, 20), 0, 9, 206, 0),
+    ],
+)
+def test_a_wild_barrels_way_to_a_girder(level, barrel, girder, frames, x, hits):
+    way = wild_way(*barrel, girder, FIRST | {"level": level})
+    assert way[:2] == (pytest.approx(frames, abs=7), pytest.approx(x, abs=4))
+    assert way[2] == hits
+
+
+def test_a_wild_barrel_still_in_kongs_hands_touches_his_girder_first():
+    frames, _, hits = wild_way(59, 77, 0, 0, 5, FIRST | {"level": 3})
+    assert (frames, hits) == (pytest.approx(10, abs=3), 0)
+
+
+def test_a_wild_barrel_past_mario_or_off_the_screen_does_not_come():
+    state = FIRST | {"level": 3}
+    assert wild_way(100, 220, 0, 10, 1, state) is None
+    assert wild_way(240, 180, 1.9, 5, 0, state) is None
+
+
+def test_a_wild_barrel_falls_past_the_end_of_a_girder():
+    # Girder 3 stops short of the right side, so the next hit is girder 2.
+    assert wild_way(230, 106, 0, 0, 2, FIRST | {"level": 3})[2] == 0
+
+
+@pytest.mark.parametrize(
+    ("state", "speed"),
+    [
+        ({"oil_lit": 0, "level": 1}, 1 / 256),
+        ({"oil_lit": 0, "level": 7}, 233 / 256),
+        ({"difficulty": 2}, 0),
+        ({"difficulty": 4}, 1.5),
+        ({"difficulty": 3, "mario_x": 60}, -0.5),
+        ({"difficulty": 5, "mario_x": 68}, -0.5),
+    ],
+)
+def test_a_wild_barrels_speed_after_a_hit(state, speed):
+    after = {"oil_lit": 1, "level": 3, "difficulty": 5, "mario_x": 150} | state
+    assert wild_speed(100, after) == speed
+
+
 class _Bridge:
     def __init__(self, folder):
         self.folder = folder
@@ -143,10 +198,12 @@ def starts(tmp_path, monkeypatch):
     (tmp_path / "starts" / "a.sta").write_text("from the folder")
     monkeypatch.setattr(BarrelStarts, "BEGINNINGS", 0)
 
-    def build(*games, start_prob=0.0, beginnings=None):
+    def build(*games, start_prob=0.0, beginnings=None, levels=(1,)):
         if beginnings is not None:
             monkeypatch.setattr(BarrelStarts, "BEGINNINGS", beginnings)
-        env = BarrelStarts(_Saves(tmp_path / "state", *games), tmp_path / "starts", start_prob)
+        env = BarrelStarts(
+            _Saves(tmp_path / "state", *games), tmp_path / "starts", start_prob, levels
+        )
         env.reset(seed=1)
         return env
 
@@ -225,12 +282,31 @@ def test_whole_games_start_from_saved_beginnings_after_the_first_ones(starts):
     assert min(waits) >= 1 and max(waits) <= 31 and len(set(waits)) > 5
 
 
+def test_beginnings_take_the_levels_by_turns(starts, monkeypatch):
+    sent = []
+
+    def start_at(env, level, screen):
+        sent.append((env.loaded[-1], level, screen))
+        return "level start", {"practice_start": 0}
+
+    monkeypatch.setattr("killscreen.dkong_start.start_at", start_at)
+    env = starts(*([[START] * 3] * 8), beginnings=5, levels=(1, 2, 5))
+    for _ in range(7):
+        env.reset()
+    assert sent == [("power on", level, 1) for level in (2, 5, 2)]
+    assert env.unwrapped.loaded[:5] == ["power on"] * 5
+    assert "power on" not in env.unwrapped.loaded[5:]
+
+
 def test_no_saved_starts_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="no .sta files"):
-        BarrelStarts(_Env(START), tmp_path, 0.5)
+        BarrelStarts(_Env(START), tmp_path, 0.5, (1,))
 
 
-def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp_path, monkeypatch):
+@pytest.mark.parametrize("rivets", [False, True])
+def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(
+    tmp_path, monkeypatch, rivets
+):
     pytest.importorskip("torch")
     path = Path(__file__).resolve().parents[1] / "scripts" / "save_dkong_starts.py"
     spec = importlib.util.spec_from_file_location("save_dkong_starts", path)
@@ -239,6 +315,13 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp
     # A life of seven steps, one of three, and the clear.
     states = [START] * 7 + [DEAD, DEAD | {"lives": 2}] + [SECOND] * 3
     states += [DEAD | {"lives": 1}, START | {"lives": 1, "screen": 4}]
+    if rivets:
+        # The same lives on the rivets, after a life lost on the barrels, which keeps nothing.
+        states = [state | {"screen": 5 - state["screen"]} for state in states]
+        states = [START] * 4 + [DEAD, DEAD | {"lives": 2}] + states
+        monkeypatch.setattr(
+            module, "on_rivets", lambda s: s["screen"] == 4 and module.playing(s | {"screen": 1})
+        )
     (tmp_path / "state").mkdir()
 
     class Env:
@@ -270,14 +353,13 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp
         "killscreen.ppo.load_checkpoint", lambda path, device: (None, {"obs_mode": "dkong"})
     )
     monkeypatch.setattr("killscreen.ppo.greedy_action", lambda model, obs: 2)
-    written = module.play("net.pt", 7, tmp_path, (2, 4))
+    written = module.play("net.pt", 7, tmp_path, (2, 4), rivets=rivets)
     # The third step of each life, then 2 and 4 steps before its last; the second life is too
     # short for the lead of 4.
     kept = {name: (tmp_path / name).read_text() for name in written}
+    late = 6 * int(rivets)
     assert kept == {
-        "7_0002_any.sta": "step 2",
-        "7_0004_lost2.sta": "step 4",
-        "7_0002_lost4.sta": "step 2",
-        "7_0011_any.sta": "step 11",
-        "7_0009_lost2.sta": "step 9",
+        f"7_{step + late:04d}_{why}.sta": f"step {step + late}"
+        for step, why in ((2, "any"), (4, "lost2"), (2, "lost4"), (11, "any"), (9, "lost2"))
+        if not (rivets and why == "any")
     }

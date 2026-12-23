@@ -2,8 +2,22 @@
 
 from __future__ import annotations
 
+from itertools import accumulate
+
 import numpy as np
 
+from killscreen.dkong_rivet_forecast import (
+    DOWN,
+    HORIZON,
+    LEFT,
+    LEFT_SLOW,
+    PLANS,
+    RIGHT,
+    UP,
+    Fireball,
+    forecast,
+    open_gaps,
+)
 from killscreen.dkong_rivet_route import (
     DOWN_COST,
     FLOOR_HEIGHT,
@@ -17,6 +31,7 @@ from killscreen.dkong_rivet_route import (
     RIVET_X,
     STEP_COST,
     UP_COST,
+    Waited,
     floor_at,
     floor_cost,
     frames_left,
@@ -40,12 +55,32 @@ PARTS = (
     ("route", 14),
     ("fireballs", 92),
     ("plain_walk", 8),
+    ("records", 65),
+    ("reach", 20),
+    ("walkers", 4),
+    ("spawn", 4),
+    ("hammers", 10),
+    ("waiting", 5),
+    ("ways", 20),
+    ("plans", 33),
+    ("progress", 2),
 )
+# Where Mario jumps to take the hammers: x and floor, lower one first.
+HAMMERS = ((36, 2), (124, 3))
+RECORD = ("base", "way", "wait", "end")
+NEXT_PLAN = dict(zip(MOVES, MOVES, strict=True))
+NEXT_PLAN |= {"noop": "stand", "left": "walk_left", "right": "walk_right"}
+IDLE = 8  # moving less than so many pixels is standing still
 NO_WAY = 9e9
 
 
+def rivet_feature_counts() -> list[int]:
+    """The number of values up to the end of each part, which older nets may stop at."""
+    return list(accumulate(width for _, width in PARTS))
+
+
 def rivet_feature_count() -> int:
-    return sum(width for _, width in PARTS)
+    return rivet_feature_counts()[-1]
 
 
 def _scales(value: float, *sizes: float) -> list[float]:
@@ -62,6 +97,10 @@ class RivetView:
     def forget(self) -> None:
         self.before: State | None = None
         self.hammer_steps = 0
+        self.spot: tuple[int, int] | None = None
+        self.still = 0
+        self.on_ground = 9  # steps since he was last in the air
+        self.waited: Waited | None = None
 
     def observe(self, state: State, last: str) -> np.ndarray:
         if not on_rivets(state):
@@ -81,11 +120,31 @@ class RivetView:
             _things(state, self.before, FIREBALLS),
             key=lambda fire: (abs(fire.x - self.x) + abs(fire.y - self.y), fire),
         )
+        self.records = [
+            Fireball(fire.x, *(state[f"fireball_{fire.slot}_{key}"] for key in RECORD))
+            for fire in self.fires
+        ]
+        self._count_steps()
         values: list[float] = []
         for name, _ in PARTS:
             values += getattr(self, f"_{name}")()
         self.before = state
         return np.array(values, dtype=np.float32)
+
+    def _count_steps(self) -> None:
+        """Steps without moving, on the ground, and without progress."""
+        moved = self.spot is None or max(
+            abs(self.x - self.spot[0]), abs(self.y - self.spot[1]) if self.climbing else 0
+        )
+        if self.before is None or moved >= IDLE:
+            self.spot, self.still = (self.x, self.y), 0
+        else:
+            self.still += 1
+        self.on_ground = 0 if self.state["mario_jumping"] else self.on_ground + 1
+        if self.waited is None:
+            self.waited = Waited(self.state)
+        else:
+            self.waited.observe(self.state)
 
     def _mario(self) -> list[float]:
         state = self.state
@@ -221,3 +280,95 @@ class RivetView:
         """The planner's move without a search."""
         move = plain_walk(self.state, self.before, self.last)
         return [float(move == name) for name in MOVES]
+
+    def _records(self) -> list[float]:
+        """What the game has noted for each fireball, nearest first: its way, when it picks
+        another, its floor, and the end of its ladder."""
+        ground = FLOOR_Y[self.floor]
+        values: list[float] = []
+        for x, base, way, wait, end in self.records:
+            left = way in (LEFT_SLOW, LEFT)
+            values += [float(left), *(float(way == at) for at in (RIGHT, DOWN, UP))]
+            values += [_part(wait, 43), float(wait <= 4), *_scales(base - self.y, 120, 32)]
+            values.append(float(abs(base - ground) <= 3))
+            values.append(float((left or way == RIGHT) and (x >= self.x) == left))
+            values += [float(end > 0), _part(end - 8 - self.y, 120) if end else 0.0]
+            values.append(float(end > 0 and abs(end - 8 - ground) <= 3))
+        return values + [0.0] * 13 * (5 - len(self.records))
+
+    def _cut_off(self, fire: Fireball) -> bool:
+        """Whether an open gap lies between Mario and a fireball on his floor."""
+        gaps = open_gaps(self.mask, self.floor)
+        return any((fire.x - gap) * (self.x - gap) < 0 for gap in gaps)
+
+    def _reach(self) -> list[float]:
+        """For each fireball: whether it may come down a ladder, the floor it is on or climbs
+        to, whether that is his, and whether a gap keeps it away."""
+        values: list[float] = []
+        for fire in self.records:
+            on = floor_at(fire.base)
+            walks = fire.way not in (DOWN, UP)
+            to = floor_at(fire.end - 8) if fire.end and not walks else on
+            values += [float(walks and on > 0 and fire.base <= self.y + 3), to / 4]
+            values.append(float(to == self.floor))
+            beside = walks and not self.climbing and on == self.floor
+            values.append(float(beside and self._cut_off(fire)))
+        return values + [0.0] * 4 * (5 - len(self.records))
+
+    def _walkers(self) -> list[float]:
+        """The nearest on each side that can walk to him along his floor."""
+        free = [
+            fire.x - self.x
+            for fire in self.records
+            if fire.way not in (DOWN, UP)
+            and floor_at(fire.base) == self.floor
+            and not self._cut_off(fire)
+        ]
+        values: list[float] = []
+        for sign in (-1, 1):
+            near = min((sign * away for away in free if sign * away >= 0), default=None)
+            values += [float(near is not None), _part(250 if near is None else near, 120)]
+        return values
+
+    def _spawn(self) -> list[float]:
+        """When the next fireball comes, and the side Mario is on, as it comes on the other."""
+        room, clock = len(self.fires) < 5, self.state["frame_clock"]
+        soon = float(room and clock <= 40)
+        side = 1.0 if self.x < 128 else -1.0
+        return [clock / 255 if room else 1.0, soon, side, len(self.fires) / 5]
+
+    def _hammers(self) -> list[float]:
+        values: list[float] = []
+        for i, (at, floor) in enumerate(HAMMERS):
+            there = bool(self.state[f"hammer_{i}_there"]) and not self.state[f"hammer_{i}_used"]
+            values += [float(there), *_scales(at - self.x, 200, 32), (floor - self.floor) / 4]
+            values.append(float(there and floor == self.floor and not self.climbing))
+        return values
+
+    def _waiting(self) -> list[float]:
+        """How long he has stood still, and whether he can jump: the game jumps when the
+        button goes down, not while it is held or as he lands."""
+        held = self.last.startswith("jump") and not self.state["mario_jumping"]
+        landing = self.on_ground <= 1 and not self.climbing
+        still = _scales(self.still, 40, 200)
+        return [*still, float(held), _part(self.on_ground, 4), float(landing)]
+
+    def _ways(self) -> list[float]:
+        """For each fireball: which way left it goes, as only way 2 takes ladders, and the odds
+        and the first moment that it gets him where he stands."""
+        self.ahead = forecast(self.state, self.records)
+        values: list[float] = []
+        for fire, (odds, first) in zip(self.records, self.ahead.standing, strict=True):
+            values += [float(fire.way == LEFT_SLOW), float(fire.way == LEFT), odds]
+            values.append(first / HORIZON)
+        return values + [0.0, 0.0, 0.0, 1.0] * (5 - len(self.records))
+
+    def _plans(self) -> list[float]:
+        """The odds that each plan ends on a fireball within 12 and 24 steps and the first
+        moment it could, then the same for the one the shortest way begins with."""
+        ahead = self.ahead
+        rows = np.stack([ahead.soon, ahead.late, ahead.first / HORIZON], axis=1)
+        return [*rows.ravel(), *rows[PLANS.index(NEXT_PLAN[next_move(self.state)])]]
+
+    def _progress(self) -> list[float]:
+        return _scales(self.waited.steps, 40, 200)

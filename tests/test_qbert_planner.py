@@ -407,7 +407,9 @@ def test_a_recorded_game_names_what_killed_him_and_stops_at_level_4(tmp_path, mo
     monkeypatch.setattr(module, "KillscreenEnv", Env)
     planner = SimpleNamespace(choose=lambda last: 2, scores={"down_right": 1.0})
     monkeypatch.setattr(module, "QbertPlanner", lambda env: planner)
-    result = module.play(5, game="qbert", out=tmp_path, max_steps=9, policy=None, policy_share=0.0)
+    settings = {"policy": None, "policy_share": 0.0, "hide_luck": False, "maze_view": "maze"}
+    settings |= dict.fromkeys(("barrel_level", "elevator_level", "conveyor_level"))
+    result = module.play(5, game="qbert", out=tmp_path, max_steps=9, **settings)
     assert result["events"] == [
         ["died", 1, "red ball", 0],
         ["cleared", 1, 2, 1],

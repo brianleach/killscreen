@@ -4,21 +4,27 @@ from __future__ import annotations
 
 import string
 from collections import deque
+from itertools import combinations
 from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.dkong_conveyor_route import CONVEYOR_SCREEN
+from killscreen.dkong_conveyor_view import ConveyorView, conveyor_feature_count
+from killscreen.dkong_elevator_route import ELEVATOR_SCREEN
+from killscreen.dkong_elevator_view import ElevatorView, elevator_feature_count
 from killscreen.dkong_rivet_route import RIVET_SCREEN
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
+from killscreen.dkong_start import BARRELS
 from killscreen.features import (
+    BARREL_VIEWS,
     DkongView,
     DkongWideView,
     MazeView,
     QbertView,
-    dkong_feature_count,
-    dkong_wide_feature_count,
+    barrel_feature_count,
     feature_count,
     qbert_feature_count,
 )
@@ -26,13 +32,21 @@ from killscreen.frogger_view import FroggerView, frogger_feature_count
 from killscreen.game import FieldSpec, GameDef, SumSpec, TotalByField, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
+from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
-DKONG_MODES = ("dkong", "dkong_wide", "rivets", "dkong+rivets", "dkong_wide+rivets")
+MAZE_MODES = ("maze", "maze_ahead")
+_BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
+DKONG_JOINED = tuple(
+    f"{barrels}+{others}"
+    for others in ("rivets", "elevators+rivets", "conveyors+elevators+rivets")
+    for barrels in _BARREL_SETS
+)
+DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", "conveyors", *DKONG_JOINED)
 # The steps the views were made for, where they are not the usual 4 frames: how their games are
 # recorded, trained and played. Checkpoints carry their own.
 VIEW_TIMING = {
@@ -95,12 +109,19 @@ class KillscreenEnv(gym.Env):
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
     With obs_mode="maze" it is a float32 vector of corridor distances to dots and
     ghosts (killscreen.features), and no screen is read unless it is rendered.
+    obs_mode="maze_ahead" adds how each way holds up if the ghosts keep to their rules
+    (killscreen.pacman_ahead); it is for Pac-Man alone.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
-    "dkong_wide" is the same with more values after those. obs_mode="rivets" is the like for
-    the rivet screen, zeros off it, and "dkong+rivets" or "dkong_wide+rivets" is a Dict of
-    both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's, while
-    the rivet screen is up and Mario cannot be moved.
+    "dkong_wide" is the same with more values after those, and "dkong_levels" that with more
+    again. obs_mode="rivets" is the like for the rivet screen, zeros off it, and any of the
+    three with "+rivets" is a Dict of both, with whose "turn" it is: 1 the first net's, 2 the
+    second's, and 0 nobody's, while the rivet screen is up and Mario cannot be moved. Two of
+    them with "+rivets", the narrower first, is a Dict of all three: the second net's turn is
+    the barrel screens from level 2 up, and the third's the rivets.
+    obs_mode="elevators" is the like for the elevator screen, and with "+elevators+rivets" at
+    the end that view is in the Dict too, and the net before the rivets' has its turn there.
+    obs_mode="conveyors" and "+conveyors+elevators+rivets" do the same for the conveyor screen.
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen.
     obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
@@ -143,7 +164,7 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        modes = ("pixels", "pixels+ram", "maze", *DKONG_MODES, "frogger", "qbert", "text")
+        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, "frogger", "qbert", "text")
         if obs_mode not in modes:
             raise ValueError(f"obs_mode must be one of {', '.join(modes)}")
         if downscale not in ("area", "nearest"):
@@ -163,8 +184,10 @@ class KillscreenEnv(gym.Env):
             raise ValueError("obs_size must be positive")
 
         self.game = resolve_game(game)
-        if (obs_mode in ("text", "maze") or include_vram) and self.game.text is None:
+        if (obs_mode in ("text", *MAZE_MODES) or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
+        if obs_mode == "maze_ahead" and "mode_timer" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no mode_timer field")
         if obs_mode in DKONG_MODES and "mario_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if obs_mode == "frogger" and "frog_x" not in self.game.ram:
@@ -190,12 +213,17 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
+        # Two barrel views share one, as the narrower is the start of the wider.
+        barrel_modes = [mode for mode in obs_mode.split("+") if mode in BARREL_VIEWS]
+        barrel_view = BARREL_VIEWS[barrel_modes[-1]] if barrel_modes else DkongView
         self._dkong_view = (
-            DkongWideView(len(self.game.actions))
-            if obs_mode.startswith("dkong_wide")
-            else DkongView()
+            barrel_view(len(self.game.actions))
+            if issubclass(barrel_view, DkongWideView)
+            else barrel_view()
         )
         self._rivet_view = RivetView()
+        self._elevator_view = ElevatorView()
+        self._conveyor_view = ConveyorView()
         self._frogger_view = FroggerView()
         self._qbert_view = QbertView()
         self.downscale = downscale
@@ -227,7 +255,7 @@ class KillscreenEnv(gym.Env):
                 f"MAME reports {info.rotation}"
             )
         self._reads, _ = self.game.read_specs()
-        self._state_fields = self.game.state_fields()
+        self._state_fields = self.game.feature_fields()
         self._state_max = np.array(
             [_field_max(field) for _, field in self._state_fields], dtype=np.float32
         )
@@ -256,7 +284,7 @@ class KillscreenEnv(gym.Env):
         self._pixel_space = pixel_space
         self._range_read: tuple[int, int] | None = None
         if (
-            self.obs_mode in ("text", "maze")
+            self.obs_mode in ("text", *MAZE_MODES)
             or self.include_vram
             or self.game.reward.dot_distance_scale
         ):
@@ -270,24 +298,27 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Text(
                 max_length=max_len, min_length=0, charset=string.printable
             )
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
+            count = feature_count if self.obs_mode == "maze" else ahead_feature_count
             self.observation_space = spaces.Box(
-                -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
+                -np.inf, np.inf, shape=(count(self.game),), dtype=np.float32
             )
         elif self.obs_mode in DKONG_MODES:
-            wide = self.obs_mode.startswith("dkong_wide")
-            count = (
-                dkong_wide_feature_count(len(self.game.actions)) if wide else dkong_feature_count()
-            )
-            views = {
-                "dkong_wide" if wide else "dkong": count,
+            actions = len(self.game.actions)
+            others = {
                 "rivets": rivet_feature_count(),
+                "elevators": elevator_feature_count(),
+                "conveyors": conveyor_feature_count(),
+            }
+            views = {
+                mode: others.get(mode) or barrel_feature_count(mode, actions)
+                for mode in self.obs_mode.split("+")
             }
             boxes = {
                 name: spaces.Box(-np.inf, np.inf, (size,), np.float32)
                 for name, size in views.items()
             }
-            both = spaces.Dict(boxes | {"turn": spaces.Box(0, 2, (1,), np.float32)})
+            both = spaces.Dict(boxes | {"turn": spaces.Box(0, len(views), (1,), np.float32)})
             self.observation_space = boxes.get(self.obs_mode, both)
         elif self.obs_mode == "frogger":
             self.observation_space = spaces.Box(
@@ -337,7 +368,7 @@ class KillscreenEnv(gym.Env):
     def _obs(self) -> np.ndarray | dict[str, np.ndarray] | str:
         if self.obs_mode == "text":
             return self._text_obs
-        if self.obs_mode == "maze":
+        if self.obs_mode in MAZE_MODES:
             return self._maze_obs
         if self.obs_mode in DKONG_MODES:
             return self._dkong_obs
@@ -357,18 +388,31 @@ class KillscreenEnv(gym.Env):
         return self._dkong_view.observe(state)
 
     def _see_dkong(self, state: dict[str, int]) -> np.ndarray | dict[str, np.ndarray]:
-        barrel_mode, *with_rivets = self.obs_mode.split("+")
-        if barrel_mode != "rivets" and not with_rivets:
-            return self._see_barrels(state)
-        rivets = self._rivet_view.observe(state, self.game.actions[self._last_action].name)
-        if not with_rivets:
-            return rivets
-        turn = 1 if state["screen"] != RIVET_SCREEN else 2 if rivets.any() else 0
-        return {
-            barrel_mode: self._see_barrels(state),
-            "rivets": rivets,
-            "turn": np.array([turn], dtype=np.float32),
-        }
+        modes, last = self.obs_mode.split("+"), self.game.actions[self._last_action].name
+        seen = {}
+        if "conveyors" in modes:
+            seen["conveyors"] = self._conveyor_view.observe(state, last)
+        if "elevators" in modes:
+            seen["elevators"] = self._elevator_view.observe(state, last)
+        if "rivets" in modes:
+            seen["rivets"] = self._rivet_view.observe(state, last)
+        barrel_modes = [mode for mode in modes if mode in BARREL_VIEWS]
+        if barrel_modes:
+            barrels, actions = self._see_barrels(state), len(self.game.actions)
+            seen |= {mode: barrels[: barrel_feature_count(mode, actions)] for mode in barrel_modes}
+        if len(modes) == 1:
+            return seen[self.obs_mode]
+        own = {
+            RIVET_SCREEN: "rivets",
+            ELEVATOR_SCREEN: "elevators",
+            CONVEYOR_SCREEN: "conveyors",
+        }.get(state["screen"])
+        if own in modes:
+            turn = modes.index(own) + 1 if seen[own].any() else 0
+        else:
+            later = state["screen"] == BARRELS and state["level"] > 1
+            turn = len(barrel_modes) if later else 1
+        return seen | {"turn": np.array([turn], dtype=np.float32)}
 
     def _bridge_step(
         self, action_str: str, frames: int
@@ -473,17 +517,20 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
             assert vram is not None
             self._last_frame = pixels
             if self._maze_view is None:
-                self._maze_view = MazeView(self.game, vram)
+                view = MazeView if self.obs_mode == "maze" else AheadView
+                self._maze_view = view(self.game, vram)
             self._maze_view.forget()
             self._maze_obs = self._maze_view.observe(state, vram)
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_view.forget()
             self._rivet_view.forget()
+            self._elevator_view.forget()
+            self._conveyor_view.forget()
             self._dkong_obs = self._see_dkong(state)
         elif self.obs_mode in ("frogger", "qbert"):
             self._last_frame = pixels
@@ -520,7 +567,7 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
             self._maze_obs = self._maze_view.observe(state, vram)
