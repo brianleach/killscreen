@@ -392,6 +392,9 @@ Verified API details (0.289):
   planner's scores, so `--score-temperature` does nothing), weights rows in mid-jump 0.1,
   teaches the critic the `--barrel-screen` reward cut at lost lives, and keeps the actor
   and the critic that did best on the held-out games. `--examples` takes several folders.
+  It does so for every Donkey Kong screen and view. A merge had narrowed that to `dkong` and the
+  rivets for a few hours of Dec 23; no kept net was made then (the logs of the elevator and
+  conveyor copies show the best being kept).
 - `run_episode` records `first_screen_lives` (lives when the first screen is cleared,
   else None); `summarize` and `eval_policy.py` report `first_screen_clears`,
   `first_screen_two_plus_lives` and `first_screen_clean` from it.
@@ -615,8 +618,9 @@ Verified API details (0.289):
 - A record's bytes +9 and +$0A are its size, which the game adds to Mario's: a pie kills from 12 px
   off sideways, a fireball from 7. A pie written into an empty slot without them kills from 8.
 - The lower belt turns every 510 frames. The middle ones run to the oil while Mario is above about
-  y 196 and turn every 384 below. A side ladder is up for 256 frames, sinks for 122, stays down for 2
-  to 90 (luck) and rises for 68. RAM holds a new pie for up to 6 frames before it shows; the view leaves
+  y 196 and turn every 384 below. A side ladder is up for 256 frames, sinks for 122 to 124, stays down as
+  long as luck has it (2 to 124 frames in 257 cases, half of them 20 or less) and rises for 68.
+  RAM holds a new pie for up to 6 frames before it shows; the view leaves
   it out.
 - Teach that net only from a planner whose plain way is the rules. With another plain way the two
   differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net

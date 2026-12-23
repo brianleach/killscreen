@@ -51,7 +51,7 @@ BELT = 0.5  # pixels a frame
 WITH_BELT, AGAINST_BELT = 1 / (1 / WALK + BELT), 1 / (1 / WALK - BELT)
 JUMP_FRAMES = 46  # a jump and its landing
 # The upper half of a side ladder: y of its end when up and down, and the frames of each phase.
-# How long it stays down is up to the game's luck, 2 to 90.
+# How long it stays down is up to the game's luck: 2 to 124 frames in 257 cases, 28 on average.
 LADDER_UP, LADDER_DOWN = 104, 120
 UP, SINKING, DOWN, RISING = 256, 122, 46, 68
 LAST_CLIMB = 59  # frames from y 104 to the top belt

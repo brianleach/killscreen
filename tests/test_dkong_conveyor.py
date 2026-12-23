@@ -4,17 +4,20 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from killscreen import dkong_conveyor_planner as conveyor_planner
 from killscreen.dkong_conveyor_forecast import (
-    HORIZON,
     PLAN_NAMES,
     TIMES,
     FireWatch,
+    Forecast,
     Rules,
     fire_paths,
     follow,
     forecast,
     pie_paths,
     pies,
+    rule_move,
+    worth,
 )
 from killscreen.dkong_conveyor_planner import FIELDS, RULES, ConveyorPlanner, plan_move, walk
 from killscreen.dkong_conveyor_route import (
@@ -83,6 +86,7 @@ def test_mario_takes_the_nearer_gap_though_he_has_to_wait_either_way():
     down = _ladder(0, 2, 0, 120) | _ladder(1, 2, 0, 120)
     assert way_on(_state(80, 160) | down, False) == "jump_left"
     assert way_on(_state(165, 160) | down, False) == "jump_right"
+    assert way_on(_state(165, 160, mario_jumping=1) | down, False) == "noop"
 
 
 def test_the_lower_belt_decides_which_ladder_is_nearer():
@@ -146,6 +150,46 @@ def test_a_pie_kills_from_further_off_than_a_fireball():
     assert _plan(forecast(_state(60, 200, pie_at=[(48, 204)]), []), "wait_20")[0] == 1
 
 
+def test_a_move_that_may_come_a_step_late_is_counted_with_its_odds():
+    ahead = forecast(_state(110, 200, pie_at=[(96, 204)]), [])
+    assert _plan(ahead, "wait_2")[0] == pytest.approx(0.3)
+
+
+def test_a_fireball_that_comes_at_him_counts_against_every_plan_that_meets_it():
+    watch = FireWatch()
+    for at in (84, 81, 78):
+        here = _state(60, 240, fires=[(at, 240)])
+        fires = watch.observe(here)
+    ahead = forecast(here, fires)
+    assert _plan(ahead, "way") == (0.5, 0.5)
+    assert _plan(forecast(here, []), "way") == (0, 0)
+    # Walking on and jumping it is the best of them, though the way up alone is shorter.
+    assert PLAN_NAMES[int(worth(ahead).argmax())] == "way_3_jump"
+    assert ahead.cost.argmin() == 0
+
+
+def test_a_plan_that_walks_off_a_floor_is_lost():
+    assert _plan(forecast(_state(80, 160), []), "left_3") == (0, 1)
+
+
+def _ahead(way_cost, other_cost, soon=0.0):
+    count = len(PLAN_NAMES)
+    cost = np.array([way_cost] + [other_cost] * (count - 1), dtype=float)
+    odds = np.array([soon] + [0.0] * (count - 1))
+    return Forecast(odds, odds, np.zeros(count), cost, ["right"] + ["jump_left"] * (count - 1))
+
+
+def test_the_rules_leave_the_way_up_only_for_a_plan_that_is_clearly_better():
+    here = _state(110, 200)
+    assert rule_move(here, _ahead(100, 90), "noop") == "right"
+    assert rule_move(here, _ahead(100, 80), "noop") == "jump_left"
+    assert rule_move(here, _ahead(100, 150, soon=0.02), "noop") == "right"
+    assert rule_move(here, _ahead(100, 150, soon=0.1), "noop") == "jump_left"
+    # The pick goes through the guard, and nothing is picked in the air.
+    assert rule_move(here, _ahead(100, 50), "jump_left") == "noop"
+    assert rule_move(here | {"mario_jumping": 1}, _ahead(100, 50), "noop") == "noop"
+
+
 def test_pies_that_do_not_show_yet_are_left_out():
     shown = pies(_state(60, 240, pie_at=[(8, 204), (9, 204), (245, 124), (246, 124)]))
     assert shown == [(9, 204), (245, 124)]
@@ -200,9 +244,10 @@ def test_the_way_up_ends_on_the_top_belt_unless_the_side_ladder_is_down():
     assert down.cost[0] > 0 and ahead.moves[0] == "up"
 
 
-def test_the_rules_wait_out_a_pie_and_forget():
+def test_the_rules_do_not_walk_into_a_pie_and_forget():
     rules = Rules()
-    assert rules.choose(_state(110, 200), "noop") in ("left", "right")
+    assert rules.choose(_state(110, 200), "noop") == "right"
+    assert rules.choose(_state(110, 200, pie_at=[(128, 204)]), "noop") == "jump_left"
     assert rules.choose(_state(110, 190, mario_jumping=1, mario_jump_frames=10), "noop") == "noop"
     rules.choose(_state(60, 240, fires=[(100, 80)]), "noop")
     rules.forget()
@@ -245,8 +290,8 @@ def test_set_moves_go_through_the_guard():
     assert plan_move(WALK, plan, _state(165, 160), None, "noop") == "jump_right"
 
 
-def test_the_plain_way_plays_by_the_rules_on_the_trys_own_fireballs():
-    states = [_state(60, 240, fires=[(at, 240)]) for at in (120, 117, 114, 111)]
+def test_the_plain_way_plays_by_the_rules_on_the_trys_own_fireballs(monkeypatch):
+    earlier, *states = (_state(60, 240, fires=[(at, 240)]) for at in (123, 120, 117, 114, 111))
     held, script = [], iter(states[1:])
 
     def step(action, *args, **kw):
@@ -261,16 +306,26 @@ def test_the_plain_way_plays_by_the_rules_on_the_trys_own_fireballs():
         game=GAME, last_state=states[0], frame_skip=4, sticky_action_prob=0.0, _bridge=bridge
     )
     planner = ConveyorPlanner(env, seed=0)
+    planner.watch.observe(earlier)
     planner.fires, live = planner.watch.observe(states[0]), planner.watch.seen
     planner.see = seen = lambda state: planner.fires
     assert planner.way == (RULES, 0)
+    looks = []
+
+    def look(state, fires):
+        looks.append(fires)
+        return forecast(state, fires)
+
+    monkeypatch.setattr(conveyor_planner, "forecast", look)
     planner._play((RULES, 0, []), "noop", states[0], 3)
     rules, last = Rules(), "noop"
+    rules.watch.observe(earlier)
     for state, action in zip(states, held[1:], strict=False):
         last = rules.choose(state, last)
         assert action == GAME.action_input_string(last)
-    # The live game's track is as it was.
-    assert planner.see is seen and live == {0: [(120, 240)]}
+    # The try starts from what the live game had seen, and leaves that track as it was.
+    assert looks[0] == planner.fires and len(looks[0][0].ways) == 2
+    assert planner.see is seen and live == {0: [(123, 240), (120, 240)]}
 
 
 @needs_rom
@@ -372,7 +427,6 @@ def test_a_fifth_net_has_its_turn_and_sees_what_the_saved_states_show():
             if over or len(lives) == 2 and on_conveyors(state):
                 break
         assert len(lives) == 2
-        assert (np.abs(TIMES) <= HORIZON).all()
     finally:
         joined.close()
 

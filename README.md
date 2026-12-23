@@ -815,7 +815,9 @@ the direct starts:
 | level 4 conveyors | 9 | 3 | 6 |
 | level 4 elevators | 3 | 0 | 4 |
 
-The standard error of the 15 is about 4 games. To play the five nets, with the checkpoints from the
+Level 4 shows the barrels again after its conveyors. All 3 games that got there cleared them, and
+lives lost there are in the row of level 4's barrels. The standard error of the 15 is about 4
+games. To play the five nets, with the checkpoints from the
 other sections:
 
 ```sh
@@ -833,6 +835,7 @@ uv run python scripts/plan_games.py --game dkong --conveyor-level 3 --hide-luck 
     --seeds 184000-184119 --out data/dkong_plans/conveyors --workers 8
 uv run python scripts/pretrain.py --game dkong --conveyor-screen \
     --examples data/dkong_plans/conveyors --holdout 184006 184016 184026 184036 184046 184056 \
+    184066 184076 184086 184096 184106 184116 \
     --out checkpoints/teach/dkong_conveyors.pt --updates 4000 --batch 1024 \
     --learning-rate 1e-3 --weight-decay 0.01
 ```
@@ -842,6 +845,13 @@ cleared 55 to 75 of 100 on the seeds that pick the net (162000-162099), where th
 it was dropped. The kept planner plays by the rules unless its search finds something clearly better.
 Its first copy cleared 90 there, and the copies after two rounds of 80 correction games 91 and 93: too
 close to say that the rounds helped. The last one is the kept net, `dkong_conveyors.pt`.
+
+`pretrain.py` saves the actor and the critic that did best on the held-out games, for every Donkey
+Kong screen. No kept net was saved at its last update: the logs of this net and of the elevator net
+show the best being kept, and so do those of two `dkong_levels` copies made ten minutes before the
+one behind the later barrel net, whose own log was not kept. A merge had since narrowed this to the
+first barrel view and the rivets, so for a few hours the elevator and `--barrel-view` commands
+above saved the last update.
 
 ### The rivet net (Dec 23, 2026)
 
