@@ -67,7 +67,9 @@ def main() -> None:
     parser.add_argument("--out", default=None, help="optional JSON summary path")
     # Used only for the random policy; checkpoints carry their own env settings.
     parser.add_argument(
-        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze", "dkong"]
+        "--obs-mode",
+        default="pixels+ram",
+        choices=["pixels", "pixels+ram", "maze", "maze_ahead", "dkong"],
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)

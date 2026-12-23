@@ -27,7 +27,7 @@ from killscreen.dkong_planner import DkongPlanner
 from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
-from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.env import MAZE_MODES, KillscreenEnv, resolve_game
 from killscreen.planner import Planner
 
 TURN = 40
@@ -46,10 +46,17 @@ def load_policy(path: Path, views: tuple[str, ...]):
 
 
 def play(
-    seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
+    seed: int,
+    *,
+    game: str,
+    out: Path,
+    max_steps: int,
+    policy: Path | None,
+    policy_share: float,
+    maze_view: str,
 ) -> dict:
     dkong = "mario_x" in resolve_game(game).ram
-    views = ("dkong", "dkong+rivets") if dkong else ("maze",)
+    views = ("dkong", "dkong+rivets") if dkong else (maze_view,)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view)
     planner = (DkongPlanner if dkong else Planner)(env, seed=seed)
@@ -108,7 +115,7 @@ def play(
     if dkong:
         rows["held"] = np.array(held, dtype=np.int64)
     else:
-        rows["maze"] = np.array(seen, dtype=np.float32)
+        rows[view] = np.array(seen, dtype=np.float32)
     for name, values in rows.items():
         np.save(folder / f"{name}.npy", values)
     return {
@@ -127,6 +134,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--game", default="pacman")
     parser.add_argument("--max-steps", type=int, default=3000)
+    parser.add_argument(
+        "--maze-view",
+        default="maze",
+        choices=MAZE_MODES,
+        help="Pac-Man: the view to record, and the one --policy plays from",
+    )
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
     parser.add_argument("--workers", type=int, default=8)
@@ -139,6 +152,7 @@ def main() -> None:
         max_steps=args.max_steps,
         policy=args.policy,
         policy_share=args.policy_share,
+        maze_view=args.maze_view,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):

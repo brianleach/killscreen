@@ -65,6 +65,9 @@ class FieldSpec:
     # Added to the stored number, which wraps at the field's size: with 1, a count that ends
     # by going below zero (0xFF) reads 0 instead.
     add: int = 0
+    # False leaves the field out of the pixels+ram vector, whose length is fixed by what older
+    # checkpoints were trained on.
+    feature: bool = True
 
     def read_specs(self) -> list[tuple[int, int]]:
         return [(self.address + i, 1) for i in range(self.size)]
@@ -270,8 +273,13 @@ class GameDef:
                 layout.append((f"{g.name}_frightened", g.frightened))
         return layout
 
-    def state_fields(self) -> list[tuple[str, FieldSpec | SumSpec]]:
-        return self._layout()
+    def feature_fields(self) -> list[tuple[str, FieldSpec | SumSpec]]:
+        """The fields the pixels+ram vector holds, in its order."""
+        return [
+            (key, field)
+            for key, field in self._layout()
+            if not isinstance(field, FieldSpec) or field.feature
+        ]
 
     def state_keys(self) -> list[str]:
         return [key for key, _ in self._layout()]
@@ -337,7 +345,8 @@ def _parse_total(path: Path, where: str, table: dict[str, Any]) -> TotalByField:
 def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
     if not isinstance(table, dict):
         raise _fail(path, f"{where} must be a table")
-    unknown = set(table) - {"address", "size", "encoding", "order", "complement", "mask", "add"}
+    known = {"address", "size", "encoding", "order", "complement", "mask", "add", "feature"}
+    unknown = set(table) - known
     if unknown:
         raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
     address = table.get("address")
@@ -368,6 +377,9 @@ def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
         raise _fail(path, f"{where}.add must be a non-negative integer that fits the size")
     if add and (encoding == "bcd" or mask is not None):
         raise _fail(path, f"{where}.add does not work with bcd or mask")
+    feature = table.get("feature", True)
+    if not isinstance(feature, bool):
+        raise _fail(path, f"{where}.feature must be true or false")
     return FieldSpec(
         address=address,
         size=size,
@@ -376,6 +388,7 @@ def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
         complement=complement,
         mask=mask,
         add=add,
+        feature=feature,
     )
 
 
