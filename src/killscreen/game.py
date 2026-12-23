@@ -249,6 +249,8 @@ class GameDef:
     broken: tuple[DoneCondition, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
+    # When all of these hold the player can act; for KillscreenEnv(until_ready=True).
+    ready: tuple[DoneCondition, ...] = ()
 
     def action_names(self) -> list[str]:
         return [a.name for a in self.actions]
@@ -311,6 +313,9 @@ class GameDef:
 
     def is_done(self, state: dict[str, int]) -> bool:
         return any(cond.is_done(state) for cond in self.done)
+
+    def is_ready(self, state: dict[str, int]) -> bool:
+        return all(cond.is_done(state) for cond in self.ready)
 
 
 def _fail(path: Path, msg: str) -> GameDefError:
@@ -544,9 +549,7 @@ def load_game(path: str | Path) -> GameDef:
             for idx in range(count):
                 spec = {k: v for k, v in ftable.items() if k != "offset"}
                 spec["address"] = base + idx * stride + offset
-                ram[f"{rname}_{idx}_{fname}"] = _parse_field(
-                    path, f"{where}[{idx}].{fname}", spec
-                )
+                ram[f"{rname}_{idx}_{fname}"] = _parse_field(path, f"{where}[{idx}].{fname}", spec)
 
     for key, field in ram.items():
         if isinstance(field, FieldSpec) and isinstance(field.complement, TotalByField):
@@ -630,19 +633,19 @@ def load_game(path: str | Path) -> GameDef:
         f"{g.name}_{attr}" for g in ghosts for attr in ("x", "y", "state", "frightened")
     }
     if reward.potential_field is not None and reward.potential_field not in state_keys:
-        raise _fail(
-            path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field"
-        )
+        raise _fail(path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field")
     done = [
         _parse_condition(path, f"done[{i}]", entry, state_keys) for i, entry in enumerate(done_raw)
     ]
-    broken_raw = raw.get("broken", [])
-    if not isinstance(broken_raw, list):
-        raise _fail(path, "[[broken]] must be an array")
-    broken = tuple(
-        _parse_condition(path, f"broken[{i}]", entry, state_keys)
-        for i, entry in enumerate(broken_raw)
-    )
+    several: dict[str, tuple[DoneCondition, ...]] = {}
+    for key in ("broken", "ready"):
+        entries = raw.get(key, [])
+        if not isinstance(entries, list):
+            raise _fail(path, f"[[{key}]] must be an array")
+        several[key] = tuple(
+            _parse_condition(path, f"{key}[{i}]", entry, state_keys)
+            for i, entry in enumerate(entries)
+        )
     counters_raw = raw.get("counters", {})
     if not isinstance(counters_raw, dict):
         raise _fail(path, "[counters] must be a table")
@@ -674,9 +677,10 @@ def load_game(path: str | Path) -> GameDef:
         blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
         axes=axes,
         counters=counters,
-        broken=broken,
+        broken=several["broken"],
         text=text,
         practice=practice,
+        ready=several["ready"],
     )
 
 

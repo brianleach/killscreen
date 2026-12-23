@@ -11,7 +11,7 @@ its Lua scripting API.
 
 The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
 agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-only),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-and-planner),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -123,7 +123,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "rivets" | "frogger" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -766,11 +766,11 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 - **Not done:** no view of its own for `obs_mode`, no planner, no text view, and the reward
   weights are untested. Only the first screen was cleared in play, once.
 
-## Frogger (environment only)
+## Frogger (environment and planner)
 
-`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
-has been trained on it. A random policy scores 19.5 ± 2.1 over 20 games and never leaves the
-road.
+`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels`, `pixels+ram` and a view of
+its own, `obs_mode="frogger"`. No agent has been trained on it. A random policy scores
+19.5 ± 2.1 over 20 games and never leaves the road.
 
 - **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
   car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
@@ -782,7 +782,22 @@ road.
   variety.
 - **No kill screen was found.** With the level written into memory, 255 goes to 0 and the game
   plays on.
-- **Not done:** no Frogger view for `obs_mode`, no planner, no text view, and the reward weights
+- **One decision per hop.** With `until_ready=True` a step lasts until the frog can hop again:
+  10 frames for a hop, 5 for waiting, and all of a death or a trip home.
+- **The planner clears level after level.** `killscreen.frogger_planner` works out where every
+  lane will be, then the chance to get home from every place and time, sticky actions included.
+  On seeds 64000-64019, which were also used to find its faults, it cleared levels 1 to 5 in 20
+  of 20 games, where they were stopped, and lost 6 frogs for 500 brought home. On seeds
+  65000-65099, played to the end of level 4, it cleared all four levels in 100 of 100 games and
+  lost 7 frogs for 2,000 brought home (4 to snakes, 2 to the otter, 1 to traffic).
+  It reads the game's memory, so this is a teacher's result, not an agent's.
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 65000-65099 \
+    --out data/frogger_plans --workers 2
+  ```
+- **Not done:** no text view, nothing trained from the recorded games, `pretrain.py`,
+  `train_ppo.py` and `eval_policy.py` do not know this view's timing yet, and the reward weights
   are untested.
 
 ## Centipede (environment only)

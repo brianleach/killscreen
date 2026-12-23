@@ -563,7 +563,7 @@ Verified API details (0.289):
   for one frame before every load.
 - The random policy scored 0 in all 20 games (seeds 50000-50019) and cleared no screen.
 
-## Frogger (environment only, nothing trained)
+## Frogger (environment and planner, nothing trained)
 
 - `games/frogger.toml` holds the RAM map, read out of the game's own Z80 code and checked
   against the screen in one planned game of 12,384 frames, levels 1 to 5. Levels 6, 15 to 17
@@ -588,6 +588,44 @@ Verified API details (0.289):
   before the load; with another input there, 2 of 11 replays differed.
 - The random policy scored 19.5 ± 2.1 over 20 games (seeds 50000-50019). All 60 frogs died on
   the road.
+- `KillscreenEnv(until_ready=True)` repeats noop steps after the action until the `[[ready]]`
+  conditions of the game file hold, and `env.step_states` has the state after each. Use it with
+  `frame_skip=5`. On the frame a hop ends RAM does not show whether the stick is still held (a
+  sticky action), and that direction then does nothing until it is let go. So the view and the
+  planner also take the action the env played last. `max_episode_steps` counts decisions.
+  Pressing the direction the stick still holds makes a step of 10 frames, not 5: the hop field
+  shows 9 after the first 5, which is not ready. The planner's table counts 5 for it.
+- Under a filled bay the game does not read the stick, so a press there is not spent: `held_*`
+  stays 0, and if the stick is still held when the river carries the frog out, it hops. The
+  view's "can hop" value is 0 only when the last action was that direction and its `held_*` is
+  set. The planner takes the last action alone, which is right as long as the frog stays under
+  the bay.
+- `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
+  state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
+  641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
+  forecast from when they appear, with a margin. 120 frames later the marked zone covered the
+  otter in 285 of 302 looks, a snake on the strip in 304 of 328 and one on a log in 88 of 102
+  (one recorded game, the one the rules were worked out on).
+  By the code the lane speeds also change within a level now and then; none did in these games.
+- Snakes move every 4 frames, from level 6 every 8. `otter_left` was named `otter_right` before:
+  its flag is the other way round from the snakes'.
+- `obs_mode="frogger"` (`killscreen.frogger_view`, 183 values) is made from one state and the last
+  action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
+  of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
+  as nothing held. It is zeros while no frog is
+  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  order of its values.
+- `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
+  chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
+  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
+- `plan_games.py --game frogger` stops at the end of level 4 and writes
+  `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
+  choice, `held` the action the env really played before it, and `scores` the chance of getting
+  home after each action (NaN where there is no such hop). The 100 games in
+  `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
+  busy machine.
+- Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
+  games. 66000-66099 are kept for the final test of trained agents and have not been played.
 
 ## Centipede (environment only, nothing trained)
 
