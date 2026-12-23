@@ -7,13 +7,16 @@ import numpy as np
 import pytest
 
 from killscreen.dkong_rivet_route import (
+    FREE_WAIT,
     GAP_COST,
     MOVES,
     NARROW,
     PARTLY_SLOTS,
     RIVET_BIT,
+    WAIT_COST,
     WIDE,
     RivetScreen,
+    Waited,
     floor_cost,
     frames_left,
     guard,
@@ -313,8 +316,12 @@ class _Env(gym.Env):
         self.last_state = START
         self.resets, self.saved, self.added = [], [], []
         self._bridge = SimpleNamespace(
-            save_state=self.saved.append, add_state=lambda *state: self.added.append(state)
+            save_state=self._save, add_state=lambda *state: self.added.append(state)
         )
+
+    def _save(self, name):
+        if not name.startswith("ring"):
+            self.saved.append(name)
 
     def reset(self, *, seed=None, options=None):
         self.resets.append(options)
@@ -326,9 +333,10 @@ class _Env(gym.Env):
         return 7, 99.0, self.terminated and not self.states, False, {"lives": 3}
 
 
-def _screen(*states, partly=0.0, terminated=False):
+def _screen(*states, partly=0.0, starts=(), start_prob=0.0, terminated=False):
     env = _Env(*states, terminated=terminated)
-    return RivetScreen(env, arrivals=["a.sta", "b.sta"], partly=partly), env
+    kw = {"partly": partly, "starts": starts, "start_prob": start_prob}
+    return RivetScreen(env, arrivals=["a.sta", "b.sta"], **kw), env
 
 
 def test_an_episode_starts_at_an_arrival_after_up_to_30_frames():
@@ -347,7 +355,8 @@ def test_an_episode_starts_at_an_arrival_after_up_to_30_frames():
 def test_the_wrapper_replaces_the_reward_and_ends_with_the_clear():
     screen, env = _screen(START | {"mario_x": 110}, START | {"rivets_left": 0})
     screen.reset(seed=1)
-    assert screen.step(0) == (7, pytest.approx(0.1), False, False, {"lives": 3})
+    info = {"lives": 3, "cleared": 0, "practice_start": 0}
+    assert screen.step(0) == (7, pytest.approx(0.1), False, False, info)
     assert screen.step(0)[1:3] == (pytest.approx(10 + 10 * 70 * 1.5 / 1500), True)
     screen.reset()
     assert len(env.resets) == 2
@@ -358,7 +367,7 @@ def test_after_a_death_the_game_plays_on_to_the_next_life():
     screen, env = _screen(dying, dying, dying | {"lives": 2}, life)
     screen.reset(seed=1)
     assert screen.step(0)[1:3] == (-5, True)
-    assert screen.reset() == (7, {"lives": 3})
+    assert screen.reset() == (7, {"lives": 3, "cleared": 0, "practice_start": 0})
     assert env.last_state is life and len(env.resets) == 1
     # The next reset is no longer after a death.
     screen.reset()
@@ -425,6 +434,146 @@ def test_states_with_some_rivets_taken_are_kept_and_started_from():
     assert all(start["frames"] == 1 for start in started)
 
 
+def test_episodes_say_how_they_started_and_ended():
+    screen, env = _screen(START | {"rivets_left": 7}, START | {"rivets_left": 0}, partly=1.0)
+    assert screen.reset(seed=1)[1]["practice_start"] == 0
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    assert screen.reset()[1]["practice_start"] == 1
+    assert screen.step(0)[4] == {"lives": 3, "cleared": 1, "practice_start": 1}
+
+
+def test_waiting_is_charged_after_a_while_also_while_walking_about():
+    there = START | {"mario_x": START["mario_x"] + 5}
+    screen, _ = _screen(*[there, START] * FREE_WAIT)
+    screen.reset(seed=1)
+    paid = [screen.step(0)[1] for _ in range(FREE_WAIT + 2)]
+    assert sum(paid[:FREE_WAIT]) == pytest.approx(0)
+    assert sum(paid[FREE_WAIT:]) == pytest.approx(-2 * WAIT_COST)
+
+
+def test_the_wait_ends_with_progress_or_a_rivet_and_stands_still_with_a_hammer():
+    last = [RIVET_BIT[2, 179]]
+    waited = Waited(_state(100, 160, last))
+    assert [waited.observe(_state(x, 160, last)) for x in (100, 90, 106, 107)] == [1, 2, 3, 0]
+    assert waited.observe(_state(100, 160, last)) == 1
+    assert waited.observe(_state(100, 160, last, mario_hammer=1)) == 1
+    two = Waited(_state(100, 160, [*last, 0]))
+    two.observe(_state(100, 160, [*last, 0]))
+    assert two.observe(_state(100, 160, [0])) == 0
+    # A rivet taken counts, though the way is only 1.5 frames shorter for it.
+    took = Waited(_state(178, 160, [*last, 0]))
+    took.observe(_state(178, 160, [*last, 0]))
+    assert took.observe(_state(181, 160, [0])) == 0
+
+
+def test_some_episodes_start_near_a_death_and_end_with_it():
+    dying = START | {"mario_alive": 0}
+    screen, env = _screen(dying, starts=["c.sta"], start_prob=1.0)
+    assert env.added[-1] == ("start0", "c.sta")
+    assert screen.reset(seed=1)[1]["practice_start"] == 1
+    assert env.resets == [{"state": "start0", "frames": 1}]
+    assert screen.step(0)[1:3] == (-5, True)
+    screen.reset()
+    assert len(env.resets) == 2
+
+
+def test_without_files_near_deaths_no_episode_starts_there():
+    screen, env = _screen(START | {"rivets_left": 7}, partly=0.0, start_prob=1.0)
+    screen.reset(seed=1)
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    assert [screen.reset()[1]["practice_start"] for _ in range(20)] == [0] * 20
+
+
+def test_a_start_near_a_death_keeps_no_states_of_its_own():
+    dying = START | {"mario_alive": 0, "lives": 0}
+    screen, _ = _screen(*[START] * 30, dying, starts=["c.sta"], start_prob=1.0)
+    screen.reset(seed=1)
+    for _ in range(31):
+        screen.step(0)
+    assert screen.died is False and screen.own == 0
+
+
+def test_states_saved_before_a_death_become_starts(tmp_path):
+    dying = START | {"mario_alive": 0, "lives": 0}
+    screen, env = _screen(*[START] * 80, dying, starts=["c.sta"], terminated=True)
+    env._bridge._state_path = lambda name: tmp_path / name
+    env._bridge.save_state = lambda name: (tmp_path / name).write_text(str(screen.steps))
+    screen.reset(seed=1)
+    for _ in range(81):
+        screen.step(0)
+    assert 15 <= 80 - int((tmp_path / "own0").read_text()) <= 60
+    screen.start_prob = 1.0
+    for _ in range(40):
+        screen.reset()
+    assert {start["state"] for start in env.resets[1:]} == {"own0", "start0"}
+
+
+def test_the_life_after_a_practice_start_is_not_one():
+    dying, life = START | {"mario_alive": 0}, START | {"lives": 2, "mario_x": 63}
+    screen, env = _screen(START | {"rivets_left": 7}, dying, dying | {"lives": 2}, life, partly=1.0)
+    screen.reset(seed=1)
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    assert screen.reset()[1]["practice_start"] == 1
+    assert screen.step(0)[2]
+    assert screen.reset()[1]["practice_start"] == 0 and env.last_state is life
+
+
+def test_starts_near_deaths_leave_the_partly_cleared_their_share_of_the_rest():
+    screen, env = _screen(START | {"rivets_left": 7}, partly=0.5, starts=["c.sta"], start_prob=0.5)
+    screen.reset(seed=1)
+    env.last_state = START | {"rivets_left": 8}
+    screen.step(0)
+    for _ in range(400):
+        screen.reset()
+    kinds = [start["state"].rstrip("0123456789_") for start in env.resets[1:]]
+    assert 160 < kinds.count("start") < 240
+    assert 60 < kinds.count("partly") < 140 and 60 < kinds.count("arrival") < 140
+
+
+def test_the_states_kept_are_from_15_to_60_steps_before_the_lost_life(tmp_path):
+    dying = START | {"mario_alive": 0, "lives": 0}
+    leads = set()
+    for seed in range(60):
+        screen, env = _screen(*[START] * 80, dying, starts=["c.sta"], terminated=True)
+        env._bridge._state_path = lambda name: tmp_path / name
+        env._bridge.save_state = lambda name, s=screen: (tmp_path / name).write_text(str(s.steps))
+        screen.reset(seed=seed)
+        for _ in range(81):
+            screen.step(0)
+        leads.add(80 - int((tmp_path / "own0").read_text()))
+    assert leads == set(range(15, 61, 5))
+
+
+def test_a_life_keeps_no_state_of_the_episode_before_it(tmp_path):
+    dying = START | {"mario_alive": 0, "lives": 0}
+    screen, env = _screen(*[START] * 30, START | {"rivets_left": 0}, *[START] * 10, dying)
+    env._bridge._state_path = lambda name: tmp_path / name
+    env._bridge.save_state = lambda name: (tmp_path / name).write_text("")
+    screen.reset(seed=1)
+    for _ in range(31):
+        screen.step(0)
+    screen.reset()
+    for _ in range(11):
+        over = screen.step(0)[2]
+    assert over and screen.own == 0 and not (tmp_path / "own0").exists()
+
+
+def test_the_41st_state_kept_takes_the_place_of_the_first(tmp_path):
+    screen, env = _screen(starts=["c.sta"])
+    env._bridge._state_path = lambda name: tmp_path / name
+    for step in range(RivetScreen.KEPT + 1):
+        (tmp_path / "ring0").write_text(str(step))
+        screen.ring.append((0, 0))
+        screen.steps = 21
+        screen._keep()
+    assert screen.own == RivetScreen.KEPT + 1
+    assert (tmp_path / "own0").read_text() == str(RivetScreen.KEPT)
+    assert len(list(tmp_path.glob("own*"))) == RivetScreen.KEPT
+
+
 def test_no_state_is_kept_of_a_clear():
     screen, env = _screen(START | {"rivets_left": 0})
     screen.reset(seed=1)
@@ -489,5 +638,5 @@ def test_a_game_that_ends_on_the_barrels_saves_nothing(monkeypatch):
 
 
 def test_a_rivet_net_alone_cannot_play_to_the_rivets(monkeypatch):
-    with pytest.raises(ValueError, match="plays from rivets, not the dkong view"):
+    with pytest.raises(ValueError, match="plays from rivets, not a barrel view"):
         _save_arrivals(monkeypatch, [BARRELS], "rivets")

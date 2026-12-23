@@ -288,7 +288,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     class Env:
         game, _last_action = GAME, 4
 
-        def __init__(self, game, obs_mode):
+        def __init__(self, game, obs_mode, **timing):
             log.modes.append(obs_mode)
             self.at = 0
 
@@ -359,7 +359,9 @@ def test_a_recorded_game_logs_lost_lives_and_stops_when_the_level_is_cleared(tmp
     assert log.held == [4] * 5
 
 
-@pytest.mark.parametrize(("view", "on_rivets"), [("dkong", 1), ("dkong+rivets", 5)])
+@pytest.mark.parametrize(
+    ("view", "on_rivets"), [("dkong", 1), ("dkong+rivets", 5), ("dkong_wide+rivets", 5)]
+)
 def test_a_barrel_policy_leaves_the_rivets_to_the_planner(tmp_path, monkeypatch, view, on_rivets):
     start = _state(100, 240)
     script = [start, start, start | RIVETS, start | RIVETS]

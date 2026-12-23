@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Donkey Kong - Killscreen</title>
-<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on the barrel screen and the rivet screen, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
-<meta name="description" content="Donkey Kong status in Killscreen: the best agent clears the first screen in 79 of 100 test games. With a second net it finished level 1 in 49 of 100, one short of the mark of 50.">
+<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on level 1, its barrel screen and its rivet screen, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
+<meta name="description" content="Donkey Kong status in Killscreen: two nets, one for each screen, clear level 1 in 95 of 100 test games. Level 2 is not cleared yet.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -13,20 +13,26 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Jersey+25&family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script src="menu.js" defer></script>
 </head>
 <body>
 <header class="site"><div class="in">
   <a href="index.html"><img class="logo" src="logo-dark.svg" width="1588" height="268" alt="Killscreen"></a>
   <nav class="links" aria-label="Games">
     <a href="index.html">Home</a>
-    <a href="pac-man.html">Pac-Man</a>
-    <a href="donkey-kong.html" aria-current="page">Donkey Kong</a>
-    <a href="qbert.html">Q*bert</a>
-    <a href="burgertime.html">BurgerTime</a>
-    <a href="donkey-kong-jr.html">Donkey Kong Jr.</a>
-    <a href="frogger.html">Frogger</a>
-    <a href="centipede.html">Centipede</a>
-    <a href="ms-pac-man.html">Ms. Pac-Man</a>
+    <details class="menu">
+      <summary>Games <span>Donkey Kong</span></summary>
+      <ul>
+        <li><a href="pac-man.html">Pac-Man</a></li>
+        <li><a href="donkey-kong.html" aria-current="page">Donkey Kong</a></li>
+        <li><a href="qbert.html">Q*bert</a></li>
+        <li><a href="burgertime.html">BurgerTime</a></li>
+        <li><a href="donkey-kong-jr.html">Donkey Kong Jr.</a></li>
+        <li><a href="frogger.html">Frogger</a></li>
+        <li><a href="centipede.html">Centipede</a></li>
+        <li><a href="ms-pac-man.html">Ms. Pac-Man</a></li>
+      </ul>
+    </details>
   </nav>
 </div></header>
 
@@ -34,15 +40,61 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong</h1>
-    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best agent clears the first screen in 79 of 100 test games. With a second net for the <a href="#rivets">rivet screen</a> it finished level 1 in 49 of 100 test games, one short of the mark of 50.</p>
-    <p class="note">Results as of Dec 22, 2026. Donkey Kong is in progress.</p>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best agent clears level 1 in 95 of 100 test games. Level 1 is two screens, and a net for each plays them. Level 2 is not cleared yet.</p>
+    <p class="note">Results as of Dec 23, 2026. Donkey Kong is in progress.</p>
   </div>
 </div></section>
 
-<section class="band"><div class="in">
-  <h2>The first screen falls in 79 of 100 games</h2>
+<section class="band" id="level-1"><div class="in">
+  <h2>Level 1 falls in 95 of 100 games</h2>
+  <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets. Both play from views made from the game's memory, not from the screen.</p>
+  <p>The final test was 100 games the nets had never played, run once. The mark set beforehand was 60. The pair reached the rivets in 99 games and cleared level 1 in 95: 83 with two or more of the three starting lives, and 61 without losing one. It lost 34 lives on the barrels and 27 on the rivets, 21 of those to fireballs, 4 in gaps and 2 off a floor end.</p>
+  <h3>One practice game on the rivets</h3>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen with one rivet left, Mario in the air right above a fireball on the fourth floor, and four more fireballs around him" src="img/donkey-kong-fireball-jump.png"><b>Over a fireball</b><span>All five fireballs are out and one rivet is left.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen, with Mario on the top floor at the last rivet and a fireball under Kong" src="img/donkey-kong-last-rivet.png"><b>The last rivet</b><span>The next step takes it.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario and Pauline on the top floor under a heart, with Kong upside down on the fallen floors and a bonus of 3,200" src="img/donkey-kong-level-1-cleared.png"><b>Level 1 cleared</b><span>No life lost, with 3,200 bonus left.</span></li>
+  </ul>
+  <p class="note">The new pair of nets on practice seed 145010.</p>
+  <h3>What the rivet net learned from</h3>
+  <p>It started from an earlier net, not the one in the <a href="#rivets">first pair</a>, that had copied a look-ahead planner, and was trained further with three changes made at once, so how much each one helped is not known. It now sees the odds that standing, walking, jumping or climbing meets a fireball. Many of its training games start shortly before a lost life. And waiting too long without getting further costs it points in training.</p>
+  <table>
+    <thead><tr><th>rivet net</th><th>games</th><th>level 1 cleared</th><th>two or more lives</th><th>no life lost</th><th>lives lost on the rivets</th></tr></thead>
+    <tbody>
+      <tr><td>The earlier net it started from</td><td data-l="games">300</td><td data-l="level 1 cleared">242</td><td data-l="two or more lives">180</td><td data-l="no life lost">93</td><td data-l="lives lost on the rivets">253</td></tr>
+      <tr><td>After 3.0M steps</td><td data-l="games">300</td><td data-l="level 1 cleared">269</td><td data-l="two or more lives">214</td><td data-l="no life lost">130</td><td data-l="lives lost on the rivets">145</td></tr>
+      <tr><td>After 3.5M steps</td><td data-l="games">300</td><td data-l="level 1 cleared">272</td><td data-l="two or more lives">213</td><td data-l="no life lost">122</td><td data-l="lives lost on the rivets">158</td></tr>
+      <tr><td><b>After 6.0M steps, the pick</b></td><td data-l="games">300</td><td data-l="level 1 cleared"><b>277</b></td><td data-l="two or more lives">227</td><td data-l="no life lost">137</td><td data-l="lives lost on the rivets">117</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Practice games on seeds 145000-145299, which picked the net, all with the same barrel net. The gain over the earlier net is well outside chance. The lead over the other two checkpoints is not. Clears levelled off from about 2M steps.</p>
+  <p>The rivet view holds two counters a player cannot see: how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn. Which direction a fireball will pick is not in the view. With both counters held at a fixed value, the pair cleared 90 of 100 practice games and lost 46 lives on the rivets, against 91 and 44 with them. Training without them was not tried.</p>
+  <p>Next is level 2, which has barrels, elevators and rivets. No agent of ours plays the elevators yet.</p>
+</div></section>
+
+<section class="band soft"><div class="in">
+  <h2>The barrels: the first screen in 99 of 100</h2>
   <p>The game definition lives in <code>games/dkong.toml</code> and was built from the arcade-autopsy research notes and verified on MAME 0.289.</p>
-  <p>The best agent copied a look-ahead planner, then improved with PPO. In a final test on 100 games it had never played, it cleared the first screen in 79: 59 with two or more lives left, and 37 without losing one. The mark set before training was 60. Level 1 also has a <a href="#rivets">rivet screen</a>, which a second net plays.</p>
+  <p>In a final test on 100 games it had never played, on Dec 22, 2026, the barrel net cleared the first screen in 99: 95 with two or more lives left, and 67 without losing one. The mark set before training was 85. It plays only this screen, and is the barrel half of the pair above. We have not tested it on later levels.</p>
+  <table>
+    <thead><tr><th>agent</th><th>seeds</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
+    <tbody>
+      <tr><td>First agent, practice games</td><td data-l="seeds">95100-95299</td><td data-l="games">200</td><td data-l="first screen cleared">157</td><td data-l="no life lost">83</td></tr>
+      <tr><td>New agent, practice games</td><td data-l="seeds">95100-95299</td><td data-l="games">200</td><td data-l="first screen cleared">192</td><td data-l="no life lost">135</td></tr>
+      <tr><td>New agent, choosing between checkpoints</td><td data-l="seeds">97000-97299</td><td data-l="games">300</td><td data-l="first screen cleared">295</td><td data-l="no life lost">211</td></tr>
+      <tr><td><b>New agent, final test</b></td><td data-l="seeds">96000-96099</td><td data-l="games">100</td><td data-l="first screen cleared"><b>99</b></td><td data-l="no life lost">67</td></tr>
+    </tbody>
+  </table>
+  <p>It started as the first agent below and was trained further, with three changes made at once. It now sees when barrels will pass over the ladders ahead. It also reads from the game's memory whether Kong's throw is a wild barrel, 12 steps before the screen shows it, which a player cannot do. Played with that hidden, it cleared 96 of 100 practice games, the same as with it. In training, 80% of its games start from a saved game, most of them shortly before a lost life. And a lost life or a clear counts at once.</p>
+  <h3>It waits for the barrel, then climbs</h3>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario standing on the second girder, with a barrel on the girder above him" src="img/donkey-kong-ladder-wait.png"><b>Waiting</b><span>Mario stands still for about a second while a barrel rolls toward the top of his ladder.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the ladder, with the barrel on the girder above now to his left" src="img/donkey-kong-ladder-climb.png"><b>Then up</b><span>The barrel has passed, and he climbs.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart, with a bonus of 3,600" src="img/donkey-kong-new-agent-cleared.png"><b>First screen cleared</b><span>No life lost, with 3,600 bonus left.</span></li>
+  </ul>
+  <p class="note">The new barrel net on practice seed 95101.</p>
+  <h3>The first agent, earlier on Dec 22, 2026</h3>
+  <p>It copied a look-ahead planner, then improved with PPO. In its own final test it cleared the first screen in 79 of 100 games: 59 with two or more lives left, and 37 without losing one. The mark was 60.</p>
   <table>
     <thead><tr><th>agent</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
     <tbody>
@@ -52,15 +104,15 @@
       <tr><td><b>The same agent, final test</b></td><td data-l="games">100</td><td data-l="first screen cleared"><b>79</b></td><td data-l="no life lost">37</td></tr>
     </tbody>
   </table>
-  <h3>One game, from the first barrel to the second screen</h3>
+  <h3>One game by the first agent, up to the second screen</h3>
   <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the start of the barrel screen, with Mario at the bottom left" src="img/donkey-kong-start.png"><b>The start</b><span>Three lives, and six girders to climb.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario in the air above a barrel on the fifth girder" src="img/donkey-kong-barrel-jump.png"><b>Over a barrel</b><span>It jumped five times on the way up.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart" src="img/donkey-kong-first-screen-cleared.png"><b>First screen cleared</b><span>No life lost, with 3,800 bonus left.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen, with Mario at the bottom right" src="img/donkey-kong-rivets.png"><b>The rivet screen</b><span>The other half of level 1. This agent was not trained here, so it walks to the right and stays there. A second net now plays this screen.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen, with Mario at the bottom right" src="img/donkey-kong-rivets.png"><b>The rivet screen</b><span>The other half of level 1. This agent was not trained here, so it walks to the right and stays there. Another net plays this screen now.</span></li>
   </ul>
-  <p class="note">Practice seed 91001, with no life lost. In the final test 37 of 100 games cleared the first screen that way.</p>
-  <p>Earlier agents never cleared it. The first PPO runs learned to move right and jump for points. A raw RAM view and a small hand-written teacher got agents climbing, but no further than about 115 px. These rows sample the policy.</p>
+  <p class="note">The first agent on practice seed 91001, with no life lost.</p>
+  <p>The agents before that never cleared it. The first PPO runs learned to move right and jump for points. A raw RAM view and a small hand-written teacher got agents climbing, but no further than about 115 px. These rows sample the policy.</p>
   <table>
     <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
     <tbody>
@@ -83,22 +135,22 @@
     <div>
       <h3>What we tried</h3>
       <p>We added combined <code>jump_left</code> and <code>jump_right</code> actions because the original action set could only jump in place. Combined actions alone were not enough.</p>
-      <p>A raw RAM view gave the agent every barrel, fireball and ladder slot. Copying a good teacher from it cleared 0 of 100 games. A view of the route, with the next ladder, the distance left and the nearest barrels, cleared 29 from the same teacher games. Rounds where the agent played and the teacher corrected it took that to 50-60%, and PPO took it to about 80%.</p>
+      <p>A raw RAM view gave the agent every barrel, fireball and ladder slot. Copying a good teacher from it cleared 0 of 100 games. A view of the route, with the next ladder, the distance left and the nearest barrels, cleared 29 from the same teacher games. Rounds where the agent played and the teacher corrected it took that to 50-60%, and PPO took it to about 80% on Dec 22, 2026.</p>
       <p>We downloaded public MARP recordings of Donkey Kong high-score games. Their inputs replay, but the games go out of sync on MAME 0.289 and finish far below their listed scores, because Donkey Kong's random numbers depend on CPU timing. They are useful for studying routes, not as exact demonstrations.</p>
-      <p>The hand-written teacher went up a broken ladder and stopped there. The look-ahead planner that replaced it tries moves from a save state before choosing one, and cleared 158 of 160 games. The agent plays without it. It still loses most lives at one ladder on the fourth girder.</p>
+      <p>The hand-written teacher went up a broken ladder and stopped there. The look-ahead planner that replaced it tries moves from a save state before choosing one, and cleared 158 of 160 games. The agent plays without it. The first agent lost most lives at one ladder on the fourth girder. Showing the agent when barrels arrive and practising near lost lives took it from 157 to 192 of 200 practice games.</p>
     </div>
   </div>
 </div></section>
 
-<section class="band soft" id="rivets"><div class="in two">
+<section class="band" id="rivets"><div class="in two">
   <div>
-    <h2>The rivet screen: one game short</h2>
-    <p>Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels, another the rivets.</p>
-    <p>The final test was run once, on seeds 30000-30099. The mark set beforehand was 50 of 100 games, so this missed it by one.</p>
+    <h2>The first pair of nets, Dec 22, 2026</h2>
+    <p>The first pair used the first barrel agent and an earlier rivet net. Its final test was run once, on seeds 30000-30099. The mark set beforehand was 50 of 100 games, so it missed that by one.</p>
+    <p>The new pair played other seeds, and both of its nets are newer, so the step from 49 to 95 is not the rivet net's alone.</p>
   </div>
   <div>
     <p class="big">49 of 100</p>
-    <p>New games in which the two nets together cleared level 1.</p>
+    <p>New games in which the first pair cleared level 1.</p>
   </div>
 </div></section>
 </main>

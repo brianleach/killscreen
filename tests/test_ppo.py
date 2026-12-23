@@ -1,4 +1,6 @@
 import pickle
+import runpy
+from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
@@ -69,7 +71,8 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         meta = {
             "game": "pacman",
             "obs_mode": mode,
-            "frame_skip": 4,
+            "frame_skip": 5,
+            "until_ready": True,
             "stack_frames": 4,
             "obs_size": [84, 84],
             "downscale": "area",
@@ -81,9 +84,10 @@ def test_checkpoint_round_trip_and_greedy_action(tmp_path):
         save_checkpoint(str(path), model, PPOConfig(), meta=meta)
         loaded, loaded_meta = load_checkpoint(str(path), device="cpu")
         assert loaded_meta == meta
-        del meta["downscale"]
+        del meta["downscale"], meta["until_ready"]
         save_checkpoint(str(path), model, PPOConfig(), meta=meta)
-        assert load_checkpoint(str(path))[1]["downscale"] == "nearest"
+        old = load_checkpoint(str(path))[1]
+        assert (old["downscale"], old["until_ready"]) == ("nearest", False)
         action = greedy_action(loaded, _single(_obs(mode, batch=1)), device="cpu")
         assert 0 <= action < 5
 
@@ -96,27 +100,28 @@ def _vector_checkpoint(path, obs_mode, values, **meta):
     return model
 
 
-def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path):
-    one = _vector_checkpoint(tmp_path / "one.pt", "dkong", 6, stack_frames=4, downscale="area")
+@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide"])
+def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path, barrels):
+    one = _vector_checkpoint(tmp_path / "one.pt", barrels, 6, stack_frames=4, downscale="area")
     two = _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, extra=1)
-    paths = {"dkong": str(tmp_path / "one.pt"), "rivets": str(tmp_path / "two.pt")}
+    paths = {barrels: str(tmp_path / "one.pt"), "rivets": str(tmp_path / "two.pt")}
     join_checkpoints(paths, str(tmp_path / "both.pt"))
     both, meta = load_checkpoint(str(tmp_path / "both.pt"))
-    assert meta["obs_mode"] == "dkong+rivets"
-    assert meta["obs_shape"] == {"dkong": [6], "rivets": [9]}
+    assert meta["obs_mode"] == f"{barrels}+rivets"
+    assert meta["obs_shape"] == {barrels: [6], "rivets": [9]}
     assert (meta["stack_frames"], meta["downscale"]) == (4, "area")
     rng = np.random.default_rng(0)
     for _ in range(50):
         # The rivet view has grown two values since its net was trained.
         a, b = (rng.normal(size=n).astype(np.float32) for n in (6, 11))
-        obs = {"dkong": a, "rivets": b}
+        obs = {barrels: a, "rivets": b}
         turns = [
             greedy_action(both, obs | {"turn": np.array([turn], dtype=np.float32)})
             for turn in (0, 1, 2)
         ]
         assert turns == [0, greedy_action(one, a), greedy_action(two, b[:9])]
     batch = {
-        "dkong": torch.zeros(3, 6),
+        barrels: torch.zeros(3, 6),
         "rivets": torch.ones(3, 11),
         "turn": torch.arange(3.0)[:, None],
     }
@@ -124,6 +129,16 @@ def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path):
     assert logits[0].tolist() == [1, 0, 0]
     assert torch.allclose(logits[1], one.actor(torch.zeros(1, 6))[0], atol=1e-6)
     assert torch.allclose(logits[2], two.actor(torch.ones(1, 9))[0], atol=1e-6)
+
+
+def test_join_nets_refuses_a_rivet_net_for_the_barrels(tmp_path, monkeypatch):
+    path = Path(__file__).resolve().parents[1] / "scripts" / "join_nets.py"
+    _vector_checkpoint(tmp_path / "two.pt", "rivets", 9)
+    argv = ["join_nets.py", "--out", str(tmp_path / "both.pt")]
+    argv += ["--barrels", str(tmp_path / "two.pt"), "--rivets", str(tmp_path / "two.pt")]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit, match="plays from rivets, not a barrel view"):
+        runpy.run_path(str(path), run_name="__main__")
 
 
 def test_nets_that_do_not_fit_together_are_not_joined(tmp_path):
@@ -331,3 +346,66 @@ def test_train_learns_from_the_float_vector_the_env_gave(monkeypatch):
     )
     train(lambda: gym.vector.SyncVectorEnv([_VectorEnv]), config)
     assert sorted(trained) == pytest.approx(_VectorEnv.given[:8])
+
+
+def test_critic_warmup_leaves_the_actor_alone():
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=4, num_minibatches=1, device="cpu", critic_warmup=1
+    )
+    after = {}
+    train(
+        lambda: gym.vector.SyncVectorEnv([_VectorEnv]),
+        config,
+        on_checkpoint=lambda step, model, _: after.setdefault(
+            step, model.actor[1].weight.detach().clone()
+        ),
+        checkpoint_every=4,
+    )
+    torch.manual_seed(1)
+    start = ActorCritic(_VectorEnv.observation_space, 2)
+    torch.testing.assert_close(after[4], start.actor[1].weight.detach())
+    assert not torch.equal(after[8], after[4])
+
+
+class _ClearedEnv(_VectorEnv):
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 3, False, info | {"cleared": 1, "lives": 2}
+
+
+def test_episode_records_carry_the_envs_clears_and_lives():
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=4, num_steps=4, num_minibatches=1, device="cpu")
+    records = []
+    train(lambda: gym.vector.SyncVectorEnv([_ClearedEnv]), config, log_fn=records.append)
+    episodes = [record for record in records if record["type"] == "episode"]
+    assert [(episode["cleared"], episode["lives"]) for episode in episodes] == [(1, 2)]
+
+
+class _IdleEnv(_VectorEnv):
+    """After the third step of an episode no move counts for two steps."""
+
+    def step(self, action):
+        obs, info = self._result()
+        return obs, 1.0, self.t == 9, False, info | {"idle": int(self.t in (4, 5))}
+
+
+def test_train_skips_idle_rows(monkeypatch):
+    trained = []
+    original = ActorCritic.get_action_and_value
+
+    def spy(self, obs, action=None):
+        if action is not None:
+            trained.extend(obs[:, 0].tolist())
+        return original(self, obs, action)
+
+    monkeypatch.setattr(ActorCritic, "get_action_and_value", spy)
+    _VectorEnv.given = []
+    config = PPOConfig(
+        total_timesteps=8, num_steps=8, update_epochs=1, num_minibatches=1, device="cpu"
+    )
+    train(lambda: gym.vector.SyncVectorEnv([_IdleEnv]), config)
+    # Reset shows value 0; steps show 1 to 8. Those with t 4 and 5 are values 3 and 4.
+    kept = [v for i, v in enumerate(_VectorEnv.given[:8]) if i not in (3, 4)]
+    assert sorted(trained) == pytest.approx(kept)
