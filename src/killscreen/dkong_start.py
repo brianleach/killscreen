@@ -7,10 +7,14 @@ write, so the game itself then builds the screen, its bonus timer and its diffic
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from killscreen.dkong_route import PLAYING
-from killscreen.env import KillscreenEnv
+
+if TYPE_CHECKING:
+    from killscreen.env import KillscreenEnv
 
 BARRELS, CONVEYORS, ELEVATORS, RIVETS = 1, 2, 3, 4
 # The screens of levels 1 to 5, as in the ROM at SCREEN_LIST. Later levels repeat the fifth.
