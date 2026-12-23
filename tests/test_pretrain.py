@@ -3,6 +3,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from frogger_board import GAME as FROGGER
+from frogger_board import board
 
 torch = pytest.importorskip("torch")
 
@@ -19,6 +21,7 @@ from killscreen.features import (  # noqa: E402
     barrel_feature_count,
     dkong_feature_count,
 )
+from killscreen.frogger_view import FroggerView, frogger_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -121,7 +124,7 @@ MAZE = {"obs_mode": "maze", "obs_shape": [6], "ram_dim": 0}
 def _checkpoint(path, downscale, kind=PIXELS, n_actions=5):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
-    meta = kind | {"n_actions": n_actions, "downscale": downscale}
+    meta = {"frame_skip": 4} | kind | {"n_actions": n_actions, "downscale": downscale}
     model = ActorCritic(_space_from_meta(meta), n_actions)
     save_checkpoint(str(path), model, PPOConfig(), meta=meta)
     return model
@@ -176,14 +179,17 @@ def test_recorded_frames_still_train_a_pixel_policy(tmp_path, monkeypatch, capsy
     assert meta["downscale"] == "area"
 
 
-def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("view", ["maze", "maze_ahead"])
+def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys, view):
     from killscreen.ppo import greedy_action, load_checkpoint
 
     _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    for name in ("a", "b"):
+        (tmp_path / "games" / name / "maze.npy").rename(tmp_path / "games" / name / f"{view}.npy")
     _pretrain(monkeypatch, tmp_path, None, updates=300)
     assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
     model, meta = load_checkpoint(str(tmp_path / "out.pt"))
-    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == ("maze", [6], 0)
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == (view, [6], 0)
     assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == 3
     assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
 
@@ -389,7 +395,9 @@ def test_the_same_games_train_a_policy_for_either_screen(tmp_path, monkeypatch, 
         (["--elevator-screen"], 4, "elevators", elevator_feature_count()),
     ):
         _pretrain(monkeypatch, tmp_path, None, updates=10, extra=["--game", "dkong", *extra])
-        assert f"2 games, {steps} training steps, {steps} test steps" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert f"2 games, {steps} training steps, {steps} test steps" in out
+        assert "best actor so far" in out and "best critic so far" in out
         _, meta = load_checkpoint(str(tmp_path / "out.pt"))
         assert (meta["obs_mode"], meta["obs_shape"]) == (view, [values])
 
@@ -482,7 +490,114 @@ def test_maze_and_frame_games_cannot_be_mixed(tmp_path, monkeypatch):
         _pretrain(monkeypatch, tmp_path, None)
 
 
+def _frogger_game(folder):
+    """A frog hops up twice and dies; the last step has no frog in play."""
+    folder.mkdir(parents=True)
+    states = [board((128, 13)), board((128, 12), score=10), board((128, 12), score=10, dying=1)]
+    states.append(board((128, 14), score=10, lives=2))
+    keys = FROGGER.state_keys()
+    np.save(folder / "keys.npy", np.array(keys))
+    np.save(folder / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+    np.save(folder / "actions.npy", np.array([1, 3, 0]))
+    np.save(folder / "held.npy", np.array([0, 1, 0]))
+    nan = float("nan")
+    scores = [[0.9, 0.91, 0.9, 0.9, 0.9], [0.2, 0.2, 0.2, 0.9, 0.2], [nan] * 5]
+    np.save(folder / "scores.npy", np.array(scores, dtype=np.float32))
+    return states
+
+
+def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp_path):
+    states = _frogger_game(tmp_path / "a")
+    options = {"gamma": 0.5, "rivet_screen": False, "elevator_screen": False}
+    rows = pretrain.load_game_rows(tmp_path / "a", FROGGER, **options, barrel_view="dkong")
+    view = FroggerView()
+    seen = [view.observe(s, h) for s, h in zip(states[:-1], ("noop", "up", "noop"), strict=True)]
+    assert np.array_equal(rows["frogger"], seen)
+    assert rows["live"].tolist() == [True, True, False]
+    lost = FROGGER.reward.death_penalty
+    assert rows["returns"].tolist() == [10 + 0.25 * lost, 0.5 * lost, lost]
+
+
+def test_frogger_examples_train_a_frogger_policy_with_its_steps(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    states = [_frogger_game(tmp_path / "games" / name) for name in ("a", "b")][0]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=["--game", "frogger"])
+    out = capsys.readouterr().out
+    assert "2 games, 2 training steps, 2 test steps" in out
+    assert "update 200: best actor so far" in out
+    model, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("frogger", [frogger_feature_count()])
+    assert (meta["frame_skip"], meta["until_ready"]) == (5, True)
+    # A hundredth of a chance counts, so the best move is all but the only one copied.
+    for state, held, best in ((states[0], "noop", 1), (states[1], "up", 3)):
+        seen = torch.tensor(FroggerView().observe(state, held))
+        assert model.actor(seen[None]).softmax(1)[0, best] > 0.9
+
+
+def test_resume_refuses_a_checkpoint_trained_on_other_steps(tmp_path, monkeypatch):
+    _frogger_game(tmp_path / "games" / "a")
+    _frogger_game(tmp_path / "games" / "b")
+    kind = {"obs_mode": "frogger", "obs_shape": [frogger_feature_count()]}
+    _checkpoint(tmp_path / "start.pt", "area", kind | {"frame_skip": 4, "until_ready": True})
+    with pytest.raises(SystemExit, match="frame_skip=4, examples 5"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", extra=["--game", "frogger"])
+
+
 def test_scored_only_needs_scored_steps(tmp_path, monkeypatch):
     _examples(tmp_path / "games", resolve_game("pacman"), "area")
     with pytest.raises(SystemExit, match="no steps to train on"):
         _pretrain(monkeypatch, tmp_path, None, extra=["--scored-only"])
+
+
+def test_a_part_of_a_game_teaches_the_actor_its_marked_rows_and_the_critic_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    np.save(tmp_path / "games" / "a" / "learn.npy", np.array([False, True]))
+    start = _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=20)
+    assert "2 games, 1 training steps, 2 test steps" in capsys.readouterr().out
+    saved, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    for before, after in zip(start.critic.parameters(), saved.critic.parameters(), strict=True):
+        assert torch.equal(before, after)
+    changed = zip(start.actor.parameters(), saved.actor.parameters(), strict=True)
+    assert any(not torch.equal(before, after) for before, after in changed)
+
+
+def test_a_held_out_part_of_a_game_is_tested_on_its_marked_rows_alone(
+    tmp_path, monkeypatch, capsys
+):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    np.save(tmp_path / "games" / "b" / "learn.npy", np.array([False, True]))
+    _pretrain(monkeypatch, tmp_path, None)
+    assert "2 games, 2 training steps, 1 test steps" in capsys.readouterr().out
+
+
+def test_batches_are_split_by_shares():
+    assert pretrain.batch_parts([0.7, 0.3], 1024) == [717, 307]
+    assert sum(pretrain.batch_parts([1, 1, 1], 1024)) == 1024
+
+
+@pytest.mark.parametrize(("shares", "picked"), [(["1", "3"], 2), (["3", "1"], 3)])
+def test_shares_decide_which_folder_is_copied(tmp_path, monkeypatch, shares, picked):
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    game = resolve_game("pacman")
+    for name, action in (("games", 3), ("more", 2)):
+        _maze_examples(tmp_path / name, game)
+        for part in ("a", "b"):
+            np.save(tmp_path / name / part / "actions.npy", np.array([action, action]))
+            np.save(tmp_path / name / part / "scores.npy", np.full((2, 5), np.nan, np.float32))
+    extra = ["--examples", str(tmp_path / "games"), str(tmp_path / "more"), "--shares", *shares]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=extra)
+    model, _ = load_checkpoint(str(tmp_path / "out.pt"))
+    assert greedy_action(model, np.full(6, 0.5, dtype=np.float32)) == picked
+
+
+def test_shares_need_one_number_for_each_folder(tmp_path, monkeypatch):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    with pytest.raises(SystemExit, match="one number for each"):
+        _pretrain(monkeypatch, tmp_path, None, extra=["--shares", "1", "2"])

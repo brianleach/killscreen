@@ -28,17 +28,22 @@ from killscreen.frogger_view import FroggerView, frogger_feature_count
 from killscreen.game import FieldSpec, GameDef, SumSpec, TotalByField, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
+from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
+MAZE_MODES = ("maze", "maze_ahead")
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
     f"{barrels}+{others}" for others in ("rivets", "elevators+rivets") for barrels in _BARREL_SETS
 )
 DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", *DKONG_JOINED)
+# The steps the views were made for, where they are not the usual 4 frames: how their games are
+# recorded, trained and played. Checkpoints carry their own.
+VIEW_TIMING = {"frogger": {"frame_skip": 5, "until_ready": True}}
 # Frames an until_ready step may take. A death, a frog home or a new level takes far fewer.
 READY_LIMIT = 3600
 
@@ -56,6 +61,11 @@ def resolve_game(game: str | Path | GameDef) -> GameDef:
     if path.exists():
         return load_game(path)
     raise FileNotFoundError(f"no game definition named {game!r} (looked in {repo_games})")
+
+
+def view_timing(obs_mode: str) -> dict[str, int | bool]:
+    """The env settings that say how long a step lasts, for one obs_mode."""
+    return VIEW_TIMING.get(obs_mode, {"frame_skip": 4, "until_ready": False})
 
 
 def _field_max(field: FieldSpec | SumSpec) -> float:
@@ -90,6 +100,8 @@ class KillscreenEnv(gym.Env):
     with "pixels" plus a normalized "ram" feature vector (float32 in [0, 1]).
     With obs_mode="maze" it is a float32 vector of corridor distances to dots and
     ghosts (killscreen.features), and no screen is read unless it is rendered.
+    obs_mode="maze_ahead" adds how each way holds up if the ghosts keep to their rules
+    (killscreen.pacman_ahead); it is for Pac-Man alone.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
     "dkong_wide" is the same with more values after those, and "dkong_levels" that with more
@@ -140,7 +152,7 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        modes = ("pixels", "pixels+ram", "maze", *DKONG_MODES, "frogger", "text")
+        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, "frogger", "text")
         if obs_mode not in modes:
             raise ValueError(f"obs_mode must be one of {', '.join(modes)}")
         if downscale not in ("area", "nearest"):
@@ -160,8 +172,10 @@ class KillscreenEnv(gym.Env):
             raise ValueError("obs_size must be positive")
 
         self.game = resolve_game(game)
-        if (obs_mode in ("text", "maze") or include_vram) and self.game.text is None:
+        if (obs_mode in ("text", *MAZE_MODES) or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
+        if obs_mode == "maze_ahead" and "mode_timer" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no mode_timer field")
         if obs_mode in DKONG_MODES and "mario_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if obs_mode == "frogger" and "frog_x" not in self.game.ram:
@@ -225,7 +239,7 @@ class KillscreenEnv(gym.Env):
                 f"MAME reports {info.rotation}"
             )
         self._reads, _ = self.game.read_specs()
-        self._state_fields = self.game.state_fields()
+        self._state_fields = self.game.feature_fields()
         self._state_max = np.array(
             [_field_max(field) for _, field in self._state_fields], dtype=np.float32
         )
@@ -254,7 +268,7 @@ class KillscreenEnv(gym.Env):
         self._pixel_space = pixel_space
         self._range_read: tuple[int, int] | None = None
         if (
-            self.obs_mode in ("text", "maze")
+            self.obs_mode in ("text", *MAZE_MODES)
             or self.include_vram
             or self.game.reward.dot_distance_scale
         ):
@@ -268,9 +282,10 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Text(
                 max_length=max_len, min_length=0, charset=string.printable
             )
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
+            count = feature_count if self.obs_mode == "maze" else ahead_feature_count
             self.observation_space = spaces.Box(
-                -np.inf, np.inf, shape=(feature_count(self.game),), dtype=np.float32
+                -np.inf, np.inf, shape=(count(self.game),), dtype=np.float32
             )
         elif self.obs_mode in DKONG_MODES:
             actions = len(self.game.actions)
@@ -329,7 +344,7 @@ class KillscreenEnv(gym.Env):
     def _obs(self) -> np.ndarray | dict[str, np.ndarray] | str:
         if self.obs_mode == "text":
             return self._text_obs
-        if self.obs_mode == "maze":
+        if self.obs_mode in MAZE_MODES:
             return self._maze_obs
         if self.obs_mode in DKONG_MODES:
             return self._dkong_obs
@@ -470,11 +485,12 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
             assert vram is not None
             self._last_frame = pixels
             if self._maze_view is None:
-                self._maze_view = MazeView(self.game, vram)
+                view = MazeView if self.obs_mode == "maze" else AheadView
+                self._maze_view = view(self.game, vram)
             self._maze_view.forget()
             self._maze_obs = self._maze_view.observe(state, vram)
         elif self.obs_mode in DKONG_MODES:
@@ -518,7 +534,7 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
-        elif self.obs_mode == "maze":
+        elif self.obs_mode in MAZE_MODES:
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
             self._maze_obs = self._maze_view.observe(state, vram)

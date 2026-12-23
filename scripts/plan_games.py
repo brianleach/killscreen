@@ -32,9 +32,9 @@ from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
-from killscreen.env import DKONG_JOINED, KillscreenEnv, resolve_game
+from killscreen.env import DKONG_JOINED, MAZE_MODES, KillscreenEnv, resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS
-from killscreen.frogger_planner import BEAT, FroggerPlanner
+from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 
@@ -51,6 +51,9 @@ def load_policy(path: Path, views: tuple[str, ...]):
     model, meta = load_checkpoint(str(path))
     if meta["obs_mode"] not in views:
         raise ValueError(f"{path} plays from {meta['obs_mode']}, not the {views[0]} view")
+    timing = view_timing(meta["obs_mode"])
+    if any(meta[key] != value for key, value in timing.items()):
+        raise ValueError(f"{path} was trained on other steps than the planner's: {timing}")
     return partial(greedy_action, model), meta["obs_mode"]
 
 
@@ -65,15 +68,15 @@ def play(
     barrel_level: int | None,
     elevator_level: int | None,
     hide_luck: bool,
+    maze_view: str,
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = tuple(BARREL_VIEWS)
     if elevator_level:
         barrels = ("elevators",)
-    views = (*barrels, *DKONG_JOINED) if dkong else ("frogger",) if frogger else ("maze",)
+    views = (*barrels, *DKONG_JOINED) if dkong else ("frogger",) if frogger else (maze_view,)
     act, view = load_policy(policy, views) if policy else (None, views[0])
-    timing = {"frame_skip": BEAT, "until_ready": True} if frogger else {}
-    env = KillscreenEnv(game, obs_mode=view, **timing)
+    env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     if dkong:
         planner = DkongPlanner(env, seed=seed, sees_luck=not hide_luck)
         others = {
@@ -155,7 +158,7 @@ def play(
     if dkong or frogger:
         rows["held"] = np.array(held, dtype=np.int64)
     else:
-        rows["maze"] = np.array(seen, dtype=np.float32)
+        rows[view] = np.array(seen, dtype=np.float32)
     for name, values in rows.items():
         np.save(folder / f"{name}.npy", values)
     return {
@@ -174,6 +177,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--game", default="pacman")
     parser.add_argument("--max-steps", type=int, default=3000)
+    parser.add_argument(
+        "--maze-view",
+        default="maze",
+        choices=MAZE_MODES,
+        help="Pac-Man: the view to record, and the one --policy plays from",
+    )
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
     parser.add_argument("--workers", type=int, default=8)
@@ -201,6 +210,7 @@ def main() -> None:
         barrel_level=args.barrel_level,
         elevator_level=args.elevator_level,
         hide_luck=args.hide_luck,
+        maze_view=args.maze_view,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):

@@ -303,7 +303,10 @@ def test_no_saved_starts_is_an_error(tmp_path):
         BarrelStarts(_Env(START), tmp_path, 0.5, (1,))
 
 
-def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp_path, monkeypatch):
+@pytest.mark.parametrize("rivets", [False, True])
+def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(
+    tmp_path, monkeypatch, rivets
+):
     pytest.importorskip("torch")
     path = Path(__file__).resolve().parents[1] / "scripts" / "save_dkong_starts.py"
     spec = importlib.util.spec_from_file_location("save_dkong_starts", path)
@@ -312,6 +315,13 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp
     # A life of seven steps, one of three, and the clear.
     states = [START] * 7 + [DEAD, DEAD | {"lives": 2}] + [SECOND] * 3
     states += [DEAD | {"lives": 1}, START | {"lives": 1, "screen": 4}]
+    if rivets:
+        # The same lives on the rivets, after a life lost on the barrels, which keeps nothing.
+        states = [state | {"screen": 5 - state["screen"]} for state in states]
+        states = [START] * 4 + [DEAD, DEAD | {"lives": 2}] + states
+        monkeypatch.setattr(
+            module, "on_rivets", lambda s: s["screen"] == 4 and module.playing(s | {"screen": 1})
+        )
     (tmp_path / "state").mkdir()
 
     class Env:
@@ -343,14 +353,13 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp
         "killscreen.ppo.load_checkpoint", lambda path, device: (None, {"obs_mode": "dkong"})
     )
     monkeypatch.setattr("killscreen.ppo.greedy_action", lambda model, obs: 2)
-    written = module.play("net.pt", 7, tmp_path, (2, 4))
+    written = module.play("net.pt", 7, tmp_path, (2, 4), rivets=rivets)
     # The third step of each life, then 2 and 4 steps before its last; the second life is too
     # short for the lead of 4.
     kept = {name: (tmp_path / name).read_text() for name in written}
+    late = 6 * int(rivets)
     assert kept == {
-        "7_0002_any.sta": "step 2",
-        "7_0004_lost2.sta": "step 4",
-        "7_0002_lost4.sta": "step 2",
-        "7_0011_any.sta": "step 11",
-        "7_0009_lost2.sta": "step 9",
+        f"7_{step + late:04d}_{why}.sta": f"step {step + late}"
+        for step, why in ((2, "any"), (4, "lost2"), (2, "lost4"), (11, "any"), (9, "lost2"))
+        if not (rivets and why == "any")
     }
