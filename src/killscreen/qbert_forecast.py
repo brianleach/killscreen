@@ -36,7 +36,10 @@ from killscreen.qbert_route import (
 )
 
 # Frames, counted from now. A hop takes 9 steps of 4 frames and he is back on a cube, ready.
-HOP_FRAMES, NOOP_FRAMES, WAIT_FRAMES, HORIZON = 36, 4, 12, 108
+HOP_FRAMES, WAIT_FRAMES, HORIZON = 36, 4, 108
+# How often the game is given his last input again instead. After any step that is no input at
+# all, so a hop starts a wait late, or later still.
+STICKS = 0.25
 # His hop begins this long after the stick is read.
 REACTS = 2
 # How often a path is looked at.
@@ -88,14 +91,14 @@ def _ball(cube: Cube, lands: int, air: int, way: Path, chance: float) -> list[tu
     """Every way a ball may go on from `cube`, where it lands at frame `lands`. `way` holds its
     places up to then."""
     way = way.copy()
+    if cube[0] > ROWS:  # it has hopped off the bottom row, and goes on down
+        way[SAMPLES >= lands] = -1000
+        return [(chance, way)]
     way[SAMPLES >= lands] = spot(cube)
     leaves = lands + BALL_STANDS
     if leaves > SAMPLES[-1]:
         return [(chance, way)]
     flying = SAMPLES >= leaves
-    if cube[0] == ROWS:
-        way[flying] = -1000
-        return [(chance, way)]
     found = []
     for side in (0, 1):
         to = (cube[0] + 1, cube[1] + side)
@@ -120,8 +123,6 @@ def _ball_paths(state: State, slot: tuple[str, ...]) -> list[tuple[float, Path]]
     cube, x, y = (state[row], state[col]), state[x_key], state[y_key]
     air = air_frames(state["level"], state[kind])
     way = np.zeros((len(SAMPLES), 2))
-    if not on_pyramid(cube):
-        return []
     if state[timer] >= 16:
         # As if it had landed when its timer was at the top.
         return _ball(cube, state[timer] - 16 - BALL_STANDS, air, way, 1.0)
@@ -286,7 +287,7 @@ def _meetings(state: State, here: int) -> dict[int, np.ndarray]:
     """By the frame a move begins, the chance that nothing meets Q*bert up to each sample of
     each of _WAYS."""
     near = np.array([DISTANCE[here][a] <= HORIZON // HOP_FRAMES for a, _ in _WAYS])
-    begins = sorted({*range(0, HORIZON, WAIT_FRAMES), *range(NOOP_FRAMES, HORIZON, WAIT_FRAMES)})
+    begins = range(0, HORIZON, WAIT_FRAMES)
     clear = {begin: np.ones((len(_WAYS), MOVE_SAMPLES)) for begin in begins}
     for (touch_x, touch_y), ways in enemy_paths(state):
         if not ways:
@@ -326,18 +327,23 @@ def chances(state: State) -> list[tuple[float, float]]:
             return 1.0
         key = (at, begin, snake)
         if key not in known:
-            best = 0.0
+            waits = best = move(at, at, begin, snake, WAIT_FRAMES)[1]
             off = [_OFF[name] for cube, name in rides if cube == at]
-            for to in (*HOPS[at].values(), *off, at):
+            for to in (*HOPS[at].values(), *off):
                 if best < 1.0:
-                    frames = WAIT_FRAMES if to == at else HOP_FRAMES
-                    best = max(best, move(at, to, begin, snake, frames)[1])
+                    hops = move(at, to, begin, snake, HOP_FRAMES)[1]
+                    best = max(best, (1 - STICKS) * hops + STICKS * waits)
             known[key] = best
         return known[key]
 
     snake = snake_now(state)
-    found = [move(here, here, 0, snake, NOOP_FRAMES)]
+    waits = move(here, here, 0, snake, WAIT_FRAMES)
+    found = [waits]
     for name in MOVES:
         to = _OFF[name] if (here, name) in rides else HOPS[here].get(name)
-        found.append((0.0, 0.0) if to is None else move(here, to, 0, snake, HOP_FRAMES))
+        if to is None:
+            found.append((0.0, 0.0))
+            continue
+        hops = move(here, to, 0, snake, HOP_FRAMES)
+        found.append((hops[0], (1 - STICKS) * hops[1] + STICKS * waits[1]))
     return found

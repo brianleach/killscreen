@@ -27,7 +27,8 @@ def _through(state):
 
 
 def _on(state):
-    return {name: chance[1] for name, chance in zip(NAMES, chances(state), strict=True)}
+    on = [round(chance[1], 3) for chance in chances(state)]
+    return dict(zip(NAMES, on, strict=True))
 
 
 def test_only_the_edge_kills_on_an_empty_pyramid():
@@ -43,7 +44,7 @@ def test_a_ball_falls_to_either_side_with_even_chance():
     ball = _enemy(2, 17, (4, 3), timer=16)
     through = _through(_state(6, 3, **ball))
     assert through == dict.fromkeys(NAMES, 1) | {"up_left": 0.5}
-    assert _on(_state(6, 3, **ball))["up_left"] == 0.25  # it may follow him down again
+    assert 0.25 < _on(_state(6, 3, **ball))["up_left"] < 0.5  # it may follow him down again
     assert _through(_state(6, 3, **ball | {"enemy_2_kind": 0})) == dict.fromkeys(NAMES, 1)
 
 
@@ -72,7 +73,8 @@ def test_coily_comes_after_him():
     coily = _enemy(0, 49, (3, 1), timer=24)
     beside = _on(_state(5, 3, coily=2, **coily))
     # He hops to (4, 2), where up-right leads.
-    assert beside == dict.fromkeys(NAMES, 1) | {"up_right": 0}
+    # A quarter of the time the game does not read the input, and he can think again.
+    assert beside == dict.fromkeys(NAMES, 1) | {"up_right": 0.25}
 
 
 def test_a_corner_with_coily_above_it_can_be_lived_through_but_not_for_long():
@@ -81,12 +83,30 @@ def test_a_corner_with_coily_above_it_can_be_lived_through_but_not_for_long():
     assert set(_on(cornered).values()) == {0}
 
 
+def test_a_last_way_out_counts_for_less_because_the_input_may_not_be_read():
+    # A ball is about to land on him: only a hop at once gets away.
+    x, y = in_air((5, 3), (6, 3), 18, 26)
+    ball = _enemy(2, 17, (6, 3), timer=0, x=round(x), y=round(y))
+    on = _on(_state(6, 3, **ball))
+    assert (on["noop"], on["up_right"]) == (0, 0.75)
+
+
+def test_a_ball_hops_off_the_bottom_row_past_a_cube_beside_it():
+    # It leaves (7, 4) as he comes, and is still over it when he gets there.
+    ball = _enemy(2, 17, (7, 4), timer=16 + 20)
+    assert _through(_state(6, 4, **ball))["down_left"] == 1
+    assert _through(_state(6, 4, **ball))["down_right"] == 0
+    x, y = in_air((7, 4), (8, 4), 2, 26)
+    off = _enemy(2, 17, (8, 4), timer=0, x=round(x), y=round(y))
+    assert _through(_state(7, 4, **off))["noop"] == 0
+
+
 def test_coily_is_a_ball_until_he_lies_on_the_bottom_row():
     assert snake_now(_state(5, 3)) is None
     assert snake_now(_state(5, 3, coily=1, **_enemy(0, 49, (4, 2)))) is None
     lies = _state(6, 3, coily=1, **_enemy(0, 49, (7, 3), timer=20))
     assert snake_now(lies) == (NUMBER[7, 3], NUMBER[7, 3], 20)
-    assert _on(lies)["down_right"] == 0
+    assert _through(lies)["down_right"] == 0
     hatched = lies | {"coily": 2}
     assert snake_now(hatched) == (NUMBER[7, 3], NUMBER[7, 3], 4)
 
