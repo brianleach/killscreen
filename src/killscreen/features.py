@@ -30,6 +30,7 @@ from killscreen.dkong_route import (
 )
 from killscreen.game import GameDef
 from killscreen.maze import Maze
+from killscreen.qbert_forecast import chances
 from killscreen.qbert_route import (
     COILY,
     CUBES,
@@ -511,7 +512,15 @@ _WALKS = {FROM_LEFT: ((17, 24), (33, 0)), FROM_RIGHT: ((-16, 24), (-33, 0))}
 def qbert_feature_count() -> int:
     hops, here, board = 4 * 11, 3, 28 + 28 + 2 + 5 + 1
     qbert, coily, enemy = 4, 11, 1 + len(_KINDS) + 6
-    return hops + here + board + qbert + coily + QBERT_ENEMIES * enemy + len(DISCS) + 5
+    clocks, living = 5, 2 * (1 + len(MOVES))
+    seen = hops + here + board + qbert + coily + QBERT_ENEMIES * enemy + len(DISCS)
+    return seen + clocks + living
+
+
+# Where a hop's values say that there is a cube or a disc to land on, by move.
+QBERT_HOPS = np.arange(len(MOVES))[:, None] * 11 + [0, 1]
+# The chance to live on after noop and after each hop, at the end of the view.
+QBERT_LIVES_ON = np.arange(qbert_feature_count() - 2 * len(MOVES) - 1, qbert_feature_count(), 2)
 
 
 class QbertView:
@@ -642,6 +651,8 @@ class QbertView:
             state["greens_left"] / 4,
             min(state["lives"], 5) / 5,
         ]
+        for lives_through, lives_on in chances(state):
+            values += [lives_through, lives_on]
         return np.array(values, dtype=np.float32)
 
 

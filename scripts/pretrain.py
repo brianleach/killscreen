@@ -31,7 +31,7 @@ from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
 from killscreen.env import resolve_game, view_timing
-from killscreen.features import DkongView, QbertView
+from killscreen.features import QBERT_HOPS, QBERT_LIVES_ON, DkongView, QbertView
 from killscreen.frogger_view import FroggerView
 from killscreen.ppo import (
     ActorCritic,
@@ -41,6 +41,7 @@ from killscreen.ppo import (
     load_checkpoint,
     save_checkpoint,
 )
+from killscreen.qbert_planner import LIFE
 from killscreen.reward import compute_reward
 
 STACK = 4
@@ -50,6 +51,8 @@ SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001, "qbert": 1.5}
 # A Q*bert round counts as this many choices at most. Nine in ten take fewer; the rest are
 # mostly the planner putting off its last cubes.
 QBERT_ROUND = 500
+# How far a hop without a score counts below the worst one with a score: two cubes.
+UNSCORED = 20.0
 
 
 def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
@@ -97,12 +100,29 @@ def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str
     return {"frogger": seen, "live": seen.any(1)}
 
 
+def judged_by_sight(scores: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """The planner's scores less what each hop risks as far as a player can see.
+
+    The planner has watched which way the balls will turn, so what it calls safe may be luck.
+    It does not score a hop that kills by what it watched, or that it did not look into: such a
+    hop counts as somewhat worse than its worst.
+    """
+    hops = seen[:, QBERT_HOPS].any(2)
+    there = np.concatenate([np.ones((len(seen), 1), dtype=bool), hops], axis=1)
+    worst = np.where(np.isfinite(scores), scores, np.inf).min(1, keepdims=True)
+    worst = np.where(there & np.isfinite(worst), worst - UNSCORED, np.nan)
+    risk = 1 - seen[:, QBERT_LIVES_ON]
+    return (np.where(np.isfinite(scores), scores, worst) - LIFE * risk).astype(np.float32)
+
+
 def qbert_view_rows(states: list[dict[str, int]], scores: np.ndarray) -> dict[str, np.ndarray]:
     view = QbertView()
+    seen = np.stack([view.observe(s) for s in states[:-1]])
     level = np.array([s["level"] for s in states[:-1]])
     rounds = np.bincount(level)
     return {
-        "qbert": np.stack([view.observe(s) for s in states[:-1]]),
+        "qbert": seen,
+        "scores": judged_by_sight(scores, seen),
         # Without a score he cannot act, or the planner knew no way out.
         "live": np.isfinite(scores).any(1),
         "weight": np.minimum(1.0, QBERT_ROUND / rounds[level]).astype(np.float32),

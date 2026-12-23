@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 from killscreen.env import KillscreenEnv
 from killscreen.qbert_route import (
+    AIR,
     COILY,
     COLORS,
     CUBES,
@@ -31,27 +32,23 @@ from killscreen.qbert_route import (
     SLOTS,
     TARGET,
     Cube,
+    Spot,
     State,
     coily_hop,
     cube_at,
     discs,
+    in_air,
     landings_needed,
     parts,
     rule,
-    spot,
 )
 
 ROOT = "planner"
 WAIT = "noop"
-# Frames in the air, and from one hop to the next. Coily stands for 17 frames between hops;
+# Frames from one hop to the next. Coily stands for 17 frames between hops;
 # his time in the air is a setting of the round, 20 to 28 in the ones seen.
-AIR, HOP = 25, 35
+HOP = 35
 COILY_STANDS, COILY_HOP = 17, 41
-# Height gained by each frame of a hop, up and down the pyramid.
-RISE = (0, 4, 6, 9, 12, 14, 17, 19, 20, 22, 24, 25, 26, 27, 28, 28, 29, 29, 29, 29, 29, 28, 27)
-RISE += (27, 25, 24)
-DROP = (0, 1, 2, 3, 4, 4, 5, 5, 5, 5, 4, 4, 3, 2, 1, 0, -2, -4, -6, -8, -10, -12, -15, -18, -21)
-DROP += (-24,)
 # Two sprites this close touch. In play he died within 3 pixels each way.
 TOUCH_X, TOUCH_Y = 4, 5
 FRIENDLY = (*GREEN_BALL, *SLICK_OR_SAM)
@@ -88,7 +85,6 @@ FIELDS += ("on_disc", "intro", "frozen", "coily", "enemy_0_timer", "enemy_0_row"
 FIELDS += ("color_start", "color_other", "color_target", *COLORS, *DISCS)
 FIELDS += tuple(key for slot in SLOTS for key in slot[:4])
 
-Spot = tuple[float, float]
 # Harmful and friendly sprites at one step, by slot.
 Seen = tuple[dict[int, Spot], dict[int, Spot]]
 
@@ -124,16 +120,6 @@ def _same(a: Moves, b: Moves) -> bool:
     """One plan goes on from the other."""
     short = min(len(a), len(b))
     return short > 0 and a[:short] == b[:short]
-
-
-def in_air(start: Cube, end: Cube, frame: int, air: int = AIR) -> Spot:
-    """Where a sprite is `frame` frames into a hop that takes `air`."""
-    if frame >= air or start == end:
-        return spot(end)
-    x, y = spot(start)
-    side = 16 if (end[0] > start[0]) == (end[1] == start[1]) else -16
-    height = DROP if end[0] > start[0] else RISE
-    return x + side * frame / air, y + height[max(frame, 0) * AIR // air]
 
 
 def touch(a: Spot, a_next: Spot, b: Spot, b_next: Spot) -> bool:

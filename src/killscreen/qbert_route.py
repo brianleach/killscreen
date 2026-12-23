@@ -13,6 +13,7 @@ from itertools import pairwise
 
 State = dict[str, int]
 Cube = tuple[int, int]
+Spot = tuple[float, float]
 
 ROWS = 7
 MOVES: dict[str, Cube] = {
@@ -119,10 +120,29 @@ def cube_at(state: State) -> Cube:
     return state["qbert_row"], state["qbert_col"]
 
 
-def spot(cube: Cube) -> tuple[float, float]:
+def spot(cube: Cube) -> Spot:
     """Where a sprite standing on a cube is, in the game's pixels: y grows upward."""
     row, column = cube
     return 125 + 16 * (row - 1) - 32 * (column - 1), 203 - 23.7 * (row - 1)
+
+
+# Frames of Q*bert's hop in the air.
+AIR = 25
+# Height gained by each frame of a hop, up and down the pyramid.
+RISE = (0, 4, 6, 9, 12, 14, 17, 19, 20, 22, 24, 25, 26, 27, 28, 28, 29, 29, 29, 29, 29, 28, 27)
+RISE += (27, 25, 24)
+DROP = (0, 1, 2, 3, 4, 4, 5, 5, 5, 5, 4, 4, 3, 2, 1, 0, -2, -4, -6, -8, -10, -12, -15, -18, -21)
+DROP += (-24,)
+
+
+def in_air(start: Cube, end: Cube, frame: int, air: int = AIR) -> Spot:
+    """Where a sprite is `frame` frames into a hop that takes `air`."""
+    if frame >= air or start == end:
+        return spot(end)
+    x, y = spot(start)
+    side = 16 if (end[0] > start[0]) == (end[1] == start[1]) else -16
+    height = DROP if end[0] > start[0] else RISE
+    return x + side * frame / air, y + height[max(frame, 0) * AIR // air]
 
 
 # Enemy kinds as in games/qbert.toml.
