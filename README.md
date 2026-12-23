@@ -579,7 +579,7 @@ them plays. All four play from views made from the game's memory, not from the s
 | level 2 elevators | 180 | 170 | 54 |
 | **level 2 rivets** | 170 | **145** | 99 |
 | level 3 barrels | 145 | 115 | 113 |
-| level 3 conveyors, which no net plays | 115 | 0 | 263 |
+| level 3 conveyors, which none of the four nets knows | 115 | 0 | 263 |
 
 It scored 27,048 on average. The practice games, seeds 159000-159199, picked no net. The standard
 error of either count is about 6 games.
@@ -587,8 +587,10 @@ error of either count is about 6 games.
 - **Level 1 is cleared in about 92 of 100 games.** The same barrel and rivet nets cleared it in 95
   of 100 in their own final test (seeds 40000-40099, mark 60), in 187 of 200 here and in 178 of the
   200 practice games: 460 of 500 in all. The 95 is not an exact rate.
-- **The conveyors are the wall.** Every game that got past level 3's barrels ended there. No net has
-  learned that screen, and the level 1 barrel net is left to play it.
+- **These four nets do not know the conveyors.** Every game that got past level 3's barrels ended
+  there, where the level 1 barrel net is left to play. With a fifth net for that screen, level 3 was
+  cleared in 15 of 100 **practice** games. The five nets have had no final test (see
+  [The conveyor screen](#the-conveyor-screen)).
 - **The rivet net was trained on level 1 only.** On level 2 it lost 99 of 244 lives, 84 of them to
   fireballs, against 82 of 269 on level 1.
 - **On the elevators, hand-written rules do most of the work.** The net is given their move, and
@@ -607,6 +609,10 @@ What each view knows before a player can:
 - **Elevators:** the same difficulty counter, and a new spring one frame before it shows. The game's
   memory holds a new spring up to 11 frames early and a fireball's next turn up to a step
   early, and the view leaves those out.
+- **Conveyors, the fifth net:** the same difficulty counter, and three clocks that are not drawn: when
+  the lower belt turns and when each of the two moving ladders sinks. They run regularly, so a player
+  could count them. The memory holds a new pie up to 6 frames early and the fireballs' next turns,
+  and the view leaves those out.
 
 How the player does without them has been tested on level 1 alone: 96 of 100 first screens
 with Kong's throw hidden, the same as with it, and 90 of 100 level 1 clears with the rivet counters
@@ -737,7 +743,7 @@ That player cleared level 2 in 24 of 100 full games (seeds 154000-154099, played
 | level 2 elevators | 46 | **44** |
 | level 2 rivets | 44 | 24 |
 | level 3 barrels | 24 | 9 |
-| level 3 conveyors, which no net knows | 9 | 0 |
+| level 3 conveyors, which none of these nets knows | 9 | 0 |
 
 On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
 and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
@@ -773,43 +779,54 @@ too close to say that any round helped. The kept net is `copy2.pt`, after round 
 From level 3 on the second screen is one of conveyor belts. Pies ride two of its three floors of
 belts, fireballs come out of the oil in the middle, and the two ladders to the top sink and rise.
 A net with a view of its own (`obs_mode="conveyors"`) copied a look-ahead planner that cannot see
-the game's next random number. PPO was not needed. Screens started directly on level 3, with three
-lives, played once:
+the game's next random number. PPO was not needed. These are direct starts on level 3 with three
+lives, played once by a scratch script:
 
 | level 3 conveyors | seeds | cleared | lives lost |
 |---|---|---:|---:|
 | the net | 163000-163199 | **182/200** | 145 of 327 |
-| the forecast's rules, no net and no search | 163000-163199 | 170/200 | 202 of 372 |
+| hand-written rules, no net and no search | 163000-163199 | 170/200 | 202 of 372 |
 | the planner it learned from | 163000-163039 | 40/40 | 4 of 44 |
 
-**Most of this is the hand-written forecast, not learning.** It plays 17 simple plans ahead against
-the pies and the measured odds of the fireballs, and its results and its choice of move are inputs of the
-net. The net clears more than the rules alone in 28 games and less in 16, which is within chance
-(p = 0.10), but it loses 0.29 fewer lives a game (standard error 0.10). The planner, which tries moves in the emulator,
-is far better than both. The net lost 103 lives to fireballs, 29 to pies and 13 to falls.
+**Most of this is hand-written, not learning.** The rules play 17 simple plans ahead against the pies
+and the measured odds of the fireballs. What comes out of that and the move they pick are inputs of
+the net. The net's lead in clears is within chance: in 28 games only the net cleared, in 16 only the
+rules (p = 0.10). It does lose 0.29 fewer lives a game (standard error 0.10). The planner, which tries
+moves in the emulator, is far better than both. The net lost 103 lives to fireballs, 29 to pies and 13
+to falls.
 
-On held-out recorded steps where the rules and the planner differ, the net makes the planner's
-move in 53% and the rules' in 36%.
+**Practice, not a final test:** the four nets of the level 2 player and this one, in 100 full games
+(seeds 164000-164099, played once). No mark was set and no final test of the five nets was run.
+Mario often reaches the conveyors with fewer than three lives, so he clears them less often than in
+the direct starts:
 
-With five nets joined, on 100 full games (seeds 164000-164099, played once). The nets for the
-later barrels and the rivets are newer than in the elevator section's table, so most of the rise on levels 1
-and 2 is theirs. Mario often reaches the conveyors with fewer than three lives, which is why he
-clears them less often here than above:
+| practice games | reached | cleared | lives lost there |
+|---|---:|---:|---:|
+| level 1 barrels | 100 | 96 | 47 |
+| level 1 rivets | 96 | 89 | 40 |
+| level 2 barrels | 89 | 80 | 50 |
+| level 2 elevators | 80 | 80 | 12 |
+| level 2 rivets | 80 | 74 | 52 |
+| level 3 barrels | 74 | 62 | 48 |
+| level 3 conveyors | 62 | 45 | 48 |
+| level 3 elevators | 45 | 32 | 27 |
+| **level 3 rivets** | 32 | **15** | 39 |
+| level 4 barrels | 15 | 9 | 15 |
+| level 4 conveyors | 9 | 3 | 6 |
+| level 4 elevators | 3 | 0 | 4 |
 
-| screen | reached | cleared |
-|---|---:|---:|
-| level 1 barrels | 100 | 96 |
-| level 1 rivets | 96 | 89 |
-| level 2 barrels | 89 | 80 |
-| level 2 elevators | 80 | 80 |
-| level 2 rivets | 80 | 74 |
-| level 3 barrels | 74 | 62 |
-| level 3 conveyors | 62 | **45** |
-| level 3 elevators | 45 | **32** |
-| level 3 rivets | 32 | 15 |
-| level 4 barrels | 15 | 9 |
-| level 4 conveyors | 9 | 3 |
-| level 4 elevators | 3 | 0 |
+The standard error of the 15 is about 4 games. To play the five nets, with the checkpoints from the
+other sections:
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/dkong_barrels_best.pt \
+    --later-barrels checkpoints/dkong_later_barrels_best.pt \
+    --conveyors checkpoints/dkong_nets/dkong_conveyors.pt \
+    --elevators checkpoints/dkong_nets/dkong_elevators.pt \
+    --rivets checkpoints/dkong_rivets/rivets3_best.pt --out checkpoints/dkong_level3_candidate.pt
+```
+
+The first games and the first copy of them:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --conveyor-level 3 --hide-luck \
@@ -818,16 +835,13 @@ uv run python scripts/pretrain.py --game dkong --conveyor-screen \
     --examples data/dkong_plans/conveyors --holdout 184006 184016 184026 184036 184046 184056 \
     --out checkpoints/teach/dkong_conveyors.pt --updates 4000 --batch 1024 \
     --learning-rate 1e-3 --weight-decay 0.01
-uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
-    --conveyors checkpoints/teach/dkong_conveyors.pt --elevators ELEVATORS.pt \
-    --rivets RIVETS.pt --out JOINED.pt
 ```
 
-A first planner had a plain way of its own, unlike the rules. Copies of its games cleared 55 to 75 of
-100 on the seeds that pick the net (162000-162099), where the rules cleared 86, so it was dropped.
-The kept planner plays by the rules unless its search finds something clearly better. Its first copy cleared
-90 there, and 91 and 93 after two rounds of 80 correction games: too close to say that the rounds
-helped.
+A first planner did not follow the rules where its search found nothing better. Copies of its games
+cleared 55 to 75 of 100 on the seeds that pick the net (162000-162099), where the rules cleared 86, so
+it was dropped. The kept planner plays by the rules unless its search finds something clearly better.
+Its first copy cleared 90 there, and the copies after two rounds of 80 correction games 91 and 93: too
+close to say that the rounds helped. The last one is the kept net, `dkong_conveyors.pt`.
 
 ### The rivet net (Dec 23, 2026)
 
