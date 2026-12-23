@@ -25,7 +25,12 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.features import BARREL_VIEWS, barrel_feature_count, feature_count
+from killscreen.features import (
+    BARREL_VIEWS,
+    barrel_feature_count,
+    feature_count,
+    widens_to,
+)
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -314,12 +319,7 @@ def main() -> None:
     if args.resume:
         model, meta = load_checkpoint(args.resume, device="cpu")
         weights = model.state_dict()
-        views = list(BARREL_VIEWS)
-        if (
-            args.obs_mode in views
-            and meta["obs_mode"] in views[: views.index(args.obs_mode)]
-            and meta["obs_shape"] == [barrel_feature_count(meta["obs_mode"], meta["n_actions"])]
-        ):
+        if widens_to(meta, args.obs_mode):
             weights = widen_inputs(weights, run_meta["obs_shape"][0])
             meta |= {key: run_meta[key] for key in ("obs_mode", "obs_shape")}
         for key in (

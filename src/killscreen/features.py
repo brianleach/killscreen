@@ -565,3 +565,13 @@ def barrel_feature_count(mode: str, actions: int) -> int:
         "dkong_wide": dkong_wide_feature_count(actions),
         "dkong_levels": dkong_levels_feature_count(actions),
     }[mode]
+
+
+def widens_to(meta: dict, mode: str) -> bool:
+    """Whether the values a checkpoint was trained on are the first of the wider view `mode`."""
+    views = list(BARREL_VIEWS)
+    return (
+        mode in views
+        and meta["obs_mode"] in views[: views.index(mode)]
+        and meta["obs_shape"] == [barrel_feature_count(meta["obs_mode"], meta["n_actions"])]
+    )

@@ -482,6 +482,13 @@ Verified API details (0.289):
   in. Sampled play never got past it (0 of 300 lives on level 3), so PPO alone has nothing to
   learn from: copy planner games first. The barrel planner cleared 8 of 8, 16 of 16 and 8 of 8
   games on levels 2, 3 and 5, and 6 of 8, 13 of 16 and 6 of 8 without seeing `$6018`.
+- `obs_mode="dkong_wide+dkong_levels+rivets"` (any two barrel views, the narrower first) plays
+  three nets: `turn` 2 is the second barrel net, for the barrel screens from level 2 up, and 3
+  the rivets. Every other screen stays with net 1. `join_nets.py --later-barrels` makes such a
+  checkpoint. Two-net checkpoints keep their turns and play as before.
+- `DkongPlanner(sees_luck=False)` (`plan_games.py --hide-luck`) writes a random `$6018` before each
+  try; the load at the end of the plan restores the live one. `pretrain.py --barrel-view` works
+  the wider views out from `states.npy` and `held.npy`, and widens a narrower `--resume` net.
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
   turn. The trial (`dklevel2_trial`, 1M steps, lr 1e-4) lost level 1 play: its step 761,856,
   picked from four checkpoints on 147000-147019, cleared 165 of 200 on 95100-95299 against 192

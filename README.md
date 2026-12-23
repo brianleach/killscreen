@@ -112,7 +112,8 @@ Donkey Kong's first screen, `obs_mode="dkong_wide"` adds when each barrel will b
 next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
 `obs_mode="rivets"` is for the rivet screen that ends level 1, and
 `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
-[Donkey Kong](#donkey-kong-second-game)).
+[Donkey Kong](#donkey-kong-second-game)). `"dkong_wide+dkong_levels+rivets"` is for three nets: level 1
+barrels, later barrels and rivets.
 
 ## Architecture
 
@@ -732,7 +733,21 @@ level 1 agent was copied from 50 planner games, nearly all on levels 3 and 5, an
 | after copying | 36 | 10 | 0 | 1 | 0 |
 | after the trial | 33 | 19 | 17 | 11 | 14 |
 
-It got worse at level 1: 165 of 200 games on seeds 95100-95299, against 192 before.
+It got worse at level 1: 165 of 200 games on seeds 95100-95299, against 192 before. So a joined
+checkpoint can keep the level 1 net and use another one for the barrels from level 2 up:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
+    --seeds 144000-144047 --out data/dkong_plans/level2
+uv run python scripts/pretrain.py --game dkong --barrel-view dkong_levels \
+    --examples data/dkong_plans/level2 --holdout 144000 144008 --resume LEVEL1.pt --out LATER.pt
+uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
+    --rivets RIVETS.pt --out JOINED.pt
+```
+
+`--barrel-level` records one barrel screen of that level per game. `--hide-luck` keeps the
+planner from seeing the random number that the game will use, so its moves suit a net that
+cannot see it either.
 
 ## Q*bert (third game, environment only)
 

@@ -9,7 +9,12 @@ torch = pytest.importorskip("torch")
 from killscreen.dkong_rivet_route import MOVES  # noqa: E402
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
-from killscreen.features import DkongView, dkong_feature_count  # noqa: E402
+from killscreen.features import (  # noqa: E402
+    BARREL_VIEWS,
+    DkongView,
+    barrel_feature_count,
+    dkong_feature_count,
+)
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -45,7 +50,9 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
             {},
         ],
     )
-    rows = pretrain.load_game_rows(tmp_path, game, gamma=0.5, rivet_screen=False)
+    rows = pretrain.load_game_rows(
+        tmp_path, game, gamma=0.5, rivet_screen=False, barrel_view="dkong"
+    )
     reward = game.reward
     rewards = [
         10 * reward.score_scale,
@@ -213,7 +220,9 @@ GAME = [
 
 def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
     states = _dkong_game(tmp_path / "a", GAME, [2] * 7)
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False)
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False, barrel_view="dkong"
+    )
     view = DkongView()
     assert np.array_equal(rows["dkong"], [view.observe(s) for s in states[:-1]])
     first_life = [0.2 + 0.5 * (0.2 + 0.25 * -5), 0.2 + 0.25 * -5, 0.5 * -5, -5]
@@ -223,10 +232,45 @@ def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
     assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 1, 1, 1, 1])
 
 
+@pytest.mark.parametrize("mode", ["dkong_wide", "dkong_levels"])
+def test_a_wider_barrel_view_is_worked_out_with_the_held_actions(tmp_path, mode):
+    states = _dkong_game(tmp_path / "a", GAME, [2] * 7)
+    np.save(tmp_path / "a" / "dkong.npy", np.zeros((7, 160), dtype=np.float32))
+    options = {"gamma": 0.5, "rivet_screen": False}
+    with pytest.raises(SystemExit, match="without the held actions"):
+        pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view=mode)
+    held = [0, 0, 7, 0, 0, 2, 2]
+    np.save(tmp_path / "a" / "held.npy", np.array(held))
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view=mode)
+    view = BARREL_VIEWS[mode](8)
+    seen = [view.observe(s, a) for s, a in zip(states[:-1], held, strict=True)]
+    assert np.array_equal(rows[mode], seen)
+    assert "dkong" not in rows
+
+
+def test_a_narrower_barrel_net_is_the_start_for_a_wider_view(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    for name in ("a", "b"):
+        _dkong_game(tmp_path / "games" / name, GAME, [2] * 7)
+        np.save(tmp_path / "games" / name / "held.npy", np.zeros(7, dtype=np.int64))
+    few, many = (barrel_feature_count(mode, 8) for mode in ("dkong_wide", "dkong_levels"))
+    kind = {"obs_mode": "dkong_wide", "obs_shape": [few], "ram_dim": 0}
+    start = _checkpoint(tmp_path / "start.pt", "area", kind, n_actions=8)
+    extra = ["--game", "dkong", "--barrel-view", "dkong_levels"]
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", extra=extra)
+    saved, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("dkong_levels", [many])
+    seen = torch.randn(5, many)
+    torch.testing.assert_close(saved.actor(seen), start.actor(seen[:, :few]))
+
+
 def test_dkong_recordings_with_frames_keep_the_game_reward(tmp_path):
     _dkong_game(tmp_path / "a", [{"mode": 3}, {"score": 100}], [2])
     np.save(tmp_path / "a" / "frames.npy", np.zeros((1, 84, 84), dtype=np.uint8))
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False)
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False, barrel_view="dkong"
+    )
     assert rows["returns"].tolist() == [100 * DKONG.reward.score_scale]
 
 
@@ -260,7 +304,9 @@ def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
     states = _dkong_game(tmp_path / "a", RIVETS, [2] * 7)
     held = [0, 0, 7, 0, 0, 2, 2]
     np.save(tmp_path / "a" / "held.npy", np.array(held))
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True)
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True, barrel_view="dkong"
+    )
     view = RivetView()
     seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
     assert np.array_equal(rows["rivets"], seen)
@@ -273,7 +319,9 @@ def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
 def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_path):
     _dkong_game(tmp_path / "a", RIVETS, [2] * 7)
     with pytest.raises(SystemExit, match="without the held actions"):
-        pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True)
+        pretrain.load_game_rows(
+            tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True, barrel_view="dkong"
+        )
 
 
 def test_the_same_games_train_a_policy_for_either_screen(tmp_path, monkeypatch, capsys):
@@ -325,7 +373,7 @@ def test_the_dkong_actor_copies_the_action_and_counts_jumping_rows_less(tmp_path
         scores = np.full((3, 8), np.nan, dtype=np.float32)
         scores[:, [2, 3]] = 0.0, 50.0
         np.save(tmp_path / "games" / name / "scores.npy", scores)
-    monkeypatch.setattr(pretrain.DkongView, "observe", lambda self, state: np.ones(111, np.float32))
+    monkeypatch.setattr(DkongView, "observe", lambda self, state: np.ones(111, np.float32))
     _, saved = _train_dkong(monkeypatch, tmp_path)
     assert greedy_action(saved, np.ones(111, dtype=np.float32)) == 2
 
