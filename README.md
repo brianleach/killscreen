@@ -773,7 +773,8 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 its own, `obs_mode="frogger"`. In a final test on 100 games it had never played (Dec 23, 2026,
 seeds 66000-66099), the agent cleared levels 1, 2 and 3 in all 100 and level 4 in 99. The marks
 set beforehand were 60 for level 1 and 30 for level 2. Those games stopped after level 4. Played
-to game over, it usually ends on level 5 (below).
+to game over, it usually ended on level 5 (below). A newer copy, trained on games up to level 15,
+cleared level 15 in 46 of 100 games on seeds 77000-77099 ("On to level 15" below).
 
 The agent copied a planner that reads the game's memory. It also plays from a view made from that
 memory, which says what each hop would do, and not from the screen. The view works out the next
@@ -830,7 +831,40 @@ the road.
   layout is the trouble, together with the lane speeds most games have by then. With the level and
   the speeds written into memory (10 games each), it cleared level 5 in 0 at those speeds and in 8
   at the speeds a game starts with. At those same later speeds it cleared level 6 in 10 and level 9
-  in 9. Recording games and correction rounds past level 4 should help; that has not been tried.
+  in 9.
+- **On to level 15** (Dec 23, 2026). Snakes and the otter are most frequent on level 15, so that is
+  where Frogger stops here. The planner cleared level 15 in 20 of 20 games on seeds 79000-79019. The
+  copy learned from 48 planner games to the end of level 15, then from three more correction rounds,
+  in which lost frogs were given back (`--keep-lives`) so that every game reached the late levels.
+  Each row is 100 games from level 1 on seeds 76000-76099, which chose between the copies:
+
+  | copy | level 5 | level 10 | level 15 | frogs lost |
+  |---|---:|---:|---:|---:|
+  | the agent above | 15 | 0 | 0 | 315 |
+  | + planner's games to level 15 | 59 | 14 | 1 | 358 |
+  | + round 1 | 93 | 59 | 24 | 341 |
+  | + round 2 | 94 | 58 | 32 | 325 |
+  | + round 3 | 98 | 71 | 42 | 300 |
+
+  On 100 games it was not chosen on (seeds 77000-77099) the last copy cleared level 4 in 100, level 5 in
+  97, level 10 in 64 and level 15 in 46, and scored 52,445 ± 1,194. No game was cut short. The mark set
+  beforehand is 50 of 100 for level 15, on seeds 78000-78099, which have not been played yet.
+
+  Levels 5, 10 and 15 share the fifth lane layout and cost it 190 of the 286 frogs it lost there (level 5:
+  32, level 10: 114, level 15: 44), most of them to the water (96) and traffic (42). In round 3, 219
+  moves on those levels threw away more than a tenth of the chance to get home. 142 were hops the
+  view rightly called safe to land, but with a much worse way on from there. The view shows where a
+  hop lands and how long the frog can stay, not which hops are left after it. Showing that is
+  the next thing to try; it has not been tried.
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 257000-257035 --out data/frogger_r3 \
+    --policy checkpoints/frogger/copy2.pt --policy-share 0.8 --keep-lives --stop-after-level 15 \
+    --max-steps 20000 --workers 6
+  uv run python scripts/eval_policy.py --game frogger --policy checkpoints/frogger/level15.pt \
+    --seeds 77000-77099 --stop-after-level 15 --max-steps 30000 --sticky-action-prob 0.25 \
+    --start-delay-max-frames 30 --workers 6
+  ```
 - **The final test.** On seeds 66000-66099, stopped after level 4 with sticky actions 0.25 and start
   delays of 0-30 frames, the agent scored 16,864 on average and lost 36 frogs: 10 to the water, 10 to
   snakes, 7 to traffic, 5 carried off the screen, 3 to the otter and 1 to a river crocodile.
