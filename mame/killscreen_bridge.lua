@@ -114,6 +114,12 @@ while true do
     ))
   elseif cmd == "READ" then
     reply("OK " .. read_ram(rest))
+  elseif cmd == "WRITE" then
+    -- WRITE <addr>:<byte>,... in hex. Runs between frames, so it adds none.
+    for addr_s, value_s in rest:gmatch("(%x+):(%x+)") do
+      space:write_u8(tonumber(addr_s, 16), tonumber(value_s, 16))
+    end
+    reply("OK")
   elseif cmd == "HELD" then
     local held = {}
     for token, field in pairs(inputs) do
