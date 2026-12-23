@@ -500,7 +500,21 @@ Verified API details (0.289):
   and gives the chance that each plan in `PLANS` meets one. Over 2,011 recorded sideways jumps
   it expected 113 deaths and 114 came (every fourth of 1,192 recorded games; over all of them, 8,388
   jumps, 446 expected and 432 came). It does not see how jumps straight up go wrong.
-- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 377 values) is zeros whenever Mario is not
+- Fireballs get faster with `difficulty` (`$6380`; code at `$30FA`): they move on 4, 5, 6, 6 and 7
+  of 8 frames at 1 to 5. The forecast took every one to be at difficulty 1 until Dec 23, 2026. Over
+  the sideways jumps of 150 games from `start_at` (`rivets3_best.pt`) it expected 19 deaths on level
+  2 and 50 on level 3, at the real speed 28 and 87, and 34 and 98 came. The last 54 values of the
+  view (377 to 431) hold the odds at the real speed; the older ones keep the slow odds, as nets were
+  trained on them. From difficulty 3 on, fireballs 1 and 3 are at times marked (`+$19` = 2) to
+  take every ladder and stand 255 moves at the top; the view shows the standing, not the mark.
+- `rivets3_best.pt` alone from `start_at`, three lives, 150 games a level (seeds 190000-190149,
+  290000-290149, 390000-390149): 149, 142 and 108 cleared on levels 1 to 3, with 36, 77 and 209 lives
+  lost. PPO on levels 2, 1 and 3 at 2:1:1 (`rivets4_full`, lr 5e-5, from that net with its weights
+  moved to the odds at the real speed) failed its stop check: at 1.0M steps 74, 95 and 208 lives
+  lost, at 0.5M 63, 92 and 220. Level 1 got worse beyond chance and nothing got better, so
+  it was stopped at about 1.3M steps. Rules and results: `data/tools/dkrivets4/`.
+- `train_ppo.py` on a crowded CPU: a minibatch took 134 ms with `OMP_NUM_THREADS=4` and 12 with 1.
+- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 431 values) is zeros whenever Mario is not
   in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
   checkpoint reads the first values its net was trained with, so older nets still play. New
   RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that

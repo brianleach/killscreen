@@ -679,7 +679,7 @@ floor end and one to Kong.
 
 The first pair's rivet net copied a look-ahead planner for this screen and was then trained with PPO for 6M
 steps. The training ran from prototype scripts. The code here plays their nets the same. Its
-`rivets` view has since grown from 214 to 377 values: what the game itself notes for each
+`rivets` view has since grown from 214 to 431 values: what the game itself notes for each
 fireball, and the odds that each of ten plans (stand, walk, jump, climb) meets one. A shorter
 net still plays, and `--resume` widens it with the same play. The
 prototype first trained the critic alone, which is now `--critic-warmup`, and here each life is
