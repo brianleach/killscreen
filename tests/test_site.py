@@ -1,5 +1,6 @@
 """The results site in docs/ is hand-written HTML: check that its pages hold together."""
 
+import struct
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -20,8 +21,10 @@ class Page(HTMLParser):
         self.cards: list[str] = []
         self.images: list[dict] = []
         self.headings: list[int] = []
+        self.tables: list[tuple[list[str], list[list[str | None]]]] = []
         self._in_games_nav = False
         self._in_cards = False
+        self._in_column_name = False
         self.feed((DOCS / name).read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag, attrs):
@@ -44,12 +47,27 @@ class Page(HTMLParser):
             self.images.append(attrs)
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self.headings.append(int(tag[1]))
+        elif tag == "table":
+            self.tables.append(([], []))
+        elif tag == "tr":
+            self.tables[-1][1].append([])
+        elif tag == "th":
+            self.tables[-1][0].append("")
+            self._in_column_name = True
+        elif tag == "td":
+            self.tables[-1][1][-1].append(attrs.get("data-l"))
+
+    def handle_data(self, data):
+        if self._in_column_name:
+            self.tables[-1][0][-1] += data
 
     def handle_endtag(self, tag):
         if tag == "nav":
             self._in_games_nav = False
         elif tag == "ul":
             self._in_cards = False
+        elif tag == "th":
+            self._in_column_name = False
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -72,6 +90,21 @@ def test_pictures_have_alt_text_and_headings_are_in_order(name):
     assert page.headings[0] == 1 and page.headings.count(1) == 1
     assert all(b <= a + 1 for a, b in zip(page.headings, page.headings[1:], strict=False))
     assert len(page.ids) == len(set(page.ids))
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_pictures_give_their_own_size(name):
+    for image in Page(name).images:
+        if image["src"].endswith(".png"):
+            size = struct.unpack(">II", (DOCS / image["src"]).read_bytes()[16:24])
+            assert (int(image["width"]), int(image["height"])) == size, image["src"]
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_table_cells_carry_the_column_names_phones_show(name):
+    for columns, rows in Page(name).tables:
+        for row in rows[1:]:
+            assert row == [None, *columns[1:]]
 
 
 @pytest.mark.parametrize("name", PAGES)

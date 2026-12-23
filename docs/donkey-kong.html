@@ -22,6 +22,11 @@
     <a href="pac-man.html">Pac-Man</a>
     <a href="donkey-kong.html" aria-current="page">Donkey Kong</a>
     <a href="qbert.html">Q*bert</a>
+    <a href="burgertime.html">BurgerTime</a>
+    <a href="donkey-kong-jr.html">Donkey Kong Jr.</a>
+    <a href="frogger.html">Frogger</a>
+    <a href="centipede.html">Centipede</a>
+    <a href="ms-pac-man.html">Ms. Pac-Man</a>
   </nav>
 </div></header>
 
@@ -41,14 +46,14 @@
   <table>
     <thead><tr><th>agent</th><th>games</th><th>first screen cleared</th><th>no life lost</th></tr></thead>
     <tbody>
-      <tr><td>Look-ahead planner (the teacher)</td><td>160</td><td>158</td><td>114</td></tr>
-      <tr><td>Copy of the planner</td><td>300</td><td>181</td><td>66</td></tr>
-      <tr><td>PPO from that copy, practice games</td><td>300</td><td>245</td><td>111</td></tr>
-      <tr><td><b>The same agent, final test</b></td><td>100</td><td><b>79</b></td><td>37</td></tr>
+      <tr><td>Look-ahead planner (the teacher)</td><td data-l="games">160</td><td data-l="first screen cleared">158</td><td data-l="no life lost">114</td></tr>
+      <tr><td>Copy of the planner</td><td data-l="games">300</td><td data-l="first screen cleared">181</td><td data-l="no life lost">66</td></tr>
+      <tr><td>PPO from that copy, practice games</td><td data-l="games">300</td><td data-l="first screen cleared">245</td><td data-l="no life lost">111</td></tr>
+      <tr><td><b>The same agent, final test</b></td><td data-l="games">100</td><td data-l="first screen cleared"><b>79</b></td><td data-l="no life lost">37</td></tr>
     </tbody>
   </table>
   <h3>One game, from the first barrel to the second screen</h3>
-  <ul class="shots dk">
+  <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the start of the barrel screen, with Mario at the bottom left" src="img/donkey-kong-start.png"><b>The start</b><span>Three lives, and six girders to climb.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario in the air above a barrel on the fifth girder" src="img/donkey-kong-barrel-jump.png"><b>Over a barrel</b><span>It jumped five times on the way up.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario on the top platform next to Pauline, under a heart" src="img/donkey-kong-first-screen-cleared.png"><b>First screen cleared</b><span>No life lost, with 3,800 bonus left.</span></li>
@@ -59,13 +64,13 @@
   <table>
     <thead><tr><th>policy</th><th>score</th><th>true height (px)</th><th>ladder games</th><th>screens cleared</th></tr></thead>
     <tbody>
-      <tr><td>Random actions</td><td>65</td><td>-</td><td>-</td><td>-</td></tr>
-      <tr><td>PPO, score-only (800k steps)</td><td>195 ± 43</td><td>-</td><td>-</td><td>-</td></tr>
-      <tr><td>PPO, score + height shaping (800k steps)</td><td>205 ± 29</td><td>-</td><td>-</td><td>-</td></tr>
-      <tr><td>PPO with combined jump actions (1.2M steps)</td><td>120 ± 24</td><td>4.6</td><td>5/20</td><td>0</td></tr>
-      <tr><td>PPO with dkong RAM view (1.2M steps)</td><td>165 ± 37</td><td>3.2</td><td>6/20</td><td>0</td></tr>
-      <tr><td>Teacher imitation (dkong RAM view)</td><td>225 ± 33</td><td>112.2</td><td>20/20</td><td>0</td></tr>
-      <tr><td>PPO fine-tuned from the teacher (1.2M steps)</td><td>410 ± 45</td><td>114.5</td><td>20/20</td><td>0</td></tr>
+      <tr><td>Random actions</td><td data-l="score">65</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO, score-only (800k steps)</td><td data-l="score">195 ± 43</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO, score + height shaping (800k steps)</td><td data-l="score">205 ± 29</td><td data-l="true height (px)">-</td><td data-l="ladder games">-</td><td data-l="screens cleared">-</td></tr>
+      <tr><td>PPO with combined jump actions (1.2M steps)</td><td data-l="score">120 ± 24</td><td data-l="true height (px)">4.6</td><td data-l="ladder games">5/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>PPO with dkong RAM view (1.2M steps)</td><td data-l="score">165 ± 37</td><td data-l="true height (px)">3.2</td><td data-l="ladder games">6/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>Teacher imitation (dkong RAM view)</td><td data-l="score">225 ± 33</td><td data-l="true height (px)">112.2</td><td data-l="ladder games">20/20</td><td data-l="screens cleared">0</td></tr>
+      <tr><td>PPO fine-tuned from the teacher (1.2M steps)</td><td data-l="score">410 ± 45</td><td data-l="true height (px)">114.5</td><td data-l="ladder games">20/20</td><td data-l="screens cleared">0</td></tr>
     </tbody>
   </table>
   <p class="note">Sampled policy on 20 seeds. The first two PPO rows used no sticky actions or start delay; later rows use the default sticky actions and start delay. True height excludes jumps; the old 14.3 and 15.6 px figures were jump height. Greedy play scores 0 for the first four PPO rows, 280 for the imitation agent and 385 for the fine-tuned one.</p>

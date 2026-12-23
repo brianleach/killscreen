@@ -9,6 +9,12 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
+The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
+agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-only),
+[Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
+to play, with nothing trained on them.
+
 Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/),
 with a page for each game. The site is plain HTML in `docs/`.
 
@@ -43,7 +49,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 389 tests; some need the ROMs or torch
+uv run pytest                          # 501 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -656,13 +662,98 @@ round.
 - **Not done:** no Q*bert view for `obs_mode`, no planner, no text view, and the reward
   weights are untested.
 
+## BurgerTime (environment only)
+
+`games/btime.toml` plays BurgerTime in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
+has been trained on it. A random policy scores 98 ± 35 over 20 games and never clears a level.
+
+- **What the RAM map covers:** score, lives, level, pepper, the kind, place and fall of every
+  burger piece, six enemy slots with kind, place, stun time and direction, the bonus food, and
+  the floors and ladders of the level.
+- **The game has no luck.** The same moves meet the same enemies. Sticky actions and the start
+  delay provide the variety.
+- **There is no hard kill screen.** Six layouts repeat, and level 28 is where the enemies reach
+  full speed. After level 255 the counter goes back to 0. These levels were reached by writing
+  to memory, not by playing.
+- **Not done:** no BurgerTime view for `obs_mode`, no planner, no text view, and the reward
+  weights are untested. Which parts of a piece were already walked on shows only in the pixels.
+
+## Donkey Kong Jr. (environment only)
+
+`games/dkongjr.toml` plays Donkey Kong Jr. in `KillscreenEnv` with `pixels` and `pixels+ram`. No
+agent has been trained on it. A random policy scored 0 in all 20 games.
+
+- **What the RAM map covers:** score, lives, level, screen, bonus, Junior and what he holds, and
+  the place of every snapjaw, bird, egg, spark, platform, rope, vine, key and fruit.
+- **Four screens.** Three end when Junior reaches the key at the top. On the fourth he pushes
+  six keys up their chains, and the level goes up. Level 1 has two of the screens, levels 2
+  and 3 have three, later ones all four.
+- **It has a kill screen, by its code.** At level 22 the bonus counter wraps. With that level
+  written into memory, the first screen gave too little time; the others were not tried.
+- **Not done:** no view of its own for `obs_mode`, no planner, no text view, and the reward
+  weights are untested. Only the first screen was cleared in play, once.
+
+## Frogger (environment only)
+
+`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
+has been trained on it. A random policy scores 19.5 ± 2.1 over 20 games and never leaves the
+road.
+
+- **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
+  car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
+  snakes, the otter, the fly, the lady frog and the five home bays.
+- **Use `frame_skip=5`.** A hop takes 10 frames, and the same direction needs a release before
+  it works again.
+- **Levels 1 and 2 have no luck in them.** Snakes and the otter, from level 3, use random
+  numbers that start the same after every boot. Sticky actions and the start delay provide the
+  variety.
+- **No kill screen was found.** With the level written into memory, 255 goes to 0 and the game
+  plays on.
+- **Not done:** no Frogger view for `obs_mode`, no planner, no text view, and the reward weights
+  are untested.
+
+## Centipede (environment only)
+
+`games/centiped.toml` plays Centipede in `KillscreenEnv` with `pixels` and `pixels+ram`. No
+agent has been trained on it. A random policy scores 3,239 ± 295 over 20 games and clears the
+first wave in 4 of them.
+
+- **It is played with the trackball.** An action turns the ball a fixed number of counts
+  before every frame. Four counts move the shooter 2 pixels a frame.
+- **What the RAM map covers:** score, lives, the shooter and its shot, the 12 centipede pieces,
+  the spider, the flea or scorpion, and all 870 tiles that can hold a mushroom.
+- **The game has real luck.** Its random numbers come from the sound chip, so the moment the
+  player moves changes what comes next.
+- **There is no kill screen in the program.** The centipede gets shorter as the waves go on and
+  starts again at 12 pieces. This was read in the program; the furthest a game got was wave 17.
+- **Not done:** no Centipede view for `obs_mode`, no planner, no text view, and the reward
+  weights are untested.
+
+## Ms. Pac-Man (environment only)
+
+`games/mspacman.toml` plays Ms. Pac-Man in `KillscreenEnv` with every Pac-Man view: `pixels`,
+`pixels+ram`, `maze` and `text`. No agent has been trained on it. A random policy scores
+653 ± 52 over 20 games and never clears a level.
+
+- **The best Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
+  6,504 ± 428 over 20 games (seeds 63000-63019), clears level 1 in all of them and level 2 in
+  10. One game reached level 5.
+- **Four mazes.** The maze view follows the game from one to the next.
+- **The ghosts are less predictable than Pac-Man's.** Two of them wander at random at the start
+  of each life, and one frame of delay changes their paths.
+- **It has a kill screen of sorts.** In MAME the machine restarts itself some time after level
+  133. This was reached by writing to memory, not by playing. The episode ends there, with the
+  score and level of the step before.
+- **Not done:** the maze view does not show the fruit, and the reward weights are Pac-Man's,
+  untested here.
+
 ## Known limitations
 
 - **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
   usually loses a life on every board. Level 256 takes 255 of them.
-- **Parts of it only fit Pac-Man.** The environment, screen views, rewards and PPO work
-  from any game file. The maze view, text view and planner need a tilemap maze with dots
-  and ghosts, and use Pac-Man's field names.
+- **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
+  and PPO work from any game file. The maze view, text view and planner need a tilemap maze
+  with dots and ghosts, and use Pac-Man's field names.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
@@ -672,8 +763,10 @@ round.
   gate now plays with sticky actions and start delays on, so each seed is a
   different game.
 - **Donkey Kong runs are not fully repeatable.** With all randomness off the seed
-  should not matter, but episode length still varies. A Q*bert seed can also differ
-  slightly after a reset.
+  should not matter, but episode length still varies. In Donkey Kong Jr.,
+  Centipede and Ms. Pac-Man a seed often plays differently after a reset too, and a Q*bert
+  seed can differ slightly. The same seeds in the same order in a new process repeat exactly.
+- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
@@ -702,9 +795,19 @@ round.
    fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
    terms, `dot_distance_scale` (paid per tile closer to the nearest dot, needs
    `[text]`), plus optional potential-based shaping via `potential_field` and
-   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation. A RAM field's
-   `mask` picks bits out of a status byte. `[[blank_roms]]` stands in for a device ROM
-   nobody can supply, if the game runs without it.
+   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
+   `[[blank_roms]]` stands in for a device ROM nobody can supply, if the game runs without
+   it. If the random start delay changes nothing after the start press,
+   `[start].delay_before_start = true` spends it before.
+   For a trackball or dial, `[axes]` names its field and an action's `axes = { roll_x = 4 }`
+   turns it by that many counts before every frame.
+   A RAM field can also have `mask` (picks bits out of a status byte), `add` (a number added
+   before wrapping at the field's size, for a counter that ends at 0xFF) and `complement`
+   (what to subtract the value from: a number, or a table `{ field, values, repeat }` that
+   looks it up by another field). `{ sum = [...] }` adds up fields, each with an optional
+   `weight`. `[counters]` adds state the game does not keep: how often a condition has become
+   true. `[[broken]]` is like `[[done]]` for a machine that has stopped running the game: the
+   step that sees it is thrown away, and the episode ends on the step before with no reward.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.

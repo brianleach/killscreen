@@ -1,0 +1,295 @@
+# Frogger (MAME set `frogger`, Konami).
+# The addresses come from reading the game's own Z80 code (ROM 0x0000-0x2FFF), with the
+# arcade-autopsy notes on the diving turtles as a start, and were then checked on MAME 0.289
+# through the bridge. Work RAM is 0x8000-0x87FF.
+#
+# Checked in play, one planned game of 12,384 frames on levels 1 to 5: the score's digits,
+# spare frogs, level flags, time bar and filled bays on the screen, the points for the
+# 23 frogs that got home (one of them on the frame its timer ticked, paid for the lower time),
+# every change of lives and level, and the lanes and turtle clocks one frame ahead with a copy of the
+# game's own rules, right in all 10,945 frames compared. Where each lane's objects are drawn
+# was checked on the first 9,000 frames. Levels above 5 were reached by writing to RAM. RAM
+# was also written to test the bays, the edges of every hit box (600 frogs put down at random
+# on the lanes and 690 on rows with a snake or otter), and the end of the level counter.
+#
+# Left out because a player cannot see them: the random numbers (0x8400-0x841F) that bring
+# the snakes and the otter, their countdowns, and the place in the list of lane speeds
+# (0x81B3, 0x81B4).
+
+schema_version = 1
+
+[game]
+name = "frogger"
+mame_set = "frogger"
+display_name = "Frogger"
+# MAME draws this board three times as wide as it is: 768x224, upright 224x768. Shrink a
+# rendered frame's height by three to get the picture's own 224x256.
+screen_rotation = 90
+level_offset = 0
+
+[start]
+boot_frames = 120
+coin_frames = 10
+coin_gap_frames = 30
+start_frames = 10
+# The frog can hop and its timer runs 74 frames after the start press ends.
+ready_frames = 75
+
+[inputs]
+up = [":IN2", "P1 Up"]
+down = [":IN2", "P1 Down"]
+left = [":IN0", "P1 Left"]
+right = [":IN0", "P1 Right"]
+coin = [":IN0", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+# A hop is 16 pixels and takes 10 frames from one press to the next. Holding the stick hops
+# once: the same direction needs a frame with it released after the landing. frame_skip 5
+# makes a hop two steps (hop, then anything but the same direction); with 4 it is three.
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+[ram]
+# Score P1: two BCD bytes counting tens; the last 0 on the screen is always drawn. Goes from
+# 99,990 back to 0.
+score = { sum = [{ address = 0x83ED, size = 2, encoding = "bcd", weight = 10 }] }
+# Frogs left including the one in play: the spare frogs plus game_state. The spare frogs alone
+# are 0 during the last frog. A lost frog is taken off about 95 frames after it dies, and the
+# last one when the game over text goes, about 200 frames after.
+lives = { sum = [{ address = 0x83E5 }, { address = 0x83FE }] }
+# From 1. Goes up 16 frames before the next level starts.
+level = { address = 0x83B7 }
+# 1 during a one-player game, 0 in the attract mode and after a game over (2 with two
+# players, by the code).
+game_state = { address = 0x83FE }
+# 1 from the hit until the death animation ends, also when the time runs out.
+dying = { address = 0x8004 }
+# 1 from the moment a frog reaches a home bay until the next frog appears.
+frog_home = { address = 0x83CD }
+# Runs down from 255 after the fifth frog is home (after a wait of 64 frames at 255). The frog
+# cannot move until it is 0.
+clear_timer = { address = 0x8297 }
+# Time left, 60 units of 32 frames for every frog. The frog dies on the tick after 0. A frog
+# that gets home is paid 10 points for each unit left.
+time_left = { address = 0x83DD }
+timer_frames = { address = 0x83DC }
+
+# The frog is drawn from about x - 15 to x - 2. y is 0xE0 on the start strip and 16 less for
+# every row: road 0xD0 to 0x90, middle strip 0x80, river 0x70 to 0x30. Below 0x2A it is in
+# the home row.
+frog_x = { address = 0x8044 }
+frog_y = { address = 0x8047 }
+# Frames left of a hop in each direction, 8 to 1, or 0. Holding the stick on after a hop
+# leaves 9 there, and the frog stays put.
+hop_down = { address = 0x8250 }
+hop_up = { address = 0x8251 }
+hop_right = { address = 0x8252 }
+hop_left = { address = 0x8253 }
+# 1 after a hop until the stick is let go of that direction. It will not hop that way before.
+held_down = { address = 0x824C }
+held_up = { address = 0x824D }
+held_right = { address = 0x824E }
+held_left = { address = 0x824F }
+# Smallest frog_y this frog has reached (0 before its first hop). Every new row but the middle
+# strip pays 10 points.
+best_y = { address = 0x8269 }
+
+# Bays filled. It reads 5 for one frame only: the fifth frog clears it and home_*_filled.
+homes_filled = { address = 0x825C }
+# The bay with the fly or crocodile in it: 1 (left) to 5, 0 for none. It is a fly when
+# bay_crocodile is 0. A crocodile first shows only its snout, harmless, with bay_visitor 0 or
+# the bay before; once both fields agree the bay kills. Ignore a visitor in a filled bay.
+# When a frog dies the visitor's picture goes but these fields stay: until its time is up it
+# is still there, unseen.
+bay_visitor = { address = 0x8121 }
+bay_crocodile = { address = 0x8120 }
+# Counts frames while a frog is in play. Odd levels: a fly comes at 0 and goes at 112. Even
+# levels: the snout comes at 0, the crocodile at 80, and it goes at 176.
+bay_clock = { address = 0x8122 }
+# The bay that comes next, if it is 1 to 5 when bay_clock reaches 0 (0 brings nothing). Goes
+# round 0 to 5 every frame and once more for each frame of an upward hop.
+bay_next = { address = 0x8123 }
+
+# Diving turtles: always the last group of each lane's list. Clocks are frames for the pairs
+# (cycle 256) and half frames for the threes (cycle 128 frames); under is 1 while the water is
+# empty and that group drowns the frog: pairs at 160-175, threes at 80-95.
+pairs_clock = { address = 0x8110 }
+pairs_under = { address = 0x8107 }
+threes_clock = { address = 0x8111 }
+threes_under = { address = 0x8108 }
+
+# From level 2 the first log of the top lane, log_top_0, is a crocodile on every second pass,
+# and from level 5 on every pass. Its back carries the frog; the frog dies in its mouth, with
+# frog_x from log_top_0_x - 39 to log_top_0_x.
+river_crocodile = { address = 0x8150, mask = 0x01 }
+
+# Pink frog on the first short log, log_short_0. The frog picks it up on that row with
+# frog_x - lady_x from -4 to 3, and bringing it home pays 200.
+lady_present = { address = 0x8135 }
+lady_carried = { address = 0x8134 }
+lady_x = { address = 0x8040 }
+
+# Otter, from level 3, on any river row. state 0: none. right: 1 when it faces right (see
+# snake). It bites when frog_y is otter_y and frog_x is within 16 pixels in front of it.
+otter_state = { address = 0x8486 }
+otter_right = { address = 0x8485, mask = 0x80 }
+otter_x = { address = 0x8058 }
+otter_y = { address = 0x805B }
+
+# How many objects are in each lane's list below. The rest of the list is out of date.
+log_top_count = { address = 0x8100 }
+pairs_count = { address = 0x8109 }
+log_long_count = { address = 0x8112 }
+log_short_count = { address = 0x811B }
+threes_count = { address = 0x8124 }
+truck_count = { address = 0x8136 }
+racer_count = { address = 0x813F }
+sedan_count = { address = 0x8148 }
+tractor_count = { address = 0x8151 }
+car_count = { address = 0x815A }
+
+# Home bays, left to right. A frog gets in with frog_x from 21 + 48 * i to 28 + 48 * i, dies
+# elsewhere, and cannot hop up under a filled one.
+[[ram_records]]
+name = "home"
+base = 0x825E
+count = 5
+stride = 1
+fields = { filled = { offset = 0 } }
+
+# Snakes, from level 3 (the second from level 6), on the middle strip (y 0x7E) or the long
+# logs (y 0x4E). They bite with the head when frog_y is snake_y + 2: frog_x - snake_x is 1 to
+# 16 facing right and -15 to 0 facing left. state 0: none.
+[[ram_records]]
+name = "snake"
+base = 0x8440
+count = 2
+stride = 16
+fields = { state = { offset = 0x06 }, right = { offset = 0x05, mask = 0x80 } }
+
+[[ram_records]]
+name = "snake"
+base = 0x8048
+count = 2
+stride = 8
+fields = { x = { offset = 0x00 }, y = { offset = 0x03 } }
+
+# Each lane's objects, top lane first, with the row (frog_y) and the direction they move. x is
+# near the right edge: an object is drawn up to about x - 18, the same scale as the frog's.
+#   river: the frog is safe at rest with x from frog_x + 12 to frog_x + 11 + width
+#   road:  it dies at rest with x from frog_x + 3 to frog_x + 11 + width
+[[ram_records]]
+name = "log_top" # y 0x30, right, width 60
+base = 0x8101
+count = 3
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "pairs" # y 0x40, left, width 31: two turtles
+base = 0x810A
+count = 5
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "log_long" # y 0x50, right, width 92
+base = 0x8113
+count = 2
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "log_short" # y 0x60, right, width 44
+base = 0x811C
+count = 3
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "threes" # y 0x70, left, width 47: three turtles
+base = 0x8125
+count = 4
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "truck" # y 0x90, left, width 34
+base = 0x8137
+count = 4
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "racer" # y 0xA0, right, width 18
+base = 0x8140
+count = 4
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "sedan" # y 0xB0, left, width 18
+base = 0x8149
+count = 5
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "tractor" # y 0xC0, right, width 18
+base = 0x8152
+count = 4
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "car" # y 0xD0, left, width 18
+base = 0x815B
+count = 5
+stride = 1
+fields = { x = { offset = 0 } }
+
+# Speed of each lane, top lane first; number 5 is the middle strip and unused. slow 0: rate
+# pixels every frame. slow 1: one pixel every rate frames. wait: frames until that pixel, or 0
+# when the count starts over.
+[[ram_records]]
+name = "lane"
+base = 0x819B
+count = 11
+stride = 1
+fields = { rate = { offset = 0, mask = 0x0F }, slow = { offset = 0, mask = 0x10 } }
+
+[[ram_records]]
+name = "lane"
+base = 0x81A6
+count = 11
+stride = 1
+fields = { wait = { offset = 0 } }
+
+[reward]
+# Starting weights, not tuned by training. The score pays 10 for each row a frog
+# reaches for the first time (not the middle strip), 50 for a frog home plus 10 for each unit of time left, 200 for a fly
+# or the lady frog, and 1000 for the fifth frog.
+score_scale = 1.0
+death_penalty = -500.0
+level_clear_bonus = 1000.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0
