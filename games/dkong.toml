@@ -90,6 +90,7 @@ mario_on_ladder = { address = 0x6215 }
 mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
+mario_on_lift = { address = 0x6398 }
 mario_past_apex = { address = 0x621F }
 # Sideways speed in the air (8.8 signed, high byte first), frames left of the landing pause,
 # and whether the fall was too far to live.
@@ -129,6 +130,24 @@ name = "fireball"
 base = 0x6400
 count = 5
 stride = 0x20
+# way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder.
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D } }
+
+# The elevator screen's springs. arc: low byte of the address in the game's table of bounces
+# (at $39AA) that the next frame's rise or fall is read from.
+[[ram_records]]
+name = "spring"
+base = 0x6500
+count = 10
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, arc = { offset = 0x0E } }
+
+# Its six lifts. Mario stands 12 px above a lift's y.
+[[ram_records]]
+name = "lift"
+base = 0x6600
+count = 6
+stride = 0x10
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 # One flag per rivet, 1 while it is in place, from the top floor down and the left (x 75)

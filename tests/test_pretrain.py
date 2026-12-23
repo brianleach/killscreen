@@ -6,6 +6,10 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from killscreen.dkong_elevator_view import (  # noqa: E402
+    ElevatorView,
+    elevator_feature_count,
+)
 from killscreen.dkong_rivet_route import MOVES  # noqa: E402
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
@@ -316,6 +320,35 @@ def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
     assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 1, 1, 1, 1])
 
 
+ELEVATORS = [
+    {},
+    {"screen": 3, "mario_x": 100, "mario_y": 128},
+    {"mario_x": 110, "mario_jumping": 1},
+    {"step": 0x0D, "mario_alive": 0, "mario_jumping": 0},
+    {"step": 0x0C, "mario_alive": 1, "lives": 2},
+    {"mario_x": 103},
+    {"step": 0x16},
+    {"screen": 4},
+]
+
+
+def test_elevator_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_path):
+    states = _dkong_game(tmp_path / "a", ELEVATORS, [2] * 7)
+    options = {"gamma": 0.5, "rivet_screen": False, "elevator_screen": True}
+    with pytest.raises(SystemExit, match="without the held actions the elevator view"):
+        pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view="dkong")
+    held = [0, 0, 7, 0, 0, 2, 2]
+    np.save(tmp_path / "a" / "held.npy", np.array(held))
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view="dkong")
+    view = ElevatorView()
+    seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
+    assert np.array_equal(rows["elevators"], seen)
+    assert rows["live"].tolist() == [False, True, True, False, True, True, False]
+    assert rows["returns"].tolist() == [0, -2.5, -5, 0, 5, 10, 0]
+    # A step in the air counts in full, unlike on the other screens.
+    assert rows["weight"].tolist() == [1] * 7
+
+
 def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_path):
     _dkong_game(tmp_path / "a", RIVETS, [2] * 7)
     with pytest.raises(SystemExit, match="without the held actions"):
@@ -328,11 +361,12 @@ def test_the_same_games_train_a_policy_for_either_screen(tmp_path, monkeypatch, 
     from killscreen.ppo import load_checkpoint
 
     for name in ("a", "b"):
-        _dkong_game(tmp_path / "games" / name, RIVETS, [2] * 7)
-        np.save(tmp_path / "games" / name / "held.npy", np.zeros(7, dtype=np.int64))
+        _dkong_game(tmp_path / "games" / name, [*RIVETS[:7], *ELEVATORS[1:]], [2] * 13)
+        np.save(tmp_path / "games" / name / "held.npy", np.zeros(13, dtype=np.int64))
     for extra, steps, view, values in (
         ([], 1, "dkong", dkong_feature_count()),
         (["--rivet-screen"], 4, "rivets", rivet_feature_count()),
+        (["--elevator-screen"], 4, "elevators", elevator_feature_count()),
     ):
         _pretrain(monkeypatch, tmp_path, None, updates=10, extra=["--game", "dkong", *extra])
         assert f"2 games, {steps} training steps, {steps} test steps" in capsys.readouterr().out

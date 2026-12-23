@@ -168,6 +168,12 @@ def test_a_third_net_plays_the_later_barrel_screens(tmp_path, monkeypatch):
             for net, seen in zip((first, later, rivets), obs.values(), strict=True)
         ]
         assert turns == [0, *alone]
+    _vector_checkpoint(tmp_path / "elevators.pt", "elevators", 7)
+    four = {"barrels": "first.pt", "later_barrels": "later.pt", "rivets": "rivets.pt"}
+    _join_nets(monkeypatch, tmp_path, **four, elevators="elevators.pt")
+    _, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+dkong_levels+elevators+rivets"
+    assert list(meta["obs_shape"].values()) == [[6], [8], [7], [9]]
     for wrong in ("first.pt", "later.pt"):
         with pytest.raises(SystemExit, match="no wider than --barrels' view"):
             _join_nets(
