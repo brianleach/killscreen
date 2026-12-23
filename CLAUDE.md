@@ -498,8 +498,8 @@ Verified API details (0.289):
 - The latest trial (`dklevel2_third/step_0475136.pt`, levels 2 to 5 only) cleared 74 of 100 level
   2 barrel screens on 149000-149099 against 50 for `dkong_barrels_best.pt`. It resumed a light
   copy (600 updates at 3e-5) with `--resume-logit-scale 2`. A copy at 3e-4 fitted the planner
-  better but played worse: the planner jumps the opening barrel at varying times, so greedy play
-  waits for it. PPO straight from the first trial did not improve level 2 in 508k steps. Compare
+  better but played worse, dying to the opening barrel on levels 3 to 5 in greedy play. A likely
+  cause, not tested, is that the planner jumps it at varying times. PPO straight from the first trial did not improve level 2 in 508k steps. Compare
   nets on at least 100 starts: a choice made on 40 was wrong.
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.

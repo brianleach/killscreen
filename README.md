@@ -732,9 +732,11 @@ screens cleared on seeds from 149000, 3 lives, 100 games on levels 2 and 3 and 4
 | latest trial, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
 
 The standard error is about 5 games in 100 and 3 in 40. The latest trial copied 136 planner
-games lightly onto the first and trained 475k steps from there. The first trial had got worse
+games (32 of them by a planner that saw the game's luck) lightly onto the first and trained
+475k steps from there. The first trial had got worse
 at level 1 (165 of 200 games against 192), so a joined checkpoint keeps the level 1 net there
-and plays another one on the barrels from level 2 up:
+and plays another one on the barrels from level 2 up. These commands show the steps. They are not a
+recipe for the numbers above, which came by way of the first trial and its own copying script:
 
 ```sh
 uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
