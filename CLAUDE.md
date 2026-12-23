@@ -621,7 +621,8 @@ Verified API details (0.289):
 - Links between pages are relative, because the site lives under `/killscreen/`. Keep the
   `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
 - `tests/test_site.py` checks links, anchors, pictures and their sizes, alt text, heading
-  order, column names, the menu on every page and that each game has a card.
+  order, column names, the menu on every page, that it names each game as its page's
+  heading does, and that each game has a card.
 
 ## Layout
 
