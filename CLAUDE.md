@@ -405,7 +405,10 @@ Verified API details (0.289):
   (a death below -4000, a clear up to 4000), not the barrel planner's pixels. The prototype with the same moves cleared the screen in 42 of the 43 games that
   reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
   sees the game's random number.
-- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 214 values) is zeros whenever Mario is not
+- `killscreen.dkong_rivet_forecast` plays the measured fireball rules 96 frames ahead with odds
+  and gives the chance that each plan in `PLANS` meets one. Over 2,011 recorded sideways jumps
+  it expected 113 deaths and 114 came. It does not see how jumps straight up go wrong.
+- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 377 values) is zeros whenever Mario is not
   in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
   checkpoint reads the first values its net was trained with, so older nets still play. New
   RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
@@ -420,8 +423,17 @@ Verified API details (0.289):
   as `step_N_joined.pt`, which the gate plays and may promote to `dkong_champion.pt`. A joined
   checkpoint cannot be a `--barrel-net` or `join_nets.py --barrels`, so `train_ppo.py` refuses
   the champion file as `--barrel-net`; give it `dkong_route/ppo1/step_05996544.pt`. An episode is
-  one life; the next reset plays on to the next life. The prototype's critic-only first
-  updates were not ported, and nothing has been trained with these commands yet.
+  one life; the next reset plays on to the next life, except after a start near a death.
+  `RivetScreen` charges `WAIT_COST` for each step after `FREE_WAIT` without progress.
+- A 500k-step trial with the 377 values, starts near deaths and the charge, from
+  `dkong_rivets/rivets2_best.pt` (322 values): on seeds 98000-98199 its last checkpoint cleared
+  level 1 in 127 of 200 games against 117, and lost 103 lives to fireballs against 121. That
+  is within chance (26 games against 16 went only one way).
+- The lower hammer (x 27, y 140) is taken by a jump on the spot from x 31 or less on the third
+  floor. From 48 saved moments near it, the planner without the game's luck cleared the screen
+  in 34 lives when left alone and 36 when told to fetch it, so no net is taught to.
+- Donkey Kong games recorded before the fireball's `way`, `base`, `wait` and `end` were in
+  `games/dkong.toml` cannot be used by `pretrain.py --rivet-screen`.
 - The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
   changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
   The `dkong` view, saved games (they carry their keys) and the other games are not affected.

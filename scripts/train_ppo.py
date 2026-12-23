@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 
 from killscreen.dkong_rivet_route import RivetScreen
-from killscreen.dkong_rivet_view import rivet_feature_count
+from killscreen.dkong_rivet_view import rivet_feature_count, rivet_feature_counts
 from killscreen.dkong_route import BarrelScreen, BarrelStarts
 from killscreen.env import resolve_game
 from killscreen.eval import (
@@ -41,6 +41,13 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_DIR = ROOT / "checkpoints"
 RUN_DIR = ROOT / "runs"
 REPORT_DIR = ROOT / "reports"
+
+
+def saved_starts(folder: str) -> list[Path]:
+    found = sorted(Path(folder).resolve().glob("*.sta"))
+    if not found:
+        raise SystemExit(f"no .sta files in {folder}")
+    return found
 
 
 def main() -> None:
@@ -101,7 +108,8 @@ def main() -> None:
     parser.add_argument(
         "--starts",
         default=None,
-        help="with --barrel-screen: folder of machines saved just before lives were lost",
+        help="with --barrel-screen or --rivet-screen: folder of machines saved just before "
+        "lives were lost",
     )
     parser.add_argument(
         "--start-prob",
@@ -144,7 +152,13 @@ def main() -> None:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
         if not arrivals:
             raise SystemExit(f"no saved arrivals in {args.rivet_screen}: run save_arrivals.py")
-        wrapper = partial(RivetScreen, arrivals=arrivals, partly=args.partly_cleared)
+        wrapper = partial(
+            RivetScreen,
+            arrivals=arrivals,
+            partly=args.partly_cleared,
+            starts=saved_starts(args.starts) if args.starts else [],
+            start_prob=args.start_prob,
+        )
         if Path(args.barrel_net).resolve() == champion_path.resolve():
             # A promoted candidate is a joined checkpoint, which cannot be joined again.
             raise SystemExit(
@@ -153,9 +167,9 @@ def main() -> None:
         barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
         if barrel_mode not in ("dkong", "dkong_wide"):
             raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
-    if args.starts:
-        if not args.barrel_screen:
-            raise SystemExit("--starts needs --barrel-screen")
+    if args.starts and not (args.barrel_screen or args.rivet_screen):
+        raise SystemExit("--starts needs --barrel-screen or --rivet-screen")
+    if args.starts and args.barrel_screen:
         wrapper = partial(BarrelStarts, starts=args.starts, start_prob=args.start_prob)
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
@@ -315,6 +329,9 @@ def main() -> None:
             args.obs_mode == "dkong_wide"
             and meta["obs_mode"] == "dkong"
             and meta["obs_shape"] == [dkong_feature_count()]
+        ) or (
+            args.obs_mode == meta["obs_mode"] == "rivets"
+            and meta["obs_shape"][0] in rivet_feature_counts()
         ):
             weights = widen_inputs(weights, run_meta["obs_shape"][0])
             meta |= {key: run_meta[key] for key in ("obs_mode", "obs_shape")}
