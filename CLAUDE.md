@@ -410,7 +410,7 @@ Verified API details (0.289):
   checkpoint reads the first values its net was trained with, so older nets still play. New
   RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
   existed when they were made.
-- `obs_mode="dkong+rivets"` is a Dict of both views and `turn`: 1 barrel net (every other
+- `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`) is a Dict of both views and `turn`: 1 barrel net (every other
   screen too), 2 rivet net, 0 noop while Mario is not in play on the rivets.
   `scripts/join_nets.py` saves two checkpoints as one (`killscreen.ppo.NetsByTurn`);
   `load_checkpoint`, `eval_policy.py`, `gate.py` and `plan_games.py --policy` take it. A rivet

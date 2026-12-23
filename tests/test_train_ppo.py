@@ -7,8 +7,8 @@ torch = pytest.importorskip("torch")
 
 from killscreen.dkong_rivet_route import RivetScreen  # noqa: E402
 from killscreen.dkong_rivet_view import rivet_feature_count  # noqa: E402
-from killscreen.dkong_route import BarrelScreen  # noqa: E402
-from killscreen.features import dkong_feature_count  # noqa: E402
+from killscreen.dkong_route import BarrelScreen, BarrelStarts  # noqa: E402
+from killscreen.features import dkong_feature_count, dkong_wide_feature_count  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -92,7 +92,7 @@ def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, 
     with pytest.raises(SystemExit, match="not both"):
         run(*rivets, "--barrel-screen")
     _checkpoint(tmp_path / "barrels.pt", 9, "rivets")
-    with pytest.raises(SystemExit, match="plays from rivets, not dkong"):
+    with pytest.raises(SystemExit, match="plays from rivets, not a barrel view"):
         run(*rivets)
     (tmp_path / "none").mkdir()
     with pytest.raises(SystemExit, match="no saved arrivals"):
@@ -106,7 +106,12 @@ def test_the_champion_is_refused_as_the_barrel_net(run, rivets, tmp_path):
         run(*rivets, "--barrel-net", str(champion))
 
 
-def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(run, rivets, tmp_path, monkeypatch):
+@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide"])
+def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(
+    run, rivets, tmp_path, monkeypatch, barrels
+):
+    if barrels == "dkong_wide":
+        _checkpoint(tmp_path / "barrels.pt", dkong_wide_feature_count(8), barrels)
     monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
     played = []
 
@@ -123,11 +128,11 @@ def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(run, rivets, tmp_pa
         on_checkpoint(500, net, PPOConfig())
 
     run(*rivets, "--run-name", "r", during=reach_a_checkpoint)
-    assert played == ["dkong+rivets"]
+    assert played == [f"{barrels}+rivets"]
     folder = tmp_path / "CHECKPOINT_DIR"
     assert load_checkpoint(str(folder / "r" / "step_0000500.pt"))[1]["obs_mode"] == "rivets"
     champion, meta = load_checkpoint(str(folder / "dkong_champion.pt"))
-    assert meta["obs_mode"] == "dkong+rivets"
+    assert meta["obs_mode"] == f"{barrels}+rivets"
     for name, weights in net.state_dict().items():
         assert torch.equal(champion.nets["rivets"].state_dict()[name], weights)
 
@@ -162,7 +167,8 @@ def test_a_champion_of_an_older_dkong_view_is_reported_before_training(run, tmp_
     _checkpoint(champion, 160)
     with pytest.raises(SystemExit, match="older dkong view: move it away"):
         run(*DKONG)
-    for values, obs_mode in ((dkong_feature_count(), "dkong"), (108, "maze")):
+    wide = dkong_wide_feature_count(8)
+    for values, obs_mode in ((dkong_feature_count(), "dkong"), (wide, "dkong_wide"), (108, "maze")):
         _checkpoint(champion, values, obs_mode)
         assert run(*DKONG)
     _checkpoint(tmp_path / "rivets.pt", 9, "rivets")
@@ -175,3 +181,36 @@ def test_a_champion_of_an_older_dkong_view_is_reported_before_training(run, tmp_
                 run(*DKONG)
         else:
             assert run(*DKONG)
+
+
+def test_a_dkong_checkpoint_resumes_into_the_wide_view_with_the_same_play(run, tmp_path):
+    start = _checkpoint(tmp_path / "start.pt", dkong_feature_count())
+    given = run(
+        *("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "start.pt")
+    )["init_state_dict"]
+    wide = dkong_wide_feature_count(8)
+    model = ActorCritic(_space_from_meta({"obs_mode": "dkong_wide", "obs_shape": [wide]}), 8)
+    model.load_state_dict(given)
+    old = ActorCritic(_space_from_meta({"obs_mode": "dkong", "obs_shape": [111]}), 8)
+    old.load_state_dict(start)
+    seen = torch.randn(5, wide)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :111]))
+    torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :111]))
+
+
+def test_starts_wrap_the_barrel_screen_only(run):
+    wrapper = run(*DKONG, "--barrel-screen", "--starts", "x", "--start-prob", "0.3")["env"][
+        "wrapper"
+    ]
+    assert wrapper.func is BarrelStarts
+    assert wrapper.keywords == {"starts": "x", "start_prob": 0.3}
+    with pytest.raises(SystemExit, match="needs --barrel-screen"):
+        run(*DKONG, "--starts", "x")
+
+
+def test_no_gate_only_saves_checkpoints(run, monkeypatch):
+    saved = []
+    monkeypatch.setattr(train_ppo, "save_checkpoint", lambda path, *a, **kw: saved.append(path))
+    monkeypatch.setattr(train_ppo, "evaluate_policy", lambda *a, **kw: pytest.fail("played"))
+    run(*DKONG, "--no-gate")["on_checkpoint"](5, None, None)
+    assert len(saved) == 1

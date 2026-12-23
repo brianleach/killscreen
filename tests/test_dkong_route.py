@@ -2,7 +2,13 @@ import gymnasium as gym
 import pytest
 
 from killscreen import vec
-from killscreen.dkong_route import PLAYING, BarrelScreen, screen_reward
+from killscreen.dkong_route import (
+    PLAYING,
+    BarrelScreen,
+    BarrelStarts,
+    barrel_way,
+    screen_reward,
+)
 
 BOTTOM = {"mario_x": 100, "mario_y": 240, "mario_on_ladder": 0}
 START = BOTTOM | {"mario_alive": 1, "step": PLAYING, "lives": 3, "screen": 1}
@@ -59,3 +65,137 @@ def test_a_vector_env_wraps_each_env(monkeypatch):
     assert [type(env) for env in envs] == [BarrelScreen] * 2
     assert made == [("dkong", {"obs_mode": "dkong"})] * 2
     assert [type(env) for env in vec.make_vector_env("dkong", 1)] == [_Env]
+
+
+@pytest.mark.parametrize(
+    ("barrel", "way"),
+    [
+        # x, y, motion, foot, speed; the way to x 91 on girder 4, where barrels roll left.
+        ((131, 111, 4, 0, 0), 40),
+        ((71, 114, 4, 0, 0), None),
+        ((100, 141, 2, 0, 0), None),
+        ((186, 83, 2, 0, 0), 226 - 186 + 56 + 209 - 91),
+        # Down the ladder at 107, to y 112: from there it rolls on.
+        ((107, 92, 3, 112, 0), 20 + 16),
+        # Off the right end: drifting out, and once it has landed.
+        ((231, 90, 8, 0, 0), 6 / 0.375 + 237 - 91),
+        ((229, 102, 8, 0, 255), 229 - 91),
+    ],
+)
+def test_a_barrels_way_to_a_column(barrel, way):
+    assert barrel_way(*barrel, 4, 91) == (way if way is None else pytest.approx(way))
+
+
+def test_a_barrel_leaving_the_bottom_girder_has_nowhere_to_go():
+    assert barrel_way(20, 245, 8, 0, 255, 0, 10) is None
+
+
+class _Bridge:
+    def __init__(self, folder):
+        self.folder = folder
+
+    def _state_path(self, name):
+        return self.folder / f"{name}.sta"
+
+    def save_state(self, name):
+        self._state_path(name).write_text(name)
+
+
+class _Saves(_Env):
+    """Plays `games`, a list of states each, and notes which saved states were loaded."""
+
+    start_delay_max_frames = 0
+
+    def __init__(self, folder, *games):
+        super().__init__(START)
+        self.games, self.loaded = list(games), []
+        self._bridge = _Bridge(folder)
+
+    def reset(self, *, seed=None, options=None):
+        super(_Env, self).reset(seed=seed)
+        name = self._bridge._state_path(options["state"]).read_text() if options else "power on"
+        self.loaded.append(name)
+        self.states = list(self.games.pop(0))
+        self.last_state = self.states.pop(0)
+        self.saved_start = int(bool(options))
+        return 7, {"practice_start": self.saved_start}
+
+    def step(self, action):
+        obs, reward, over, truncated, info = super().step(action)
+        return obs, reward, over, truncated, info | {"practice_start": self.saved_start}
+
+
+DEAD = START | {"mario_alive": 0, "step": 0x0D}
+SECOND = START | {"lives": 2}
+
+
+@pytest.fixture
+def starts(tmp_path, monkeypatch):
+    """Builds the wrapper over an env that plays these games; whole games start at once."""
+    (tmp_path / "starts").mkdir()
+    (tmp_path / "state").mkdir()
+    (tmp_path / "starts" / "a.sta").write_text("from the folder")
+    monkeypatch.setattr(BarrelStarts, "BEGINNINGS", 0)
+
+    def build(*games, start_prob=0.0, beginnings=None):
+        if beginnings is not None:
+            monkeypatch.setattr(BarrelStarts, "BEGINNINGS", beginnings)
+        env = BarrelStarts(_Saves(tmp_path / "state", *games), tmp_path / "starts", start_prob)
+        env.reset(seed=1)
+        return env
+
+    return build
+
+
+def test_a_lost_life_is_paid_at_once_and_the_wait_is_marked_idle(starts):
+    env = starts([START, START | {"mario_x": 112}, DEAD, DEAD, DEAD | {"lives": 2}, SECOND, SECOND])
+    seen = [env.step(2) for _ in range(6)]
+    assert [reward for _, reward, *_ in seen] == [pytest.approx(12 / 60), -5, 0, 0, 0, 0]
+    assert [info["idle"] for *_, info in seen] == [0, 1, 1, 1, 0, 0]
+    assert [info["lives"] for *_, info in seen] == [3, 2, 2, 2, 2, 2]
+    assert not any(over for _, _, over, *_ in seen)
+
+
+def test_losing_the_last_life_ends_the_episode_at_once(starts):
+    env = starts([START | {"lives": 1}, DEAD | {"lives": 1}])
+    _, reward, over, _, info = env.step(2)
+    assert (reward, over, info["lives"], info["cleared"]) == (-5.0, True, 0, 0)
+
+
+def test_a_clear_is_paid_at_once_and_ends_the_episode(starts):
+    env = starts([START, START | {"step": 0x16}])
+    _, reward, over, _, info = env.step(2)
+    assert (reward, over, info["lives"], info["cleared"]) == (10.0, True, 3, 1)
+
+
+def test_a_saved_start_ends_with_its_life(starts):
+    env = starts([START, DEAD], [START, DEAD], start_prob=1.0)
+    assert env.step(2)[1:3] == (-5.0, False)
+    assert env.reset()[1]["practice_start"] == 1
+    assert env.step(2)[1:3] == (-5.0, True)
+    assert env.unwrapped.loaded == ["power on", "from the folder"]
+
+
+def test_states_saved_before_a_lost_life_become_starts(starts):
+    # Steps 0, 5, ... 55 are saved and step 59 ends the life: 15 to 45 before are 15 to 40.
+    env = starts([START] * 60 + [DEAD], *([[START]] * 30), start_prob=1.0)
+    for _ in range(60):
+        env.step(2)
+    for _ in range(30):
+        env.reset()
+    (own,) = set(env.unwrapped.loaded) - {"power on", "from the folder"}
+    assert own in {f"ring{slot}" for slot in range(3, 9)}
+
+
+def test_whole_games_start_from_saved_beginnings_after_the_first_ones(starts):
+    env = starts(*([[START] * 3] * 22), beginnings=2)
+    for _ in range(21):
+        assert env.reset()[1]["practice_start"] == 0
+        assert env.step(2)[4]["practice_start"] == 0
+    assert env.unwrapped.loaded[:2] == ["power on"] * 2
+    assert set(env.unwrapped.loaded[2:]) == {"begin0", "begin1"}
+
+
+def test_no_saved_starts_is_an_error(tmp_path):
+    with pytest.raises(FileNotFoundError, match="no .sta files"):
+        BarrelStarts(_Env(START), tmp_path, 0.5)

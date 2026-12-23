@@ -5,7 +5,15 @@ import pytest
 
 from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
-from killscreen.features import DkongView, MazeView, dkong_feature_count, feature_count, heading
+from killscreen.features import (
+    DkongView,
+    DkongWideView,
+    MazeView,
+    dkong_feature_count,
+    dkong_wide_feature_count,
+    feature_count,
+    heading,
+)
 
 GAME = resolve_game("pacman")
 TEXT = GAME.text
@@ -297,3 +305,69 @@ def test_the_dkong_view_fetches_the_screen_only_to_render_it(render_mode):
             assert env.render().shape == (256, 224, 3) and env.render().any()
     finally:
         env.close()
+
+
+ACTIONS = len(DKONG.actions)
+# Where the parts of the wide view's added values start.
+WIDE = dkong_feature_count()
+KONG = WIDE + 3 + ACTIONS
+DOING = KONG + 4
+BEST = DOING + 3 * 13
+OTHER = BEST + 17
+HERE = OTHER + 17
+
+
+def _wide(state, last_action=0):
+    return DkongWideView(ACTIONS).observe(state, last_action)
+
+
+def test_dkong_wide_view_starts_with_the_dkong_view():
+    state = _dkong_state(100, 206, barrels=((160, 209), (90, 176)), fireballs=((60, 236),))
+    wide = _wide(state)
+    assert len(wide) == dkong_wide_feature_count(ACTIONS) == HERE + 9
+    np.testing.assert_array_equal(wide[:WIDE], DkongView().observe(state))
+
+
+def test_dkong_wide_view_gives_marios_jump_and_last_move_and_kongs_next_barrel():
+    state = _dkong_state(mario_landing=2, mario_fell=1, mario_jump_dx=0xFF80)
+    seen = _wide(state, last_action=3)[WIDE:KONG]
+    assert list(seen) == [0.5, 1, -1, *(float(i == 3) for i in range(ACTIONS))]
+    assert _wide(_dkong_state(mario_jump_dx=0x80))[WIDE + 2] == 1
+    seen = _wide(_dkong_state(throw_wanted=1, next_barrel=0x81))
+    assert list(seen[KONG:DOING]) == [1, 0, 1, 1]
+
+
+def test_dkong_wide_view_says_what_the_barrels_shown_are_doing():
+    fields = {"barrel_0_motion": 8, "barrel_1_motion": 5, "barrel_2_wild": 1}
+    # Falling right of Mario, coming down the ladder at 115, and wild over his head.
+    barrels = ((180, 209), (115, 190), (100, 150))
+    seen = _wide(_dkong_state(100, 206, barrels=barrels, **fields))[DOING:BEST].reshape(13, 3)
+    assert list(seen[0]) == list(seen[6]) == [1, 0, 0]
+    assert list(seen[1]) == [0, 0, 1]
+    assert list(seen[4]) == list(seen[8]) == [0, 1, 0]
+    assert not seen[2:4].any()
+
+
+def test_dkong_wide_view_says_when_barrels_pass_over_the_ladders_and_reach_mario():
+    # At the foot of the ladder at 115: two barrels roll left on the girder above, one past it.
+    barrels = ((155, 175), (195, 172), (100, 177))
+    motion = {f"barrel_{i}_motion": 4 for i in range(3)}
+    seen = _wide(_dkong_state(115, 206, barrels=barrels, **motion))
+    climb = (206 - 174) / 1.75
+    assert list(seen[BEST : BEST + 2]) == [1, 0]
+    assert list(seen[BEST + 2 : BEST + 7]) == _near(
+        [1, 10 / 60, 10 / 16, (10 - climb) / 16, 10 / 16]
+    )
+    assert list(seen[BEST + 7 : BEST + 9]) == _near([1, 20 / 60])
+    assert not seen[BEST + 12 : OTHER].any()
+    # All three pass over the ladder at 51, and later come back to Mario's girder.
+    assert list(seen[[OTHER, OTHER + 1]]) == _near([1, -64 / 150])
+    assert seen[OTHER + 3] == pytest.approx(49 / 4 / 60)
+    assert seen[HERE + 1] == pytest.approx((100 - 28 + 56 + 115 - 44) / 4 / 60)
+
+
+def test_dkong_wide_view_expects_no_arrival_of_wild_or_waiting_barrels():
+    barrels = ((155, 175), (195, 172))
+    fields = {"barrel_0_motion": 4, "barrel_0_wild": 1, "barrel_1_motion": 4, "barrel_1_status": 2}
+    seen = _wide(_dkong_state(115, 206, barrels=barrels) | fields)
+    assert seen[BEST + 2] == seen[OTHER + 2] == seen[HERE] == 0
