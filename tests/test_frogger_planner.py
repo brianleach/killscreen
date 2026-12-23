@@ -1,5 +1,6 @@
 import os
 import sys
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -165,7 +166,10 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
-    result = play(1, game="frogger", out=tmp_path, max_steps=40, policy=None, policy_share=0.5)
+    play_frogger = partial(play, 1, game="frogger", out=tmp_path, policy=None, policy_share=0.5)
+    # A game starts on level 1, so one stopped after level 0 is over at once.
+    assert play_frogger(max_steps=40, stop_after_level=0)["steps"] == 1
+    result = play_frogger(max_steps=40, stop_after_level=4)
     assert result["steps"] == 40 and result["score"] > 600
     folder = tmp_path / "1"
     rows = {name: np.load(folder / f"{name}.npy") for name in ("actions", "held", "scores")}

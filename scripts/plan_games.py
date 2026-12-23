@@ -4,7 +4,7 @@ Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
 action held at each. A Donkey Kong game stops once level 1 is cleared, as its two
 planners know no other screens than the barrels and the rivets. Frogger has one row for each
-time the frog can hop, also without its view, and stops when level 4 is cleared.
+time the frog can hop, also without its view, and stops when --stop-after-level is cleared.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
@@ -34,7 +34,6 @@ from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 
 TURN = 40
-FROGGER_LEVELS = 4
 
 
 def load_policy(path: Path, views: tuple[str, ...]):
@@ -53,7 +52,14 @@ def load_policy(path: Path, views: tuple[str, ...]):
 
 
 def play(
-    seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
+    seed: int,
+    *,
+    game: str,
+    out: Path,
+    max_steps: int,
+    policy: Path | None,
+    policy_share: float,
+    stop_after_level: int,
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = ("dkong", "dkong_wide")
@@ -110,7 +116,7 @@ def play(
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        if over or (dkong and level_cleared) or (frogger and info["level"] > FROGGER_LEVELS):
+        if over or (dkong and level_cleared) or (frogger and info["level"] > stop_after_level):
             break
     env.close()
     folder = out / str(seed)
@@ -145,6 +151,9 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=3000)
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
+    parser.add_argument(
+        "--stop-after-level", type=int, default=4, help="Frogger: end a game once this is cleared"
+    )
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))
@@ -155,6 +164,7 @@ def main() -> None:
         max_steps=args.max_steps,
         policy=args.policy,
         policy_share=args.policy_share,
+        stop_after_level=args.stop_after_level,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):
