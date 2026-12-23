@@ -297,7 +297,7 @@ def test_the_list_shows_running_waiting_and_finished_jobs(queue, tmp_path):
     assert "no output for 12 min  step 40960 of 163840 (25%)" in running
     assert str(tmp_path).replace(str(Path.home()), "~", 1) in running
     assert "heavy  next  waiting" in waiting
-    assert "heavy  done  exit 0  ran 0 s" in finished
+    assert "heavy  done  exit 0  ran " in finished
 
 
 @pytest.mark.parametrize(

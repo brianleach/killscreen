@@ -146,7 +146,7 @@ def say(text: str) -> None:
     write(sys.stderr, f"jobs: {text}\n".encode())
 
 
-def end(folder: Path, job: dict, code: int | None, note: str = "") -> None:
+def end(folder: Path, job: dict, code: int | None, note: str) -> None:
     job.update(ended=time.time(), exit=code, note=note)
     save(folder, job)
 
