@@ -70,6 +70,8 @@ class Table:
         # nothing to do but let go.
         self.free = np.zeros(size)
         self.held = np.zeros((len(MOVES), *size))
+        # The same with a press the game has not read, as under a filled bay: it still hops.
+        self.pressed = np.zeros((len(MOVES), *size))
         self.stuck = np.zeros(size)
         # What those come from: each hop once it starts (-1 where there is none), and five
         # frames of nothing with the stick let go and with it held.
@@ -80,8 +82,9 @@ class Table:
             self.free[self.steps :] = before.free[old]
             self.stuck[self.steps :] = before.stuck[old]
             self.held[:, self.steps :] = before.held[:, old]
+            self.pressed[:, self.steps :] = before.pressed[:, old]
         elif left > horizon:
-            for table in (self.free, self.stuck, *self.held):
+            for table in (self.free, self.stuck, *self.held, *self.pressed):
                 table[self.steps :, TOP : START + 1, XS] = AFLOAT
                 table[self.steps :, [STRIP, START], XS[0] : XS[-1] + 1] = FIRM
         for step in range(self.steps - 1, -1, -1):
@@ -118,6 +121,10 @@ class Table:
             way = options.copy()
             way[i + 1] = -1.0
             self.held[i, step, rows, xs] = way.max(axis=0)
+            again = np.where(gone[i] < 0, free, gone[i])
+            ways = np.concatenate([free[None], gone]) * stay + self.sticky * again
+            ways[i + 1] = again
+            self.pressed[i, step, rows, xs] = ways.max(axis=0)
 
     def _hops(self, step: int, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
         """What each hop is worth once it starts, for every frog: [move, frog]."""
@@ -136,8 +143,10 @@ class Table:
             landed &= (frames >= HOP) | frogs.wants
             if landed.any():
                 there = (step + frames // BEAT, frogs.y[landed] >> 4, frogs.x[landed] & 255)
-                value = (1 - self.sticky) * self.free[there]
-                value += self.sticky * self.held[(which[landed], *there)]
+                stick = (which[landed], *there)
+                value = (1 - self.sticky) * self.free[there] + self.sticky * self.held[stick]
+                # A press not read yet ends its step at once, so it is the action played last.
+                value = np.where(frogs.wants[landed], self.pressed[stick], value)
                 worth[landed] = value * HURRY ** (frames // BEAT)
                 waiting &= ~landed
             if frames >= HOP and not (waiting & frogs.on).any():
@@ -148,8 +157,18 @@ class Table:
             worth[there] = self.board.bay_open(when, bay) * HURRY**2
         return worth.reshape(4, count)
 
-    def options(self, at: tuple[int, int, int], held: str) -> dict[str, float]:
-        """What every action is worth at (step, row, x), given the one the stick still holds."""
+    def options(self, at: tuple[int, int, int], held: str, read: bool = True) -> dict[str, float]:
+        """What every action is worth at (step, row, x), given the one the stick still holds and
+        whether the game has read it: if not, it hops when it is held on."""
+        if held in MOVES and not read:
+            idle, hops = self.idle[at], self.hops[(slice(None), *at)]
+            again = hops[MOVES.index(held)]
+            again = idle if again < 0 else again
+            worth = {WAIT: (1 - self.sticky) * idle + self.sticky * again}
+            for move, hop in zip(MOVES, hops, strict=True):
+                if hop >= 0:
+                    worth[move] = (1 - self.sticky) * hop + self.sticky * again
+            return {name: float(value) for name, value in worth.items()}
         worth = {WAIT: self.stuck[at] if held in MOVES else self.idle[at]}
         idle = self.idle_held[at] if held in MOVES else self.idle[at]
         for move, hop in zip(MOVES, self.hops[(slice(None), *at)], strict=True):
@@ -199,5 +218,7 @@ class FroggerPlanner:
             self.good_for, self.fresh = self.good_for - self.frame, CREATURES_AHEAD // 2
             self.frame = 0
         at = (self.frame // BEAT, state["frog_y"] >> 4, state["frog_x"])
-        self.scores = table.options(at, self.names[last_action])
+        held = self.names[last_action]
+        read = held not in MOVES or state[f"held_{held}"] > 0
+        self.scores = table.options(at, held, read)
         return self.names.index(max(self.scores, key=self.scores.__getitem__))
