@@ -114,7 +114,7 @@ def load_game_rows(
     *,
     rivet_screen: bool,
     barrel_view: str,
-    elevator_screen: bool = False,
+    elevator_screen: bool,
 ) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
