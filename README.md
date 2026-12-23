@@ -117,7 +117,8 @@ next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
 `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
 [Donkey Kong](#donkey-kong-second-game)). `"dkong_wide+dkong_levels+rivets"` is for three nets: level 1
 barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator screen, and with
-`"+elevators+rivets"` at the end that net has its turn there too.
+`"+elevators+rivets"` at the end that net has its turn there too. `obs_mode="conveyors"` and
+`"+conveyors+elevators+rivets"` do the same for the conveyor screen.
 
 ## Architecture
 
@@ -130,7 +131,7 @@ killscreen.game.load_game -> GameDef
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
    |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
-   |            "elevators" | "frogger" | "text"
+   |            "elevators" | "conveyors" | "frogger" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -807,6 +808,61 @@ On the seeds that picked it, the first copy and the ones after each of three rou
 of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
 too close to say that any round helped. The kept net also learned from 56 level 3 games, and from 112 correction games a round (84 on level
 2, 28 on level 3), recorded with `--policy` and `--policy-share 0.8`.
+
+### The conveyor screen
+
+From level 3 on the second screen is one of conveyor belts. Pies ride two of its three floors of
+belts, fireballs come out of the oil in the middle, and the two ladders to the top sink and rise.
+A net with a view of its own (`obs_mode="conveyors"`) copied a look-ahead planner that cannot see
+the game's next random number. PPO was not needed. Screens started directly on level 3, with three
+lives, played once:
+
+| level 3 conveyors | seeds | cleared | lives lost |
+|---|---|---:|---:|
+| the net | 163000-163199 | **182/200** | 145 of 327 |
+| the forecast's rules, no net and no search | 163000-163199 | 170/200 | 202 of 372 |
+| the planner it learned from | 163000-163039 | 40/40 | 4 of 44 |
+
+**Most of this is the hand-written forecast, not learning.** It plays 17 simple plans ahead against
+the pies and the measured odds of the fireballs, and its results and its choice of move are inputs of the
+net. The net clears more than the rules alone in 28 games and less in 16, which is within chance
+(p = 0.10), but it loses 0.29 fewer lives a game (standard error 0.10). The planner, which tries moves in the emulator,
+is far better than both. The net lost 103 lives to fireballs, 29 to pies and 13 to falls.
+
+With all five nets joined, on 100 full games (seeds 164000-164099, played once):
+
+| screen | reached | cleared |
+|---|---:|---:|
+| level 1 barrels | 100 | 96 |
+| level 1 rivets | 96 | 89 |
+| level 2 barrels | 89 | 80 |
+| level 2 elevators | 80 | 80 |
+| level 2 rivets | 80 | 74 |
+| level 3 barrels | 74 | 62 |
+| level 3 conveyors | 62 | **45** |
+| level 3 elevators | 45 | **32** |
+| level 3 rivets | 32 | 15 |
+| level 4 barrels | 15 | 9 |
+| level 4 conveyors | 9 | 3 |
+| level 4 elevators | 3 | 0 |
+
+```sh
+uv run python scripts/plan_games.py --game dkong --conveyor-level 3 --hide-luck \
+    --seeds 184000-184119 --out data/dkong_plans/conveyors --workers 8
+uv run python scripts/pretrain.py --game dkong --conveyor-screen \
+    --examples data/dkong_plans/conveyors --holdout 184006 184016 184026 184036 184046 184056 \
+    --out checkpoints/teach/dkong_conveyors.pt --updates 4000 --batch 1024 \
+    --learning-rate 1e-3 --weight-decay 0.01
+uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
+    --conveyors checkpoints/teach/dkong_conveyors.pt --elevators ELEVATORS.pt \
+    --rivets RIVETS.pt --out JOINED.pt
+```
+
+A first planner had a plain way of its own, unlike the rules. Copies of its games cleared 55 to 75 of
+100 on the seeds that pick the net (162000-162099), where the rules cleared 86, so it was dropped.
+The kept planner plays by the rules unless its search finds something clearly better. Its first copy cleared
+90 there, and 91 and 93 after two rounds of 80 correction games: too close to say that the rounds
+helped.
 
 ### Adding the game
 
