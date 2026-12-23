@@ -1,3 +1,7 @@
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
 import gymnasium as gym
 import pytest
 
@@ -163,13 +167,15 @@ class _Saves(_Env):
 
     def __init__(self, folder, *games):
         super().__init__(START)
-        self.games, self.loaded = list(games), []
+        self.games, self.loaded, self.frames = list(games), [], []
         self._bridge = _Bridge(folder)
 
     def reset(self, *, seed=None, options=None):
         super(_Env, self).reset(seed=seed)
         name = self._bridge._state_path(options["state"]).read_text() if options else "power on"
         self.loaded.append(name)
+        if options:
+            self.frames.append(options["frames"])
         self.states = list(self.games.pop(0))
         self.last_state = self.states.pop(0)
         self.saved_start = int(bool(options))
@@ -231,6 +237,16 @@ def test_a_saved_start_ends_with_its_life(starts):
     assert env.reset()[1]["practice_start"] == 1
     assert env.step(2)[1:3] == (-5.0, True)
     assert env.unwrapped.loaded == ["power on", "from the folder"]
+    assert env.unwrapped.frames == [1]
+
+
+def test_a_saved_start_saves_no_starts_of_its_own(starts):
+    env = starts([START, DEAD], [START] * 20 + [DEAD], start_prob=1.0)
+    env.step(2)
+    env.reset()
+    for _ in range(20):
+        env.step(2)
+    assert env.own == 0
 
 
 def test_states_saved_before_a_lost_life_become_starts(starts):
@@ -242,15 +258,28 @@ def test_states_saved_before_a_lost_life_become_starts(starts):
         env.reset()
     (own,) = set(env.unwrapped.loaded) - {"power on", "from the folder"}
     assert own in {f"ring{slot}" for slot in range(3, 9)}
+    assert "from the folder" in env.unwrapped.loaded
+
+
+def test_a_start_is_never_from_the_life_before(starts):
+    # The first life ends at step 19 and keeps the state of step 0. The second is too short.
+    first = [START] * 20 + [DEAD, DEAD | {"lives": 2}]
+    env = starts(first + [SECOND] * 10 + [DEAD | {"lives": 2}])
+    for _ in range(32):
+        env.step(2)
+    assert env.own == 1
 
 
 def test_whole_games_start_from_saved_beginnings_after_the_first_ones(starts):
     env = starts(*([[START] * 3] * 22), beginnings=2)
+    env.unwrapped.start_delay_max_frames = 30
     for _ in range(21):
         assert env.reset()[1]["practice_start"] == 0
         assert env.step(2)[4]["practice_start"] == 0
     assert env.unwrapped.loaded[:2] == ["power on"] * 2
     assert set(env.unwrapped.loaded[2:]) == {"begin0", "begin1"}
+    waits = env.unwrapped.frames
+    assert min(waits) >= 1 and max(waits) <= 31 and len(set(waits)) > 5
 
 
 def test_beginnings_take_the_levels_by_turns(starts, monkeypatch):
@@ -272,3 +301,56 @@ def test_beginnings_take_the_levels_by_turns(starts, monkeypatch):
 def test_no_saved_starts_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="no .sta files"):
         BarrelStarts(_Env(START), tmp_path, 0.5, (1,))
+
+
+def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    path = Path(__file__).resolve().parents[1] / "scripts" / "save_dkong_starts.py"
+    spec = importlib.util.spec_from_file_location("save_dkong_starts", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # A life of seven steps, one of three, and the clear.
+    states = [START] * 7 + [DEAD, DEAD | {"lives": 2}] + [SECOND] * 3
+    states += [DEAD | {"lives": 1}, START | {"lives": 1, "screen": 4}]
+    (tmp_path / "state").mkdir()
+
+    class Env:
+        np_random = SimpleNamespace(integers=lambda low, high: 3)
+
+        def __init__(self, game, obs_mode):
+            self.at = 0
+            self._bridge = _Bridge(tmp_path / "state")
+            self._bridge.save_state = lambda name: self._bridge._state_path(name).write_text(
+                f"step {self.at}"
+            )
+
+        @property
+        def last_state(self):
+            return states[self.at]
+
+        def reset(self, seed):
+            return 0, {}
+
+        def step(self, action):
+            self.at += 1
+            return 0, 0.0, False, False, {}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("killscreen.env.KillscreenEnv", Env)
+    monkeypatch.setattr(
+        "killscreen.ppo.load_checkpoint", lambda path, device: (None, {"obs_mode": "dkong"})
+    )
+    monkeypatch.setattr("killscreen.ppo.greedy_action", lambda model, obs: 2)
+    written = module.play("net.pt", 7, tmp_path, (2, 4))
+    # The third step of each life, then 2 and 4 steps before its last; the second life is too
+    # short for the lead of 4.
+    kept = {name: (tmp_path / name).read_text() for name in written}
+    assert kept == {
+        "7_0002_any.sta": "step 2",
+        "7_0004_lost2.sta": "step 4",
+        "7_0002_lost4.sta": "step 2",
+        "7_0011_any.sta": "step 11",
+        "7_0009_lost2.sta": "step 9",
+    }

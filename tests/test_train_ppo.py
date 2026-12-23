@@ -206,12 +206,19 @@ def test_a_dkong_checkpoint_resumes_into_a_wider_view_with_the_same_play(
     seen = torch.randn(5, many)
     torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :few]))
     torch.testing.assert_close(model.critic(seen), old.critic(seen[:, :few]))
+    _checkpoint(tmp_path / "old.pt", 160)
+    with pytest.raises(SystemExit, match="has obs_mode='dkong'"):
+        run(*("--game", "dkong", "--obs-mode", "dkong_wide"), "--resume", str(tmp_path / "old.pt"))
 
 
 def test_a_checkpoint_is_not_resumed_into_a_narrower_view(run, tmp_path):
     _checkpoint(tmp_path / "start.pt", barrel_feature_count("dkong_levels", 8), "dkong_levels")
     with pytest.raises(SystemExit, match="obs_mode='dkong_levels', args give 'dkong'"):
         run(*DKONG, "--resume", str(tmp_path / "start.pt"))
+
+
+def test_critic_warmup_reaches_the_trainer(run):
+    assert run(*DKONG, "--critic-warmup", "3")["config"].critic_warmup == 3
 
 
 def test_starts_wrap_the_barrel_screen_only(run):
@@ -221,7 +228,9 @@ def test_starts_wrap_the_barrel_screen_only(run):
     assert wrapper.keywords == {"starts": "x", "start_prob": 0.3, "levels": [1]}
     assert run(*argv, "--levels", "1,3,5")["env"]["wrapper"].keywords["levels"] == [1, 3, 5]
     with pytest.raises(SystemExit, match="needs --barrel-screen"):
-        run(*DKONG, "--starts", "x")
+        run(*DKONG, "--starts", "x", "--start-prob", "0.3")
+    with pytest.raises(SystemExit, match="needs --start-prob"):
+        run(*DKONG, "--barrel-screen", "--starts", "x")
 
 
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
