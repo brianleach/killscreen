@@ -179,6 +179,40 @@ def test_the_env_gives_both_views_and_whose_turn_it_is(view):
 
 
 @needs_rom
+def test_three_nets_share_a_game_by_screen_and_level():
+    three = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+rivets")
+    two = KillscreenEnv("dkong", obs_mode="dkong_wide+rivets")
+    widest = KillscreenEnv("dkong", obs_mode="dkong_levels")
+    envs = (three, two, widest)
+    try:
+        seen = [env.reset(seed=4)[0] for env in envs]
+        for _ in range(4):
+            obs, before, levels = seen
+            assert three.observation_space.contains(obs)
+            assert obs["turn"].tolist() == [1]
+            for name in ("dkong_wide", "rivets", "turn"):
+                assert np.array_equal(obs[name], before[name])
+            assert np.array_equal(obs["dkong_levels"], levels)
+            seen = [env.step(2)[0] for env in envs]
+        # Screens other than barrels and rivets stay with the first net on every level.
+        for screen, level, turn in (
+            (1, 1, 1),
+            (1, 2, 2),
+            (1, 5, 2),
+            (3, 2, 1),
+            (4, 1, 3),
+            (4, 2, 3),
+        ):
+            state = _state(100, 160, screen=screen, level=level)
+            assert three._see_dkong(state)["turn"].tolist() == [turn]
+        assert three._see_dkong(_state(100, 160, mario_alive=0))["turn"].tolist() == [0]
+        assert two._see_dkong(_state(100, 160, screen=1, level=2))["turn"].tolist() == [1]
+    finally:
+        for env in envs:
+            env.close()
+
+
+@needs_rom
 def test_a_game_starts_from_a_state_another_env_kept(tmp_path):
     first = KillscreenEnv("dkong", obs_mode="rivets", sticky_action_prob=0.0)
     second = KillscreenEnv("dkong", obs_mode="dkong", sticky_action_prob=0.0)

@@ -3,7 +3,8 @@
 Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
 action held at each. A Donkey Kong game stops once level 1 is cleared, as its two
-planners know no other screens than the barrels and the rivets. Frogger has one row for each
+planners know no other screens than the barrels and the rivets. --barrel-level plays the first
+barrel screen of another level instead and stops when it is over. Frogger has one row for each
 time the frog can hop, also without its view, and stops when level 4 is cleared.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
@@ -28,7 +29,8 @@ from killscreen.dkong_planner import DkongPlanner
 from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
-from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.dkong_start import BARRELS, start_at
+from killscreen.env import DKONG_MODES, KillscreenEnv, resolve_game
 from killscreen.features import BARREL_VIEWS
 from killscreen.frogger_planner import BEAT, FroggerPlanner
 from killscreen.frogger_route import cause_of_death
@@ -51,22 +53,34 @@ def load_policy(path: Path, views: tuple[str, ...]):
 
 
 def play(
-    seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
+    seed: int,
+    *,
+    game: str,
+    out: Path,
+    max_steps: int,
+    policy: Path | None,
+    policy_share: float,
+    barrel_level: int | None,
+    hide_luck: bool,
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
     barrels = tuple(BARREL_VIEWS)
-    joined = tuple(f"{view}+rivets" for view in barrels)
+    joined = tuple(mode for mode in DKONG_MODES if mode.endswith("+rivets"))
     views = (*barrels, *joined) if dkong else ("frogger",) if frogger else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     timing = {"frame_skip": BEAT, "until_ready": True} if frogger else {}
     env = KillscreenEnv(game, obs_mode=view, **timing)
-    kind = DkongPlanner if dkong else FroggerPlanner if frogger else Planner
-    planner = kind(env, seed=seed)
+    if dkong:
+        planner = DkongPlanner(env, seed=seed, sees_luck=not hide_luck)
+    else:
+        planner = (FroggerPlanner if frogger else Planner)(env, seed=seed)
     rivet_planner = RivetPlanner(env, seed=seed) if dkong else None
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     keys = env.game.state_keys()
     seen, actions, held, scores, events = [], [], [], [], []
     obs, info = env.reset(seed=seed)
+    if barrel_level:
+        obs, info = start_at(env, barrel_level, BARRELS)
     states = [env.last_state]
     policy_turn = False
     for step in range(max_steps):
@@ -104,12 +118,15 @@ def play(
         elif info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
             events.append(["died", info["level_display"], left, step])
-        if dkong and state["screen"] == 1 and states[-1]["screen"] != 1:
+        barrels_cleared = dkong and state["screen"] == BARRELS != states[-1]["screen"]
+        if barrels_cleared:
             events.append(["cleared_barrels", state["level"], info["lives"], step])
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
         if over or (dkong and level_cleared) or (frogger and info["level"] > FROGGER_LEVELS):
+            break
+        if barrel_level and barrels_cleared:
             break
     env.close()
     folder = out / str(seed)
@@ -145,6 +162,14 @@ def main() -> None:
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument(
+        "--barrel-level", type=int, help="Donkey Kong: play this level's first barrel screen alone"
+    )
+    parser.add_argument(
+        "--hide-luck",
+        action="store_true",
+        help="Donkey Kong's barrels: plan without the random number the game will use",
+    )
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))
     work = partial(
@@ -154,6 +179,8 @@ def main() -> None:
         max_steps=args.max_steps,
         policy=args.policy,
         policy_share=args.policy_share,
+        barrel_level=args.barrel_level,
+        hide_luck=args.hide_luck,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):
