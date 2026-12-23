@@ -25,7 +25,7 @@ from killscreen.eval import (
     gate_report,
     parse_seeds,
 )
-from killscreen.features import dkong_feature_count, dkong_wide_feature_count, feature_count
+from killscreen.features import BARREL_VIEWS, barrel_feature_count, feature_count
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -49,7 +49,7 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "dkong", "dkong_wide", "rivets"],
+        choices=["pixels", "pixels+ram", "maze", *BARREL_VIEWS, "rivets"],
     )
     parser.add_argument("--frame-skip", type=int, default=4)
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -110,6 +110,11 @@ def main() -> None:
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
+        "--levels",
+        default="1",
+        help="with --starts: levels whose barrel screens the whole games play, by turns: 1,1,2,3",
+    )
+    parser.add_argument(
         "--critic-warmup", type=int, default=0, help="updates that train the critic alone"
     )
     parser.add_argument(
@@ -151,12 +156,15 @@ def main() -> None:
                 f"--barrel-net is {champion_path}, which the gate may overwrite: give a copy"
             )
         barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
-        if barrel_mode not in ("dkong", "dkong_wide"):
+        if barrel_mode not in BARREL_VIEWS:
             raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
     if args.starts:
         if not args.barrel_screen:
             raise SystemExit("--starts needs --barrel-screen")
-        wrapper = partial(BarrelStarts, starts=args.starts, start_prob=args.start_prob)
+        levels = [int(level) for level in args.levels.split(",")]
+        wrapper = partial(
+            BarrelStarts, starts=args.starts, start_prob=args.start_prob, levels=levels
+        )
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
     )
@@ -193,11 +201,7 @@ def main() -> None:
         shape = champion_meta["obs_shape"]
         mode = champion_meta["obs_mode"].split("+")[0]
         barrels = shape[mode] if isinstance(shape, dict) else shape
-        now = {
-            "dkong": [dkong_feature_count()],
-            "dkong_wide": [dkong_wide_feature_count(len(game_def.actions))],
-        }
-        if barrels != now.get(mode, barrels):
+        if mode in BARREL_VIEWS and barrels != [barrel_feature_count(mode, len(game_def.actions))]:
             raise SystemExit(f"{champion_path} plays from an older {mode} view: move it away")
 
     run_meta = {
@@ -207,10 +211,8 @@ def main() -> None:
         "stack_frames": args.stack_frames,
         "obs_size": [obs_h, obs_w],
         "downscale": args.downscale,
-        "obs_shape": [dkong_feature_count()]
-        if args.obs_mode == "dkong"
-        else [dkong_wide_feature_count(len(game_def.actions))]
-        if args.obs_mode == "dkong_wide"
+        "obs_shape": [barrel_feature_count(args.obs_mode, len(game_def.actions))]
+        if args.obs_mode in BARREL_VIEWS
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
         else [feature_count(game_def)]
@@ -311,10 +313,11 @@ def main() -> None:
     if args.resume:
         model, meta = load_checkpoint(args.resume, device="cpu")
         weights = model.state_dict()
+        views = list(BARREL_VIEWS)
         if (
-            args.obs_mode == "dkong_wide"
-            and meta["obs_mode"] == "dkong"
-            and meta["obs_shape"] == [dkong_feature_count()]
+            args.obs_mode in views
+            and meta["obs_mode"] in views[: views.index(args.obs_mode)]
+            and meta["obs_shape"] == [barrel_feature_count(meta["obs_mode"], meta["n_actions"])]
         ):
             weights = widen_inputs(weights, run_meta["obs_shape"][0])
             meta |= {key: run_meta[key] for key in ("obs_mode", "obs_shape")}

@@ -6,7 +6,9 @@ back by choice; the few tiles where ghosts may not turn up are ignored.
 
 The Donkey Kong view says where Mario is on the way up the barrel screen, and which
 barrels and fireballs are near him or near the ladder he goes to next. "dkong_wide" is the
-same values with more after them, mostly when each barrel will be over his next ladder.
+same values with more after them, mostly when each barrel will be over his next ladder, and
+"dkong_levels" adds what differs from level to level: where wild barrels will land, and
+which ladders barrels may come down to him.
 """
 
 from __future__ import annotations
@@ -18,12 +20,14 @@ from typing import NamedTuple
 import numpy as np
 
 from killscreen.dkong_route import (
+    DROPS,
     LADDERS,
     barrel_way,
     best_ladder,
     distance_left,
     girder_at,
     ground,
+    wild_way,
 )
 from killscreen.game import GameDef
 from killscreen.maze import Maze
@@ -469,3 +473,92 @@ class DkongWideView(DkongView):
             values += [1.0, _part(steps, 60), _part(steps, 16)]
         values += [0.0] * (3 * (ARRIVALS - len(soonest)))
         return np.concatenate([old, np.array(values, dtype=np.float32)])
+
+
+WILD, DROP_LADDERS = 2, 3
+
+
+def dkong_levels_feature_count(actions: int) -> int:
+    return dkong_wide_feature_count(actions) + 6 + WILD * (1 + 7) + DROP_LADDERS * (1 + 7)
+
+
+class DkongLevelsView(DkongWideView):
+    """DkongWideView's values, then how hard the level is, where wild barrels will land on
+    Mario's girder, and when barrels may come down each ladder to it."""
+
+    def observe(self, state: dict[str, int], last_action: int) -> np.ndarray:
+        old = super().observe(state, last_action)
+        x, girder = state["mario_x"], self.girder
+        ladder = best_ladder(girder, x)
+        thrown = state["bonus_start"] - state["bonus_left"]
+        values = [
+            min(state["level"], 5) / 5,
+            state["bonus_left"] / max(1, state["bonus_start"]),
+            # The chance that a barrel with Mario below may take a ladder. It then does if he
+            # moves towards it, and one time in four if not.
+            (state["difficulty"] // 2 + 1) / 4,
+            # The first barrel is always wild and the next two never are.
+            *(float(thrown == i) for i in range(3)),
+        ]
+
+        landings, rolling, descending = [], [], []
+        for slot in range(len(BARRELS)):
+            b = {
+                part: state[f"barrel_{slot}_{part}"]
+                for part in ("status", "wild", "x", "y", "motion", "foot", "speed")
+            }
+            if b["status"] != 1:
+                continue
+            if b["wild"] == 1:
+                speed = (b["speed"] ^ 0x80) - 0x80 + state[f"barrel_{slot}_speed_part"] / 256
+                way = wild_way(b["x"], b["y"], speed, state[f"barrel_{slot}_air"], girder, state)
+                if way is not None:
+                    landings.append((*way, speed))
+                continue
+            rolling.append((b["x"], b["y"], b["motion"], b["foot"], b["speed"]))
+            if b["motion"] & 1 and girder_at(b["x"], b["foot"]) == girder:
+                descending.append((b["x"], max(0, b["foot"] - b["y"]) / ROLL))
+        landings.sort()
+        for frames, at, hits, speed in landings[:WILD]:
+            steps = frames / 4
+            values += [
+                1.0,
+                hits / 5,
+                _part(steps, 60),
+                _part(steps, 16),
+                _part(at - x, 120),
+                _part(at - x, 16),
+                _part(at - ladder, 16),
+                _part(speed, 2),
+            ]
+        values += [0.0] * (8 * (WILD - len(landings[:WILD])))
+
+        drops = sorted(DROPS[girder], key=lambda drop: abs(drop - x))
+        for drop in drops:
+            ways = (barrel_way(*barrel, girder + 1, drop) for barrel in rolling)
+            top = min((way / ROLL for way in ways if way is not None), default=60.0)
+            foot = min((steps for at, steps in descending if abs(at - drop) <= 4), default=None)
+            values += [
+                1.0,
+                _part(drop - x, 150),
+                _part(drop - x, 16),
+                _part(top, 60),
+                _part(top, 16),
+                float(foot is not None),
+                _part(foot, 16) if foot is not None else 0.0,
+                (ground(girder, drop) - ground(girder + 1, drop)) / ROLL / 16,
+            ]
+        values += [0.0] * (8 * (DROP_LADDERS - len(drops)))
+        return np.concatenate([old, np.array(values, dtype=np.float32)])
+
+
+# The views of the barrel screen, each the one before with more values after it.
+BARREL_VIEWS = {"dkong": DkongView, "dkong_wide": DkongWideView, "dkong_levels": DkongLevelsView}
+
+
+def barrel_feature_count(mode: str, actions: int) -> int:
+    return {
+        "dkong": dkong_feature_count(),
+        "dkong_wide": dkong_wide_feature_count(actions),
+        "dkong_levels": dkong_levels_feature_count(actions),
+    }[mode]

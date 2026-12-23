@@ -536,7 +536,7 @@ def widen_inputs(state_dict: dict[str, Any], size: int) -> dict[str, Any]:
 
 def _space_from_meta(meta: dict[str, Any]) -> gym.Space:
     obs_shape = meta["obs_shape"]
-    if meta["obs_mode"] in ("maze", "dkong", "dkong_wide", "rivets"):
+    if meta["obs_mode"] in ("maze", "dkong", "dkong_wide", "dkong_levels", "rivets"):
         return gym.spaces.Box(-np.inf, np.inf, shape=tuple(obs_shape), dtype=np.float32)
     if meta["obs_mode"] == "pixels":
         return gym.spaces.Box(0, 255, shape=tuple(obs_shape), dtype=np.uint8)

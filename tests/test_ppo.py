@@ -98,7 +98,7 @@ def _vector_checkpoint(path, obs_mode, values, **meta):
     return model
 
 
-@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide"])
+@pytest.mark.parametrize("barrels", ["dkong", "dkong_wide", "dkong_levels"])
 def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path, barrels):
     one = _vector_checkpoint(tmp_path / "one.pt", barrels, 6, stack_frames=4, downscale="area")
     two = _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, extra=1)

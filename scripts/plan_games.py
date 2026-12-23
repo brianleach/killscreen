@@ -28,6 +28,7 @@ from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv, resolve_game
+from killscreen.features import BARREL_VIEWS
 from killscreen.planner import Planner
 
 TURN = 40
@@ -49,7 +50,7 @@ def play(
     seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
 ) -> dict:
     dkong = "mario_x" in resolve_game(game).ram
-    barrels = ("dkong", "dkong_wide")
+    barrels = tuple(BARREL_VIEWS)
     joined = tuple(f"{view}+rivets" for view in barrels)
     views = (*barrels, *joined) if dkong else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])

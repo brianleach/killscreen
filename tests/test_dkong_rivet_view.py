@@ -148,7 +148,7 @@ needs_rom = pytest.mark.skipif(
 
 
 @needs_rom
-@pytest.mark.parametrize("view", ["dkong", "dkong_wide"])
+@pytest.mark.parametrize("view", ["dkong", "dkong_wide", "dkong_levels"])
 def test_the_env_gives_both_views_and_whose_turn_it_is(view):
     both = KillscreenEnv("dkong", obs_mode=f"{view}+rivets")
     barrels = KillscreenEnv("dkong", obs_mode=view)
