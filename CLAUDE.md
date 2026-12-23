@@ -586,7 +586,7 @@ Verified API details (0.289):
   walking at x 124 and jumps to B2 or R1 only from the heights in `TO_B2` and `_lift_move`. Those
   windows were measured: change them only with new trials.
 - `plain_walk` alone clears level 2 with three lives in 198 of 200 starts, so compare nets by lives
-  lost and always against it on the same seeds. The kept net (`checkpoints/elevators/`, round 2 of
+  lost and always against it on the same seeds. The kept net (`checkpoints/dkong_nets/dkong_elevators.pt`, round 2 of
   3, games 170000-170255, 171000-171227, 172000-172227) cleared 200 of 200 on 153000-153199,
   which picked nothing and are used up. 152000-152099 picked it.
 - Level 4's elevators are not solved: springs come every 15 steps and the planner without the luck

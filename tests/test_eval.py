@@ -253,6 +253,21 @@ def test_run_episode_records_dk_height_ladders_and_screens():
     assert summary["mean_screens_cleared"] == 2.0
 
 
+def test_a_screen_counts_as_played_only_once_mario_can_be_moved():
+    env = _DKEnv()
+    step = env.step
+
+    def end_on_a_screen_not_yet_in_play(action):
+        out = step(action)
+        if env.t == 4:
+            env.state = env.last_state = env.state | {"screen": 3}
+        return out
+
+    env.step = end_on_a_screen_not_yet_in_play
+    result = run_episode(env, lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["screens_played"] == ["1-1", "1-2"]
+
+
 class _FroggerEnv:
     """A step per entry, each with the states seen on the way: `dying` and the level."""
 
