@@ -430,6 +430,19 @@ Verified API details (0.289):
 - The planner's live test needs a state: set `KILLSCREEN_DKONG_ARRIVAL` to a file from
   `save_arrivals.py`, or it is skipped.
 
+- `killscreen.dkong_start.start_at(env, level, screen, visit=, lives=)` sends a game in play
+  to any screen of levels 1 to 21, through the bridge's `WRITE <addr>:<byte>,...` command. It
+  writes what the game's own "screen cleared" code writes, and Mario can be moved 274 or 275
+  frames later. The env then begins again as after a reset (frame stack, views, step count,
+  last action), and `start_at` returns what `reset` returns. `WRITE` adds no frame and
+  answers `ERR`, writing nothing, when its line is not all address and byte pairs. 52 real
+  arrivals (level 1 rivets, level 2 barrels and elevators) had the same level, bonus, timers,
+  difficulty, Mario and enemies; the random and frame bytes, score and lives differ. The score
+  starts where it was, so the extra Mario at 7,000 points (`$622D`) is still to come on any
+  level. Use it for practice and measurements, never in reported full games.
+- Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
+  1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
+
 ## Third game: Q*bert (environment only, nothing trained)
 
 - `games/qbert.toml` holds the RAM map, read out of the game's own 8088 code and checked
@@ -637,19 +650,23 @@ Verified API details (0.289):
 
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
   plain HTML with no build step: `index.html` is the home page, each game has its own page
-  (such as `pac-man.html`), `style.css` is shared and pictures are PNG files in `docs/img/`
-  at the game's own size. Keep the numbers in step with the README, on the home page's
-  cards too.
+  (such as `pac-man.html`), `style.css` and `menu.js` are shared and pictures are PNG
+  files in `docs/img/` at the game's own size. Keep the numbers in step with the README,
+  on the home page's cards too.
 - To add a game: copy `qbert.html` to a new page and change its title, descriptions and
   text; add one card to "The games" in `index.html` and name the game in that page's
-  `description`; add one link to the "Games" navigation. There is no shared header file, so
-  paste that same line into every page, with `aria-current="page"` only on the page's own.
+  `description`; add one link to the "Games" menu in the header. There is no shared header file,
+  so paste that same line into every page, with `aria-current="page"` only on the page's own.
+  A game page also names its game in the menu's `<summary>`.
   A picture takes its shape from its `width` and `height`. On phones a results table drops its
   header row, so every cell but the first in a row needs its column name in `data-l`.
+- The menu is a `<details>` that works without scripts. `menu.js` only closes it on Escape,
+  on a press or Tab elsewhere, and on leaving the page.
 - Links between pages are relative, because the site lives under `/killscreen/`. Keep the
   `pac-man` and `donkey-kong` ids on the home page's cards: old links point to them.
 - `tests/test_site.py` checks links, anchors, pictures and their sizes, alt text, heading
-  order, column names, the navigation on every page and that each game has a card.
+  order, column names, the menu on every page, that it names each game as its page's
+  heading does, and that each game has a card.
 
 ## Layout
 
