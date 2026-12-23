@@ -476,7 +476,7 @@ Verified API details (0.289):
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
-## Third game: Q*bert (a view and a planner, nothing trained)
+## Third game: Q*bert
 
 - `games/qbert.toml` holds the RAM map, read out of the game's own 8088 code and checked
   against the screen. Checked in play: score, level and round against the digits on the
@@ -521,12 +521,20 @@ Verified API details (0.289):
 - Coily hops towards the cube Q*bert last landed on: up when it is level with him or higher,
   else down, and to its side. That fitted 5,611 of 5,613 hops in the 20 measured games, and
   the other two went after the cube Q*bert landed on during the step.
-- `obs_mode="qbert"` (`killscreen.features.QbertView`, 210 values) is worked out from one
+- `obs_mode="qbert"` (`killscreen.features.QbertView`, 220 values) is worked out from one
   state: for each hop what it does to the cube, how far the next cube to do is, and how close
   the enemies and Coily's next cube are; then the whole pyramid, the rules of the level, Coily,
-  the five nearest other enemies, discs and timers. Checkpoints will depend on the meaning and
-  order of its values. Only levels 1 and 2 have been seen in play, so its values for the later
-  rules are only covered by tests.
+  the five nearest other enemies, discs and timers; last, for waiting and each hop, the chance
+  to live through it and to live on after it. Checkpoints depend on the meaning and order of
+  its values.
+- `killscreen.qbert_forecast` works those chances out for the next 108 frames from what a player
+  can see: a ball falls to either side and a side walker goes up or across with even chances,
+  Coily follows his rule, and a quarter of the inputs are not read (fixed at 0.25 there,
+  whatever the env is given). Times in the air by round and kind were read from the game frame
+  by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
+  the bottom row were followed as well (3 of 832 after), but 154 of 773 side walkers in the
+  air were: their two hops start alike and they turn back at the edges. A view takes about
+  10 ms of CPU.
 - `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
   have shown of the other enemies, Coily by his rule), weighs the chance of living when
   actions stick, and plays only the best plan in MAME, without sticky actions. A landing must
@@ -542,10 +550,39 @@ Verified API details (0.289):
 - The 100 recorded games (`data/qbert_plans`, 212,679 rows) all cleared level 1, 79 without
   losing a life, and 95 cleared level 2. 184 lives were lost, 21 of them on level 1. One game
   (seed 61032) took 6,933 choices, so the planner can still put the last cubes off for long.
-- `plan_games.py --game qbert` writes one row per choice and stops when level 3 starts. Give
+- `plan_games.py --game qbert` writes one row per choice and stops when level 4 starts. Give
   it `--max-steps 8000`. `["died", round, cause, step]` names the nearest harmful enemy just
-  before the life was lost. `pretrain.py`, `train_ppo.py`, `eval_policy.py` and
-  `load_checkpoint` do not know the view or `until_ready` yet.
+  before the life was lost. `eval_policy.py` prints rounds and levels cleared and what lives
+  were lost to; `--stop-after-level` counts levels of four rounds.
+- Known result: `checkpoints/qbert/copy2.pt` (gitignored) copied the planner and had two
+  correction rounds. On seeds 63200-63399 (sticky 0.25, start delay 0-30, greedy, to game
+  over or 8,000 choices, which 2 games reached) it cleared level 1 in 195 of 200 games, 164
+  with two or more lives and 89 without losing one, level 2 in 53 and level 3 in none. It
+  cleared 6.63 ± 0.10 rounds and scored 37,573 ± 1,090. It lost 1,087 lives: 404 to red
+  balls, 336 to Coily, 289 to side walkers and 58 off the edge. Round 7 (level 2 round 3) took
+  264 of them. No PPO was run: it was meant for copies below level 1 in 80 of 100.
+- On the picking seeds 63000-63099 the three copies cleared 6.15, 6.57 and 6.84 rounds a game
+  and level 2 in 6, 27 and 40 of 100. The gains of 0.42 (se 0.16) and 0.27 (se 0.19) passed the
+  rule set beforehand, one standard error, so the second round's is not certain. A third was
+  not run.
+- The copy got good through its view and its targets more than through the rounds. The first
+  one cleared 1.3 rounds. Its labels came from a planner that has watched which way the balls
+  will turn, so it learned to take even chances. `pretrain.py` now takes 300 (`LIFE`) times the
+  risk the view shows off each score (`judged_by_sight`), and gives a hop without a score 20
+  less than the worst one. Squared error on the scores made copies that waited forever.
+- Forecast faults cost the most: hops start 2 frames after the input, inputs not read a
+  quarter of the time turn a last way out into a death, and balls on the bottom row hop off it
+  sideways. Counting the unread inputs alone took level 1 clears from 78 to 96 of 100.
+- Copies take far longer over level 2 than the planner (a median of 1,387 choices against 360
+  in round 8, for the first copy) and lose lives in that time. In 30 games of the last copy
+  (seeds 267500-267529) nearly every lost life began with a hop the view gave 0.9 or better; the
+  choices after it were already worse, so the enemies closed in by steps.
+- Recordings: `data/qbert_r1` (58 games of seeds 264000-264059, at most 3,000 choices, to the
+  end of level 2) and `data/qbert_r2` (265000-265039, at most 8,000, to the end of level 3), both
+  with `--policy-share 0.8`. The planner had not played level 3 before: started there with the
+  factory switch, it cleared 3 of 6 rounds in 900 choices and stalled on the others.
+- Seeds used: 63000-63099 to pick, 63200-63399 for the report, 68000-68005 to compare games after
+  the merge, 267000-267529 to look at deaths. 62000-62099 have still not been played.
 
 ## BurgerTime (environment only, nothing trained)
 
