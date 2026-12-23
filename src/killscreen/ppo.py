@@ -440,8 +440,8 @@ def train(
 class NetsByTurn(nn.Module):
     """Several trained nets played as one, each from its own part of a Dict observation.
 
-    `obs["turn"]` says who picks the action: 1 for the first net, 2 for the second, and 0
-    for nobody, which gives action 0. A net reads only as many values as it was trained
+    `obs["turn"]` says who picks the action: 1 for the first net, 2 for the second and so on, and
+    0 for nobody, which gives action 0. A net reads only as many values as it was trained
     with, so a view may gain values at its end.
     """
 
