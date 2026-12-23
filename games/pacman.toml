@@ -69,6 +69,9 @@ pacman_x = { address = 0x4D09 }
 pacman_y = { address = 0x4D08 }
 # Frightened timer, u16 LE, counts down by 2 per frame; 0 = not frightened.
 energizer_timer = { address = 0x4DCB, size = 2 }
+# Frames of this life in which no ghost was frightened, u16 LE. On level 1 the ghosts change
+# between scatter and chase, and turn round, at 420, 1620, 2040, 3240, 3540, 4740 and 5040.
+mode_timer = { address = 0x4DC2, size = 2, feature = false }
 # Nonzero while Pac-Man is dying; first value is the ghost that caught him.
 death_flag = { address = 0x4DA5 }
 # Ghosts eaten during the current energizer, 0..4.

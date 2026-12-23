@@ -109,6 +109,26 @@ Verified API details (0.289):
   and infers headings from movement, which a reset, a lost life or a new level clears.
   Checkpoints and recorded examples depend on the meaning and order of its values. After
   changing either, recompute the examples from their saved states and train again.
+- `obs_mode="maze_ahead"` (Pac-Man only, `killscreen.pacman_ahead.AheadView`, 126 values) is
+  the maze view with 18 values at the end. For up, down, left and right: the share of
+  Pac-Man's runs that way still alive after 12 tiles and after 24, the longest run, and the most
+  dots eaten by a run that lives. The runs are played against the ghosts' own rules
+  (targets, speeds, turning round when the clock says so). The last two values are scatter
+  and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
+  ghosts stand still in it. It costs about 10 ms a step. Its sums must keep their order: a
+  hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
+- The view's ghosts are close to the real ones, not the same: over 18 games (seeds
+  310000-310017) a ghost was on the tile the view put it on in 92% of cases after 16 frames
+  and 57% after 256 (within one tile: 96% and 78%). The early misses are another turn at the
+  first junction: the view picks a ghost's turn on arrival, the game a tile before. On the
+  first step after a reset, a lost life or a new level the headings are unknown and every
+  ghost counts as going up, which was right in 3 of 22 cases. Its `SPEEDS` table stops at level 5: the
+  game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
+  60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
+  19. The nets were trained and tested with the tables as they are; correct them only together
+  with a new training run, since that changes what the view says on those levels.
+- `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
+  `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
   starts) and `lives_lost_by_level`. `summarize` and `scripts/eval_policy.py` report
   `level1_clears`, `two_plus_lives`, `clean_level1` and `level2_clears`, plus `mean_level1_dots`
@@ -190,6 +210,9 @@ Verified API details (0.289):
   frames and RAM; `pretrain.py` reads either layout, one per run, and saves a maze or a
   `pixels+ram` checkpoint to match. The saved action is the planner's, not the one a
   sticky action or `--policy` played, and `scores` is NaN except on planned steps.
+  `--maze-view maze_ahead` records that view instead. `pretrain.py --shares` gives the part
+  of each batch drawn from each `--examples` folder, and a `learn.npy` in a game folder marks
+  it as a part of a game: only its True rows teach the actor and none teach the critic.
   `--policy` takes only checkpoints that play from the view being recorded. Keep its
   seeds apart from the test seeds: 10000-10019, 30000-30099 and 70000-70099, and from
   90000-90099, which picks checkpoints.
@@ -216,7 +239,12 @@ Verified API details (0.289):
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
   cp312 build). Do not switch it to PyPI ROCm wheels on this box.
-- Known result: the best agent uses the maze view, copied the planner and had three
+- Known result (Dec 23, 2026): `checkpoints/pacman_ahead_best.pt` (view `maze_ahead`, copied the
+  planner, no reinforcement learning) cleared level 1 in 98, level 2 in 66 (mark set beforehand:
+  50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
+  spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
+  386 of 600 against `maze3`'s 190.
+- The best agent before it (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
   or more lives in 63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
@@ -241,7 +269,18 @@ Verified API details (0.289):
   lr 5e-5, same `data/pacman_near.toml` reward. Bar set beforehand: 75/100 on seeds
   90000-90099 and 70/100 on 70000-70099. Run name `ppo_maze_practice`; best checkpoint
   `step_9996288.pt` (70/64/70 two+ on practice/70000/30000). Missed both bars.
-- Pac-Man training is paused after the last RL attempt. Train one run at a time. On the
+- `maze_ahead` copies (December 23): trained from scratch with the settings above on the 789 games
+  in `data/plans/all`, their 18 new values worked out from the saved states. Level 2 clears of
+  300 on 99000-99299: `maze3` 99, `maze4` 96, old games only 192, plus 1,631 segments from before deaths
+  197 (20% of each batch) and 186 with 750 of them (5%). On 99300-99599: `maze3` 91, the 197
+  net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
+  measurable: nets trained on them do better on those segments and no better on held-out ones.
+  Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
+  `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
+  `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
+  differences of that size between single nets mean little. Nets and scripts are in
+  `data/tools/pacman_corrections` (gitignored).
+- Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
 
