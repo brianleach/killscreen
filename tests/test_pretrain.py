@@ -405,9 +405,21 @@ def test_conveyor_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_p
     view = ConveyorView()
     seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
     assert np.array_equal(rows["conveyors"], seen)
+    assert rows["actions"].tolist() == [2] * 6
     assert rows["live"].tolist() == [False, True, True, False, True, True]
     assert rows["returns"].tolist() == [0, -2.5, -5, 0, 5, 10]
     assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 1, 1, 1])
+
+
+def test_moves_that_do_nothing_on_a_ladder_are_one_label(tmp_path):
+    climbing = {"screen": 2, "mario_x": 43, "mario_y": 140, "mario_on_ladder": 1}
+    _dkong_game(tmp_path / "a", [climbing] * 9, range(8))
+    np.save(tmp_path / "a" / "held.npy", np.zeros(8, dtype=np.int64))
+    options = {"gamma": 0.5, "rivet_screen": False, "elevator_screen": False}
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, **options, conveyor_screen=True, barrel_view="dkong"
+    )
+    assert [MOVES[a] for a in rows["actions"]] == ["noop"] * 3 + ["up", "down"] + ["noop"] * 3
 
 
 def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_path):

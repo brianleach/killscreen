@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,7 +16,7 @@ from killscreen.dkong_conveyor_forecast import (
     pie_paths,
     pies,
 )
-from killscreen.dkong_conveyor_planner import ConveyorPlanner, plan_move, walk
+from killscreen.dkong_conveyor_planner import FIELDS, RULES, ConveyorPlanner, plan_move, walk
 from killscreen.dkong_conveyor_route import (
     CLEARED_STEP,
     CONVEYOR_SCREEN,
@@ -241,6 +242,34 @@ def test_set_moves_go_through_the_guard():
     assert plan_move("jump_on", plan, _state(80, 160), None, "noop") == "jump_left"
     assert plan_move("jump_on", plan, _state(80, 160), None, "jump") == "noop"
     assert plan_move(WALK, plan, _state(165, 160), None, "noop") == "jump_right"
+
+
+def test_the_plain_way_plays_by_the_rules_on_the_trys_own_fireballs():
+    states = [_state(60, 240, fires=[(at, 240)]) for at in (120, 117, 114, 111)]
+    held, script = [], iter(states[1:])
+
+    def step(action, *args, **kw):
+        held.append(action)
+        if len(held) == 1:  # only sets the input for the load
+            return None, None, None
+        state = next(script)
+        return [state[key] for key in FIELDS], None, None
+
+    bridge = SimpleNamespace(step=step, load_state=lambda name: None)
+    env = SimpleNamespace(
+        game=GAME, last_state=states[0], frame_skip=4, sticky_action_prob=0.0, _bridge=bridge
+    )
+    planner = ConveyorPlanner(env, seed=0)
+    planner.fires, live = planner.watch.observe(states[0]), planner.watch.seen
+    planner.see = seen = lambda state: planner.fires
+    assert planner.way == (RULES, 0)
+    planner._play((RULES, 0, []), "noop", states[0], 3)
+    rules, last = Rules(), "noop"
+    for state, action in zip(states, held[1:], strict=False):
+        last = rules.choose(state, last)
+        assert action == GAME.action_input_string(last)
+    # The live game's track is as it was.
+    assert planner.see is seen and live == {0: [(120, 240)]}
 
 
 @needs_rom
