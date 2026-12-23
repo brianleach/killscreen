@@ -142,14 +142,6 @@ stride = 0x20
 # wait: half the frames until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, end = { offset = 0x1F } }
 
-# The hammers, lower one first: in place, and being held.
-[[ram_records]]
-name = "hammer"
-base = 0x6680
-count = 2
-stride = 0x10
-fields = { there = { offset = 0x00 }, used = { offset = 0x01 } }
-
 # The elevator screen's springs. arc: low byte of the address in the game's table of bounces
 # (at $39AA) that the next frame's rise or fall is read from.
 [[ram_records]]
@@ -166,6 +158,14 @@ base = 0x6600
 count = 6
 stride = 0x10
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+
+# The hammers, lower one first: in place, and being held.
+[[ram_records]]
+name = "hammer"
+base = 0x6680
+count = 2
+stride = 0x10
+fields = { there = { offset = 0x00 }, used = { offset = 0x01 } }
 
 # The conveyor screen's pies. They lie 4 px lower than Mario stands.
 [[ram_records]]
