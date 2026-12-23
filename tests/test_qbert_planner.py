@@ -353,7 +353,7 @@ def test_plan_games_writes_a_row_for_each_hop(tmp_path):
         3, game="qbert", out=tmp_path, max_steps=5, policy=None, policy_share=0.0
     )
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
-    assert set(rows) == {"actions", "scores", "states", "keys"}
+    assert set(rows) == {"actions", "scores", "states", "keys", "held"}
     assert rows["states"].shape == (6, len(GAME.state_keys()))
     assert rows["scores"].shape == (5, len(GAME.actions))
     timer = rows["keys"].tolist().index("qbert_timer")
@@ -379,8 +379,8 @@ def test_a_recorded_game_names_what_killed_him_and_stops_at_level_3(tmp_path, mo
     class Env:
         game, _last_action, frame_skip = GAME, 0, 4
 
-        def __init__(self, game, obs_mode, until_ready):
-            assert (obs_mode, until_ready) == ("qbert", True)
+        def __init__(self, game, obs_mode, frame_skip, until_ready):
+            assert (obs_mode, frame_skip, until_ready) == ("qbert", 4, True)
             self.at = 0
 
         last_state = property(lambda self: script[self.at][-1])

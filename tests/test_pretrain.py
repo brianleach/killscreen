@@ -3,11 +3,16 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from frogger_board import GAME as FROGGER
+from frogger_board import board
 
 torch = pytest.importorskip("torch")
 
+from killscreen.dkong_rivet_route import MOVES  # noqa: E402
+from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
 from killscreen.features import DkongView, dkong_feature_count  # noqa: E402
+from killscreen.frogger_view import FroggerView, frogger_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "pretrain", Path(__file__).resolve().parents[1] / "scripts" / "pretrain.py"
@@ -43,7 +48,7 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
             {},
         ],
     )
-    rows = pretrain.load_game_rows(tmp_path, game, gamma=0.5)
+    rows = pretrain.load_game_rows(tmp_path, game, gamma=0.5, rivet_screen=False)
     reward = game.reward
     rewards = [
         10 * reward.score_scale,
@@ -108,7 +113,7 @@ MAZE = {"obs_mode": "maze", "obs_shape": [6], "ram_dim": 0}
 def _checkpoint(path, downscale, kind=PIXELS, n_actions=5):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
-    meta = kind | {"n_actions": n_actions, "downscale": downscale}
+    meta = {"frame_skip": 4} | kind | {"n_actions": n_actions, "downscale": downscale}
     model = ActorCritic(_space_from_meta(meta), n_actions)
     save_checkpoint(str(path), model, PPOConfig(), meta=meta)
     return model
@@ -211,7 +216,7 @@ GAME = [
 
 def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
     states = _dkong_game(tmp_path / "a", GAME, [2] * 7)
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5)
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False)
     view = DkongView()
     assert np.array_equal(rows["dkong"], [view.observe(s) for s in states[:-1]])
     first_life = [0.2 + 0.5 * (0.2 + 0.25 * -5), 0.2 + 0.25 * -5, 0.5 * -5, -5]
@@ -224,7 +229,7 @@ def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
 def test_dkong_recordings_with_frames_keep_the_game_reward(tmp_path):
     _dkong_game(tmp_path / "a", [{"mode": 3}, {"score": 100}], [2])
     np.save(tmp_path / "a" / "frames.npy", np.zeros((1, 84, 84), dtype=np.uint8))
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5)
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=False)
     assert rows["returns"].tolist() == [100 * DKONG.reward.score_scale]
 
 
@@ -239,6 +244,55 @@ def test_dkong_examples_from_several_folders_train_a_dkong_policy(tmp_path, monk
     _, meta = load_checkpoint(str(tmp_path / "out.pt"))
     assert (meta["obs_mode"], meta["obs_shape"]) == ("dkong", [dkong_feature_count()])
     assert (meta["n_actions"], meta["ram_dim"]) == (8, 0)
+
+
+ONE_RIVET = {"screen": 4, "rivets_left": 1, "rivet_7_present": 1, "mario_y": 200}
+RIVETS = [
+    {},
+    ONE_RIVET | {"mario_x": 100},
+    {"mario_x": 110, "mario_jumping": 1},
+    {"step": 0x0D, "mario_alive": 0, "mario_jumping": 0},
+    {"step": 0x0C, "mario_alive": 1, "mario_x": 100, "lives": 2},
+    {"mario_x": 110},
+    {"rivets_left": 0, "rivet_7_present": 0},
+    {"level": 2, "screen": 1},
+]
+
+
+def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
+    states = _dkong_game(tmp_path / "a", RIVETS, [2] * 7)
+    held = [0, 0, 7, 0, 0, 2, 2]
+    np.save(tmp_path / "a" / "held.npy", np.array(held))
+    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True)
+    view = RivetView()
+    seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
+    assert np.array_equal(rows["rivets"], seen)
+    assert rows["live"].tolist() == [False, True, True, False, True, True, False]
+    clear = 10 + 10 * 70 * 1.5 / 1500
+    assert np.allclose(rows["returns"], [0, 0.1 + 0.5 * -5, -5, 0, 0.1 + 0.5 * clear, clear, 0])
+    assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 1, 1, 1, 1])
+
+
+def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_path):
+    _dkong_game(tmp_path / "a", RIVETS, [2] * 7)
+    with pytest.raises(SystemExit, match="without the held actions"):
+        pretrain.load_game_rows(tmp_path / "a", DKONG, gamma=0.5, rivet_screen=True)
+
+
+def test_the_same_games_train_a_policy_for_either_screen(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    for name in ("a", "b"):
+        _dkong_game(tmp_path / "games" / name, RIVETS, [2] * 7)
+        np.save(tmp_path / "games" / name / "held.npy", np.zeros(7, dtype=np.int64))
+    for extra, steps, view, values in (
+        ([], 1, "dkong", dkong_feature_count()),
+        (["--rivet-screen"], 4, "rivets", rivet_feature_count()),
+    ):
+        _pretrain(monkeypatch, tmp_path, None, updates=10, extra=["--game", "dkong", *extra])
+        assert f"2 games, {steps} training steps, {steps} test steps" in capsys.readouterr().out
+        _, meta = load_checkpoint(str(tmp_path / "out.pt"))
+        assert (meta["obs_mode"], meta["obs_shape"]) == (view, [values])
 
 
 def _train_dkong(monkeypatch, tmp_path, updates=200):
@@ -327,6 +381,56 @@ def test_maze_and_frame_games_cannot_be_mixed(tmp_path, monkeypatch):
     (tmp_path / "frames" / "a").rename(tmp_path / "games" / "c")
     with pytest.raises(SystemExit, match="mix maze-view games and frame games"):
         _pretrain(monkeypatch, tmp_path, None)
+
+
+def _frogger_game(folder):
+    """A frog hops up twice and dies; the last step has no frog in play."""
+    folder.mkdir(parents=True)
+    states = [board((128, 13)), board((128, 12), score=10), board((128, 12), score=10, dying=1)]
+    states.append(board((128, 14), score=10, lives=2))
+    keys = FROGGER.state_keys()
+    np.save(folder / "keys.npy", np.array(keys))
+    np.save(folder / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+    np.save(folder / "actions.npy", np.array([1, 3, 0]))
+    np.save(folder / "held.npy", np.array([0, 1, 0]))
+    nan = float("nan")
+    scores = [[0.9, 0.91, 0.9, 0.9, 0.9], [0.2, 0.2, 0.2, 0.9, 0.2], [nan] * 5]
+    np.save(folder / "scores.npy", np.array(scores, dtype=np.float32))
+    return states
+
+
+def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp_path):
+    states = _frogger_game(tmp_path / "a")
+    rows = pretrain.load_game_rows(tmp_path / "a", FROGGER, gamma=0.5, rivet_screen=False)
+    view = FroggerView()
+    seen = [view.observe(s, h) for s, h in zip(states[:-1], ("noop", "up", "noop"), strict=True)]
+    assert np.array_equal(rows["frogger"], seen)
+    assert rows["live"].tolist() == [True, True, False]
+    lost = FROGGER.reward.death_penalty
+    assert rows["returns"].tolist() == [10 + 0.25 * lost, 0.5 * lost, lost]
+
+
+def test_frogger_examples_train_a_frogger_policy_with_its_steps(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    states = [_frogger_game(tmp_path / "games" / name) for name in ("a", "b")][0]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=["--game", "frogger"])
+    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    model, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("frogger", [frogger_feature_count()])
+    assert (meta["frame_skip"], meta["until_ready"]) == (5, True)
+    # A hundredth of a chance counts, so the best move wins and not just any.
+    assert greedy_action(model, FroggerView().observe(states[0], "noop")) == 1
+    assert greedy_action(model, FroggerView().observe(states[1], "up")) == 3
+
+
+def test_resume_refuses_a_checkpoint_trained_on_other_steps(tmp_path, monkeypatch):
+    _frogger_game(tmp_path / "games" / "a")
+    _frogger_game(tmp_path / "games" / "b")
+    kind = {"obs_mode": "frogger", "obs_shape": [frogger_feature_count()]}
+    _checkpoint(tmp_path / "start.pt", "area", kind | {"frame_skip": 4, "until_ready": True})
+    with pytest.raises(SystemExit, match="frame_skip=4, examples 5"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", extra=["--game", "frogger"])
 
 
 def test_scored_only_needs_scored_steps(tmp_path, monkeypatch):

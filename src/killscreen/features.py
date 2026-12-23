@@ -73,10 +73,14 @@ class MazeView:
     """Call `forget` when a game starts, then `observe` once per step."""
 
     def __init__(self, game: GameDef, vram: bytes) -> None:
-        spec = game.text
-        assert spec is not None
         self.game = game
-        maze = Maze(game, vram)
+        self._build(vram)
+        self.forget()
+
+    def _build(self, vram: bytes) -> None:
+        spec = self.game.text
+        assert spec is not None
+        maze = Maze(self.game, vram)
         self.tiles = sorted(maze.next)
         self.number = {at: i for i, at in enumerate(self.tiles)}
         self.where = np.array(self.tiles)
@@ -88,17 +92,30 @@ class MazeView:
         self.cells = np.array(
             [c * spec.grid_stride + r + spec.grid_row_offset for c, r in self.tiles]
         )
-        self.steps = np.array([self._reach(i, 0, turns_back=True) for i in range(len(self.tiles))])
-        self.chase = np.array(
-            [
-                [self._reach(i, way, turns_back=False) for way in range(5)]
-                for i in range(len(self.tiles))
-            ]
-        )
-        self.forget()
+        # Everything in the grid that is not floor: walls, the house, and any text over them.
+        self.solid = np.zeros(spec.vram_bytes, dtype=bool)
+        rows = np.arange(spec.vram_bytes) % spec.grid_stride - spec.grid_row_offset
+        self.solid[(rows >= 0) & (rows < spec.grid_height)] = True
+        self.solid[self.cells] = False
+        self.reached: dict[tuple[int, int, bool], np.ndarray] = {}
+
+    def _new_maze(self, vram: bytes) -> bool:
+        """Whether there is floor where there was none, on a board that has its dots.
+
+        A level can have another maze, first seen with "READY!" over some of its floor.
+        A board without dots is still being drawn, or is not a maze.
+        """
+        spec = self.game.text
+        assert spec is not None
+        tiles = np.frombuffer(vram, dtype=np.uint8)
+        dots = (tiles == spec.dot_tile) | (tiles == spec.energizer_tile)
+        return bool(dots.any() and ((dots | (tiles == spec.empty_tile)) & self.solid).any())
 
     def _reach(self, start: int, way: int, *, turns_back: bool) -> np.ndarray:
         """Tiles from `start` to every tile, facing `way` (0: free to go any way)."""
+        known = self.reached.get((start, way, turns_back))
+        if known is not None:
+            return known
         back = {1: 2, 2: 1, 3: 4, 4: 3}
         found = np.full(len(self.tiles), FAR, dtype=np.int16)
         found[start] = 0
@@ -113,6 +130,7 @@ class MazeView:
                 seen.add(key)
                 found[to] = min(found[to], count + 1)
                 queue.append((to, turn, count + 1))
+        self.reached[start, way, turns_back] = found
         return found
 
     def forget(self) -> None:
@@ -136,6 +154,8 @@ class MazeView:
                 dx, dy = (state[f"{name}_{axis}"] - self.before[f"{name}_{axis}"] for axis in "xy")
                 self.facing[name] = heading(dx, dy, way)
         self.before = state
+        if self._new_maze(vram):
+            self._build(vram)
         tiles = np.frombuffer(vram, dtype=np.uint8)[self.cells]
         energizers = np.flatnonzero(tiles == spec.energizer_tile)
         dots = np.flatnonzero((tiles == spec.dot_tile) | (tiles == spec.energizer_tile))
@@ -151,7 +171,7 @@ class MazeView:
             away = at not in self.number and (0 <= at[0] < spec.grid_width or at[1] < 0)
             out = state[f"{name}_state"] == 0 and not away
             scared = bool(state[f"{name}_frightened"])
-            reach = self.chase[self._tile(at), self.facing[name]]
+            reach = self._reach(self._tile(at), self.facing[name], turns_back=False)
             if out and not scared:
                 hunters = np.minimum(hunters, reach)
             ghosts.append((name, at, out, scared, reach))
@@ -162,7 +182,7 @@ class MazeView:
             if to < 0:
                 values += [0.0] * (8 + 2 * len(ghosts))
                 continue
-            mine = self.steps[to] + 1
+            mine = self._reach(to, 0, turns_back=True) + 1
             safe = mine + 1 < hunters
             room = self._room(here, to, safe)
             count = len(room) - 2 + int(safe[to])

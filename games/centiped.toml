@@ -1,0 +1,240 @@
+# Centipede (MAME set `centiped`, revision 4 program ROMs 136001-407 to -410).
+# Leads: the public disassembly of these ROMs at 6502disassembly.com/va-centipede, the MAME
+# driver's memory map, and the program itself. Checked on MAME 0.289 through the bridge
+# against the screen, in 8,134 frames of 33 games (20 random, 13 of a scripted player, up to
+# the 11th wave and 30,067 points): the score digits, the reserve shooters, every mushroom
+# tile, and where the shooter, spider, flea, scorpion and centipede pieces are drawn.
+# Work RAM is 0x0000-0x01FF, the tilemap 0x0400-0x07BF.
+#
+# Read in the program but not checked against the screen: waves past the 11th (17 was reached
+# in a later game), scores past 40,000, and a second player. The random numbers come from the sound chip (0x100A), not from RAM.
+schema_version = 1
+
+[game]
+name = "centiped"
+mame_set = "centiped"
+display_name = "Centipede"
+# Native frame is 256x240 landscape; MAME rotates the output 270 degrees.
+screen_rotation = 270
+# `level` counts centipedes destroyed, from 0; see [counters].
+level_offset = 1
+
+[start]
+boot_frames = 120
+coin_frames = 10
+# The credit appears 33 frames after the coin is let go.
+coin_gap_frames = 45
+# The game begins, with the shooter free to move, 2 frames after start is pressed.
+start_frames = 5
+ready_frames = 1
+# The mushrooms are laid out when the game begins, so waiting longer to press start gives
+# another field; waiting afterwards would only leave the shooter idle in the same one.
+delay_before_start = true
+
+[inputs]
+fire = [":IN1", "P1 Button 1"]
+coin = [":IN1", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+[axes]
+# The trackball. Positive roll_x is left and positive roll_y is down.
+roll_x = [":TRACK0_X", "Trackball X"]
+roll_y = [":TRACK0_Y", "Trackball Y"]
+
+# The shooter moves half a pixel per count, starting on the first frame and with no
+# run-up, so 4 counts a frame are 2 pixels a frame and one 8-pixel tile per 4-frame step.
+# Up to 7 counts a frame work both ways. Faster turns alias: 8 stopped the shooter in one
+# direction and 12 sent it backwards.
+# Holding fire shoots again as soon as the last shot is gone: one shot at a time.
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+axes = { roll_y = -4 }
+
+[[actions]]
+name = "down"
+axes = { roll_y = 4 }
+
+[[actions]]
+name = "left"
+axes = { roll_x = 4 }
+
+[[actions]]
+name = "right"
+axes = { roll_x = -4 }
+
+[[actions]]
+name = "fire"
+inputs = ["fire"]
+
+[[actions]]
+name = "up_fire"
+inputs = ["fire"]
+axes = { roll_y = -4 }
+
+[[actions]]
+name = "down_fire"
+inputs = ["fire"]
+axes = { roll_y = 4 }
+
+[[actions]]
+name = "left_fire"
+inputs = ["fire"]
+axes = { roll_x = 4 }
+
+[[actions]]
+name = "right_fire"
+inputs = ["fire"]
+axes = { roll_x = -4 }
+
+[ram]
+# Score P1: six BCD digits, two to a byte, in every other byte (player 2's lie between).
+score = { sum = [{ address = 0x00A8, encoding = "bcd" }, { address = 0x00AA, encoding = "bcd", weight = 100 }, { address = 0x00AC, encoding = "bcd", weight = 10000 }] }
+# Lives including the one in play: the shooters left in reserve, plus one until the game is
+# over. Both change when the next life starts or the game ends, after the explosion.
+lives = { sum = [{ address = 0x00A5 }, { address = 0x0086, mask = 0x01, complement = 1 }] }
+attract = { address = 0x0086, mask = 0x01 }
+credits = { address = 0x00C8 }
+# Counts down to the next life after a death or the next centipede after a clear, 0 in play.
+# It waits while broken mushrooms are repaired (repairing is nonzero).
+pause_timer = { address = 0x0087 }
+repairing = { address = 0x00DB }
+# Centipede pieces alive: 12 at the start of every wave and life, however long the main
+# centipede is, because loose heads make up the rest.
+segments_left = { address = 0x0095 }
+# Pieces in the main centipede this wave, and its pixels per frame (+1 between waves).
+centipede_length = { address = 0x009B }
+centipede_speed = { address = 0x009D }
+# Set once a piece has reached the bottom row; new heads then come in from the sides.
+new_heads = { address = 0x0097, mask = 0x01 }
+new_head_timer = { address = 0x00A0 }
+# Mushrooms in the bottom 12 rows. Too few of them bring the flea.
+low_mushrooms = { address = 0x00D8 }
+
+# Positions are in pixels; x grows to the LEFT and y grows UP. Speeds (dx, dy) are signed
+# bytes, so 255 is -1.
+# 16 is a live shooter, 32-39 the explosion, then 40.
+player_look = { address = 0x0043 }
+player_x = { address = 0x0063 }
+player_y = { address = 0x0073 }
+# At rest the shot sits on the shooter, at player_y + 4.
+shot_x = { address = 0x0062 }
+shot_y = { address = 0x0072 }
+
+# One slot for the flea and the scorpion, which never come together. look: 28-31 flea,
+# 48-51 scorpion, 249-255 being shot. y is 248 while neither is there.
+visitor_look = { address = 0x0040 }
+visitor_x = { address = 0x0060 }
+visitor_y = { address = 0x0070 }
+visitor_dx = { address = 0x0050 }
+# Taken off y each frame: the flea falls at 2 or 3, and at 4 after its first hit.
+visitor_dy = { address = 0x0080 }
+
+# look: 20-27 in play, 248 waiting to come in, 182-184 the points it paid.
+spider_look = { address = 0x0041 }
+spider_x = { address = 0x0061 }
+spider_y = { address = 0x0071 }
+# Taken off x and y each frame. dx is 0 while it goes straight up and down.
+spider_dx = { address = 0x0051 }
+spider_dy = { address = 0x0081 }
+# Frames until it may turn, or until it comes in.
+spider_timer = { address = 0x00A1 }
+
+# The 12 centipede pieces. dead: slot empty, its other fields out of date. body: 1 for a
+# body piece, 0 for a head. diving: a head sent straight down by a poisoned mushroom.
+# dx is added to x and dy taken off y.
+[[ram_records]]
+name = "piece"
+base = 0x0034
+count = 12
+stride = 1
+fields = { dead = { offset = 0, mask = 0x80 }, body = { offset = 0, mask = 0x40 }, diving = { offset = 0, mask = 0x20 } }
+
+[[ram_records]]
+name = "piece"
+base = 0x0054
+count = 12
+stride = 1
+fields = { x = { offset = 0 } }
+
+[[ram_records]]
+name = "piece"
+base = 0x0064
+count = 12
+stride = 1
+fields = { y = { offset = 0 } }
+
+[[ram_records]]
+name = "piece"
+base = 0x0044
+count = 12
+stride = 1
+fields = { dx = { offset = 0 } }
+
+[[ram_records]]
+name = "piece"
+base = 0x0074
+count = 12
+stride = 1
+fields = { dy = { offset = 0 } }
+
+# The mushrooms, from the tilemap: 30 columns from the left, rows counted up from the bottom.
+# 0 is empty, 12-15 a mushroom that takes 1-4 more shots, 8-11 the same but poisoned.
+# Column c is at x = 247 - 8c to 240 - 8c and row r at y = 8r. Rows 0, 1 and 31 never
+# hold a mushroom; row 31 is the score.
+[[ram_records]]
+name = "col"
+base = 0x0400
+count = 30
+stride = 32
+
+[ram_records.fields]
+row_2 = { offset = 2, mask = 0x0F }
+row_3 = { offset = 3, mask = 0x0F }
+row_4 = { offset = 4, mask = 0x0F }
+row_5 = { offset = 5, mask = 0x0F }
+row_6 = { offset = 6, mask = 0x0F }
+row_7 = { offset = 7, mask = 0x0F }
+row_8 = { offset = 8, mask = 0x0F }
+row_9 = { offset = 9, mask = 0x0F }
+row_10 = { offset = 10, mask = 0x0F }
+row_11 = { offset = 11, mask = 0x0F }
+row_12 = { offset = 12, mask = 0x0F }
+row_13 = { offset = 13, mask = 0x0F }
+row_14 = { offset = 14, mask = 0x0F }
+row_15 = { offset = 15, mask = 0x0F }
+row_16 = { offset = 16, mask = 0x0F }
+row_17 = { offset = 17, mask = 0x0F }
+row_18 = { offset = 18, mask = 0x0F }
+row_19 = { offset = 19, mask = 0x0F }
+row_20 = { offset = 20, mask = 0x0F }
+row_21 = { offset = 21, mask = 0x0F }
+row_22 = { offset = 22, mask = 0x0F }
+row_23 = { offset = 23, mask = 0x0F }
+row_24 = { offset = 24, mask = 0x0F }
+row_25 = { offset = 25, mask = 0x0F }
+row_26 = { offset = 26, mask = 0x0F }
+row_27 = { offset = 27, mask = 0x0F }
+row_28 = { offset = 28, mask = 0x0F }
+row_29 = { offset = 29, mask = 0x0F }
+row_30 = { offset = 30, mask = 0x0F }
+
+# The game keeps no wave number, so the env counts the waves itself.
+[counters]
+level = { field = "segments_left", op = "==", value = 0 }
+
+[reward]
+# Starting weights, not tuned by training. The score pays 1 for a mushroom, 10 for a body
+# piece, 100 for a head, 200 for the flea, 300, 600 or 900 for the spider (more when it is
+# closer), 1000 for the scorpion, and 5 for each broken or poisoned mushroom repaired after a
+# death, so a death can pay some points next to its penalty.
+score_scale = 1.0
+death_penalty = -500.0
+level_clear_bonus = 1000.0
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0

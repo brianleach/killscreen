@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +39,32 @@ class GameDefError(ValueError):
 
 
 @dataclass(frozen=True)
+class TotalByField:
+    """A total that depends on another field: `values` by that field, counted from 0."""
+
+    field: str
+    values: tuple[int, ...]
+    # Past the end of `values`, the last `repeat` of them come round again.
+    repeat: int
+
+    def at(self, index: int) -> int:
+        past = index - len(self.values)
+        return self.values[index if past < 0 else past % self.repeat - self.repeat]
+
+
+@dataclass(frozen=True)
 class FieldSpec:
     address: int
     size: int = 1
     encoding: str = "binary"
     order: str = "little"
-    complement: int | None = None
+    # The field is this minus what is in RAM. GameDef.decode_state applies a TotalByField.
+    complement: int | TotalByField | None = None
     # Keeps only these bits, moved down so that the lowest one kept is bit 0.
     mask: int | None = None
+    # Added to the stored number, which wraps at the field's size: with 1, a count that ends
+    # by going below zero (0xFF) reads 0 instead.
+    add: int = 0
 
     def read_specs(self) -> list[tuple[int, int]]:
         return [(self.address + i, 1) for i in range(self.size)]
@@ -62,10 +81,34 @@ class FieldSpec:
             value = 0
             for b in ordered:
                 value = (value << 8) | b
+            if self.add:
+                value = (value + self.add) % 256**self.size
         if self.mask is not None:
             value = (value & self.mask) // (self.mask & -self.mask)
-        if self.complement is not None:
+        if self.complement is not None and not isinstance(self.complement, TotalByField):
             value = self.complement - value
+        return value
+
+
+@dataclass(frozen=True)
+class SumSpec:
+    """A value the game keeps in pieces: each piece times its weight, added up."""
+
+    parts: tuple[tuple[FieldSpec, int], ...]
+
+    @property
+    def size(self) -> int:
+        return sum(field.size for field, _ in self.parts)
+
+    def read_specs(self) -> list[tuple[int, int]]:
+        return [spec for field, _ in self.parts for spec in field.read_specs()]
+
+    def decode(self, raw: Sequence[int]) -> int:
+        value = 0
+        pos = 0
+        for field, weight in self.parts:
+            value += weight * field.decode(raw[pos : pos + field.size])
+            pos += field.size
         return value
 
 
@@ -82,6 +125,8 @@ class GhostSpec:
 class ActionSpec:
     name: str
     inputs: tuple[str, ...]
+    # Counts per frame to turn each analog axis by, for as long as the action is held.
+    axes: tuple[tuple[str, int], ...]
 
 
 @dataclass(frozen=True)
@@ -91,6 +136,9 @@ class StartSpec:
     coin_gap_frames: int = 0
     start_frames: int = 0
     ready_frames: int = 0
+    # The env's random start delay is spent before the start press instead of after it,
+    # for games that are live at once and set up differently from one frame to the next.
+    delay_before_start: bool = False
 
 
 @dataclass(frozen=True)
@@ -188,12 +236,17 @@ class GameDef:
     level_offset: int
     inputs: dict[str, tuple[str, str]]
     actions: tuple[ActionSpec, ...]
-    ram: dict[str, FieldSpec]
+    ram: dict[str, FieldSpec | SumSpec]
     ghosts: tuple[GhostSpec, ...]
     start: StartSpec
     reward: RewardSpec
     done: tuple[DoneCondition, ...]
     blank_roms: tuple[BlankRom, ...]
+    axes: dict[str, tuple[str, str]]
+    # State keys KillscreenEnv adds: how often each condition has become true since reset.
+    counters: dict[str, DoneCondition]
+    # The machine no longer runs the game: KillscreenEnv ends the episode without reading on.
+    broken: tuple[DoneCondition, ...]
     text: TextSpec | None = None
     practice: PracticeSpec | None = None
     # When all of these hold the player can act; for KillscreenEnv(until_ready=True).
@@ -205,10 +258,11 @@ class GameDef:
     def action_input_string(self, action: str) -> str:
         for spec in self.actions:
             if spec.name == action:
-                return "+".join(spec.inputs) if spec.inputs else "noop"
+                tokens = [*spec.inputs, *(f"{axis}:{turn}" for axis, turn in spec.axes)]
+                return "+".join(tokens) or "noop"
         raise KeyError(f"unknown action {action!r}")
 
-    def _layout(self) -> list[tuple[str, FieldSpec]]:
+    def _layout(self) -> list[tuple[str, FieldSpec | SumSpec]]:
         layout = list(self.ram.items())
         for g in self.ghosts:
             layout.append((f"{g.name}_x", g.x))
@@ -218,7 +272,7 @@ class GameDef:
                 layout.append((f"{g.name}_frightened", g.frightened))
         return layout
 
-    def state_fields(self) -> list[tuple[str, FieldSpec]]:
+    def state_fields(self) -> list[tuple[str, FieldSpec | SumSpec]]:
         return self._layout()
 
     def state_keys(self) -> list[str]:
@@ -244,7 +298,18 @@ class GameDef:
             raw = values[pos : pos + field.size]
             pos += field.size
             state[key] = field.decode(raw)
+        for key, total in self._totals:
+            state[key] = total.at(state[total.field]) - state[key]
         return state
+
+    @cached_property
+    def _totals(self) -> tuple[tuple[str, TotalByField], ...]:
+        """Found once: decode_state runs every step, mostly for games that have none."""
+        return tuple(
+            (key, field.complement)
+            for key, field in self.ram.items()
+            if isinstance(field, FieldSpec) and isinstance(field.complement, TotalByField)
+        )
 
     def is_done(self, state: dict[str, int]) -> bool:
         return any(cond.is_done(state) for cond in self.done)
@@ -257,10 +322,27 @@ def _fail(path: Path, msg: str) -> GameDefError:
     return GameDefError(f"{path}: {msg}")
 
 
+def _parse_total(path: Path, where: str, table: dict[str, Any]) -> TotalByField:
+    if set(table) != {"field", "values", "repeat"}:
+        raise _fail(path, f"{where} must have field, values and repeat")
+    field, values, repeat = table["field"], table["values"], table["repeat"]
+    if not isinstance(field, str):
+        raise _fail(path, f"{where}.field must be a string")
+    if (
+        not isinstance(values, list)
+        or not values
+        or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in values)
+    ):
+        raise _fail(path, f"{where}.values must be a list of non-negative integers")
+    if not isinstance(repeat, int) or isinstance(repeat, bool) or not 1 <= repeat <= len(values):
+        raise _fail(path, f"{where}.repeat must be an integer in 1..{len(values)}")
+    return TotalByField(field, tuple(values), repeat)
+
+
 def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
     if not isinstance(table, dict):
         raise _fail(path, f"{where} must be a table")
-    unknown = set(table) - {"address", "size", "encoding", "order", "complement", "mask"}
+    unknown = set(table) - {"address", "size", "encoding", "order", "complement", "mask", "add"}
     if unknown:
         raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
     address = table.get("address")
@@ -286,6 +368,11 @@ def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
             raise _fail(path, f"{where}.mask does not work with bcd")
         if not isinstance(mask, int) or isinstance(mask, bool) or not 0 < mask < 256**size:
             raise _fail(path, f"{where}.mask must be a positive integer that fits the size")
+    add = table.get("add", 0)
+    if not isinstance(add, int) or isinstance(add, bool) or not 0 <= add < 256**size:
+        raise _fail(path, f"{where}.add must be a non-negative integer that fits the size")
+    if add and (encoding == "bcd" or mask is not None):
+        raise _fail(path, f"{where}.add does not work with bcd or mask")
     return FieldSpec(
         address=address,
         size=size,
@@ -293,7 +380,60 @@ def _parse_field(path: Path, where: str, table: Any) -> FieldSpec:
         order=order,
         complement=complement,
         mask=mask,
+        add=add,
     )
+
+
+def _parse_ram(path: Path, where: str, table: Any) -> FieldSpec | SumSpec:
+    if isinstance(table, dict) and isinstance(table.get("complement"), dict):
+        total = _parse_total(path, f"{where}.complement", table["complement"])
+        rest = {k: v for k, v in table.items() if k != "complement"}
+        return replace(_parse_field(path, where, rest), complement=total)
+    if not isinstance(table, dict) or "sum" not in table:
+        return _parse_field(path, where, table)
+    if set(table) != {"sum"}:
+        raise _fail(path, f"{where} takes no other keys next to sum")
+    if not isinstance(table["sum"], list) or not table["sum"]:
+        raise _fail(path, f"{where}.sum must be a non-empty array")
+    parts = []
+    for i, entry in enumerate(table["sum"]):
+        if not isinstance(entry, dict):
+            raise _fail(path, f"{where}.sum[{i}] must be a table")
+        weight = entry.get("weight", 1)
+        if not isinstance(weight, int) or isinstance(weight, bool) or weight < 1:
+            raise _fail(path, f"{where}.sum[{i}].weight must be a positive integer")
+        rest = {k: v for k, v in entry.items() if k != "weight"}
+        parts.append((_parse_field(path, f"{where}.sum[{i}]", rest), weight))
+    return SumSpec(tuple(parts))
+
+
+def _parse_ports(path: Path, section: str, table: Any) -> dict[str, tuple[str, str]]:
+    if not isinstance(table, dict):
+        raise _fail(path, f"[{section}] must be a table")
+    for token, spec in table.items():
+        if (
+            not isinstance(spec, list)
+            or len(spec) != 2
+            or not all(isinstance(s, str) for s in spec)
+        ):
+            raise _fail(path, f"[{section}].{token} must be [port, field]")
+    return {token: (port, name) for token, (port, name) in table.items()}
+
+
+def _parse_condition(path: Path, where: str, entry: Any, state_keys: set[str]) -> DoneCondition:
+    if not isinstance(entry, dict):
+        raise _fail(path, f"{where} must be a table")
+    unknown = set(entry) - {"field", "op", "value"}
+    if unknown:
+        raise _fail(path, f"{where} has unknown keys: {sorted(unknown)}")
+    if entry.get("field") not in state_keys:
+        raise _fail(path, f"{where}.field {entry.get('field')!r} is not a RAM field")
+    if entry.get("op") not in _OPS:
+        raise _fail(path, f"{where}.op must be one of {sorted(_OPS)}")
+    value = entry.get("value")
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise _fail(path, f"{where}.value must be an integer")
+    return DoneCondition(**entry)
 
 
 def load_game(path: str | Path) -> GameDef:
@@ -329,18 +469,10 @@ def load_game(path: str | Path) -> GameDef:
     if unknown:
         raise _fail(path, f"[game] has unknown keys: {sorted(unknown)}")
 
-    inputs_raw = raw.get("inputs", {})
-    if not isinstance(inputs_raw, dict):
-        raise _fail(path, "[inputs] must be a table")
-    inputs: dict[str, tuple[str, str]] = {}
-    for token, spec in inputs_raw.items():
-        if (
-            not isinstance(spec, list)
-            or len(spec) != 2
-            or not all(isinstance(s, str) for s in spec)
-        ):
-            raise _fail(path, f"[inputs].{token} must be [port, field]")
-        inputs[token] = (spec[0], spec[1])
+    inputs = _parse_ports(path, "inputs", raw.get("inputs", {}))
+    axes = _parse_ports(path, "axes", raw.get("axes", {}))
+    if set(inputs) & set(axes):
+        raise _fail(path, f"in both [inputs] and [axes]: {sorted(set(inputs) & set(axes))}")
 
     actions_raw = raw.get("actions")
     if not isinstance(actions_raw, list) or not actions_raw:
@@ -362,15 +494,23 @@ def load_game(path: str | Path) -> GameDef:
         for token in tokens:
             if token not in inputs:
                 raise _fail(path, f"action {action_name!r} uses unknown input {token!r}")
-        unknown = set(entry) - {"name", "inputs"}
+        turns = entry.get("axes", {})
+        if not isinstance(turns, dict):
+            raise _fail(path, f"actions[{i}].axes must be a table")
+        for axis, turn in turns.items():
+            if axis not in axes:
+                raise _fail(path, f"action {action_name!r} uses unknown axis {axis!r}")
+            if not isinstance(turn, int) or isinstance(turn, bool) or turn == 0:
+                raise _fail(path, f"actions[{i}].axes.{axis} must be a nonzero integer")
+        unknown = set(entry) - {"name", "inputs", "axes"}
         if unknown:
             raise _fail(path, f"actions[{i}] has unknown keys: {sorted(unknown)}")
-        actions.append(ActionSpec(name=action_name, inputs=tuple(tokens)))
+        actions.append(ActionSpec(action_name, tuple(tokens), tuple(turns.items())))
 
     ram_raw = raw.get("ram")
     if not isinstance(ram_raw, dict) or not ram_raw:
         raise _fail(path, "missing [ram] table")
-    ram = {key: _parse_field(path, f"ram.{key}", val) for key, val in ram_raw.items()}
+    ram = {key: _parse_ram(path, f"ram.{key}", val) for key, val in ram_raw.items()}
 
     # Record arrays: count copies of a struct at base + i * stride. Expands to
     # ram fields named <name>_<index>_<field>.
@@ -409,9 +549,13 @@ def load_game(path: str | Path) -> GameDef:
             for idx in range(count):
                 spec = {k: v for k, v in ftable.items() if k != "offset"}
                 spec["address"] = base + idx * stride + offset
-                ram[f"{rname}_{idx}_{fname}"] = _parse_field(
-                    path, f"{where}[{idx}].{fname}", spec
-                )
+                ram[f"{rname}_{idx}_{fname}"] = _parse_field(path, f"{where}[{idx}].{fname}", spec)
+
+    for key, field in ram.items():
+        if isinstance(field, FieldSpec) and isinstance(field.complement, TotalByField):
+            by = ram.get(field.complement.field)
+            if not isinstance(by, FieldSpec) or isinstance(by.complement, TotalByField):
+                raise _fail(path, f"ram.{key}.complement.field must be a plain RAM field")
 
     ghosts_raw = raw.get("ghosts", [])
     if not isinstance(ghosts_raw, list):
@@ -454,10 +598,15 @@ def load_game(path: str | Path) -> GameDef:
         "coin_gap_frames",
         "start_frames",
         "ready_frames",
+        "delay_before_start",
     }
     if unknown:
         raise _fail(path, f"[start] has unknown keys: {sorted(unknown)}")
     for key, value in start_raw.items():
+        if key == "delay_before_start":
+            if not isinstance(value, bool):
+                raise _fail(path, f"[start].{key} must be true or false")
+            continue
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise _fail(path, f"[start].{key} must be a non-negative integer")
     start = StartSpec(**start_raw)
@@ -477,15 +626,36 @@ def load_game(path: str | Path) -> GameDef:
             raise _fail(path, f"[reward].{key} must be a number")
     reward = RewardSpec(**reward_raw)
 
+    done_raw = raw.get("done", [])
+    if not isinstance(done_raw, list):
+        raise _fail(path, "[[done]] must be an array")
     state_keys = set(ram) | {
         f"{g.name}_{attr}" for g in ghosts for attr in ("x", "y", "state", "frightened")
     }
     if reward.potential_field is not None and reward.potential_field not in state_keys:
-        raise _fail(
-            path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field"
+        raise _fail(path, f"[reward].potential_field {reward.potential_field!r} is not a RAM field")
+    done = [
+        _parse_condition(path, f"done[{i}]", entry, state_keys) for i, entry in enumerate(done_raw)
+    ]
+    several: dict[str, tuple[DoneCondition, ...]] = {}
+    for key in ("broken", "ready"):
+        entries = raw.get(key, [])
+        if not isinstance(entries, list):
+            raise _fail(path, f"[[{key}]] must be an array")
+        several[key] = tuple(
+            _parse_condition(path, f"{key}[{i}]", entry, state_keys)
+            for i, entry in enumerate(entries)
         )
-    done = _parse_conditions(path, "done", raw.get("done", []), state_keys)
-    ready = _parse_conditions(path, "ready", raw.get("ready", []), state_keys)
+    counters_raw = raw.get("counters", {})
+    if not isinstance(counters_raw, dict):
+        raise _fail(path, "[counters] must be a table")
+    repeated = sorted(set(counters_raw) & state_keys)
+    if repeated:
+        raise _fail(path, f"[counters] repeats RAM fields: {repeated}")
+    counters = {
+        key: _parse_condition(path, f"counters.{key}", entry, state_keys)
+        for key, entry in counters_raw.items()
+    }
 
     text = _parse_text(path, raw.get("text"), [g.name for g in ghosts])
     practice = _parse_practice(path, raw.get("practice"), state_keys)
@@ -503,37 +673,15 @@ def load_game(path: str | Path) -> GameDef:
         ghosts=tuple(ghosts),
         start=start,
         reward=reward,
-        done=done,
+        done=tuple(done),
         blank_roms=_parse_blank_roms(path, raw.get("blank_roms", [])),
+        axes=axes,
+        counters=counters,
+        broken=several["broken"],
         text=text,
         practice=practice,
-        ready=ready,
+        ready=several["ready"],
     )
-
-
-def _parse_conditions(
-    path: Path, where: str, raw: Any, state_keys: set[str]
-) -> tuple[DoneCondition, ...]:
-    if not isinstance(raw, list):
-        raise _fail(path, f"[[{where}]] must be an array")
-    conditions = []
-    for i, entry in enumerate(raw):
-        if not isinstance(entry, dict):
-            raise _fail(path, f"{where}[{i}] must be a table")
-        unknown = set(entry) - {"field", "op", "value"}
-        if unknown:
-            raise _fail(path, f"{where}[{i}] has unknown keys: {sorted(unknown)}")
-        field_name = entry.get("field")
-        if field_name not in state_keys:
-            raise _fail(path, f"{where}[{i}].field {field_name!r} is not a RAM field")
-        op = entry.get("op")
-        if op not in _OPS:
-            raise _fail(path, f"{where}[{i}].op must be one of {sorted(_OPS)}")
-        value = entry.get("value")
-        if not isinstance(value, int) or isinstance(value, bool):
-            raise _fail(path, f"{where}[{i}].value must be an integer")
-        conditions.append(DoneCondition(field=field_name, op=op, value=value))
-    return tuple(conditions)
 
 
 def _parse_blank_roms(path: Path, raw: Any) -> tuple[BlankRom, ...]:

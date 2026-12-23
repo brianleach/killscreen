@@ -15,9 +15,10 @@ from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
 
-from killscreen.env import resolve_game
+from killscreen.env import resolve_game, view_timing
 from killscreen.eval import (
     checkpoint_policy,
+    env_settings,
     evaluate_policy,
     parse_seeds,
     random_policy,
@@ -36,7 +37,7 @@ def _eval_seeds(job: tuple) -> list[dict]:
     from killscreen.eval import checkpoint_policy, random_policy, run_episode
     from killscreen.ppo import load_checkpoint
 
-    policy, seeds, game, env_kwargs, max_steps = job
+    policy, seeds, game, env_kwargs, limits = job
     if policy == "random":
         game_def = resolve_game(game)
         policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
@@ -46,7 +47,7 @@ def _eval_seeds(job: tuple) -> list[dict]:
         policy_factory = lambda seed: checkpoint_policy(model, device="cpu")  # noqa: E731
     env = KillscreenEnv(game, **env_kwargs)
     try:
-        return [run_episode(env, policy_factory(seed), seed, max_steps=max_steps) for seed in seeds]
+        return [run_episode(env, policy_factory(seed), seed, **limits) for seed in seeds]
     finally:
         env.close()
 
@@ -59,6 +60,7 @@ def main() -> None:
     parser.add_argument("--sticky-action-prob", type=float, default=0.0)
     parser.add_argument("--start-delay-max-frames", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10_000)
+    parser.add_argument("--stop-after-level", type=int, help="end a game once this is cleared")
     parser.add_argument("--workers", type=int, default=1, help="parallel envs (no video)")
     parser.add_argument(
         "--video", default=None, help="mp4 output path (first seed or --video-seed)"
@@ -67,9 +69,11 @@ def main() -> None:
     parser.add_argument("--out", default=None, help="optional JSON summary path")
     # Used only for the random policy; checkpoints carry their own env settings.
     parser.add_argument(
-        "--obs-mode", default="pixels+ram", choices=["pixels", "pixels+ram", "maze", "dkong"]
+        "--obs-mode",
+        default="pixels+ram",
+        choices=["pixels", "pixels+ram", "maze", "dkong", "frogger"],
     )
-    parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")
     args = parser.parse_args()
@@ -82,35 +86,30 @@ def main() -> None:
         policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
         env_kwargs = {
             "obs_mode": args.obs_mode,
-            "frame_skip": args.frame_skip,
             "stack_frames": args.stack_frames,
             "obs_size": (obs_h, obs_w),
+            **view_timing(args.obs_mode),
         }
+        if args.frame_skip:
+            env_kwargs["frame_skip"] = args.frame_skip
         label = "random"
     else:
         device = auto_device()
         model, meta = load_checkpoint(args.policy, device=device)
         policy_factory = lambda seed: checkpoint_policy(model, device=device)  # noqa: E731
-        env_kwargs = {
-            "obs_mode": meta["obs_mode"],
-            "frame_skip": meta["frame_skip"],
-            "stack_frames": meta["stack_frames"],
-            "obs_size": tuple(meta["obs_size"]),
-            "downscale": meta["downscale"],
-        }
+        env_kwargs = env_settings(meta)
         label = args.policy
     env_kwargs.update(
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
     )
 
+    limits = {"max_steps": args.max_steps, "stop_after_level": args.stop_after_level}
     if args.workers > 1:
         if args.video:
             raise SystemExit("--video needs --workers 1")
         chunks = [seeds[i :: args.workers] for i in range(args.workers)]
-        jobs = [
-            (args.policy, chunk, args.game, env_kwargs, args.max_steps) for chunk in chunks if chunk
-        ]
+        jobs = [(args.policy, chunk, args.game, env_kwargs, limits) for chunk in chunks if chunk]
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
             episodes = [episode for group in pool.map(_eval_seeds, jobs) for episode in group]
         episodes.sort(key=lambda e: e["seed"])
@@ -121,7 +120,7 @@ def main() -> None:
             args.game,
             policy_factory,
             seeds,
-            max_steps=args.max_steps,
+            **limits,
             video_path=args.video,
             video_seed=args.video_seed,
             **env_kwargs,
@@ -145,10 +144,14 @@ def main() -> None:
     )
     print(
         f"level 1 cleared {summary['level1_clears']}/{len(seeds)}  "
-        f"level 2 with 2+ lives {summary['two_plus_lives']}  "
+        f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
         f"clean level 1 {summary['clean_level1']}  "
         f"level 2 cleared {summary['level2_clears']}"
     )
+    by_level = ", ".join(f"{n}: {games}" for n, games in summary["level_clears"].items())
+    print(f"games that cleared each level  {by_level or 'none'}")
+    if summary["frogs_lost"]:
+        print(f"frogs lost  {summary['frogs_lost']}")
     if (
         summary["mean_max_height"]
         or summary["mean_ladder_steps"]

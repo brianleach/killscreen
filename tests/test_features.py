@@ -78,6 +78,27 @@ def test_a_ghost_moving_away_must_go_round_to_come_back():
     assert view.observe(_state(pacman=(2, 0), blinky=(7, 0)), vram)[LEFT][8] < moved
 
 
+def test_the_view_follows_a_level_to_another_maze():
+    first = _vram([" ....", "#####", "#####"])
+    second = _vram(["#####", " ....", "####."])
+    ready = _vram(["#####", " .#..", "####."])
+    empty = _vram(["     ", "     ", "     "])
+    here = _state(pacman=(1, 1)) | {"level": 1}
+    view = MazeView(GAME, first)
+    view.observe(_state(pacman=(1, 0)), first)
+    # A board without dots changes nothing; one that has them does, before and after the
+    # text over part of its floor goes away.
+    view.observe(here, empty)
+    assert view.number.keys() == MazeView(GAME, first).number.keys()
+    for vram in (ready, second):
+        seen = view.observe(here, vram)
+        assert np.array_equal(seen, MazeView(GAME, vram).observe(here, vram))
+    assert seen[LEFT][7] == pytest.approx(5 / 30)
+    # The text coming back, as after a lost life, does not cut the maze in two.
+    view.observe(here, ready)
+    assert view.number.keys() == MazeView(GAME, second).number.keys()
+
+
 def test_the_maze_view_needs_a_tilemap():
     with pytest.raises(ValueError, match=r"no \[text\] section"):
         KillscreenEnv("dkong", obs_mode="maze")

@@ -1,0 +1,190 @@
+# Ms. Pac-Man (MAME set `mspacman`).
+# An add-on board patches the Pac-Man program, so most of the RAM map is Pac-Man's. Every
+# address below was checked again on this set through the bridge, on MAME 0.289, against the
+# screen or by its effect in play.
+# How: score against the digits on the screen, and the ghosts' place, colour, flashing and eyes
+# against the pixels, through two whole games that ended on levels 4 and 3; the player and the
+# fruit against the pixels over 1,100 frames; each fruit's worth by moving it onto the player;
+# the mazes by setting the dot count to clear levels 1-23.
+# Work RAM is 0x4C00-0x4FEF; video RAM 0x4000-0x43FF.
+#
+# Left out because a player cannot see them: the scatter/chase phase (0x4DC1) and its clock
+# (0x4DC2, two bytes), and the random corners that draw Blinky and Pinky while it is scatter.
+# These come from notes on the game's code and were not checked again here.
+
+schema_version = 1
+
+[game]
+name = "mspacman"
+mame_set = "mspacman"
+display_name = "Ms. Pac-Man"
+# Native frame is 288x224 landscape; rotate 90 degrees clockwise to upright.
+screen_rotation = 90
+# Level RAM is 0-based; the displayed level is raw + 1.
+level_offset = 1
+
+[start]
+boot_frames = 360
+coin_frames = 10
+coin_gap_frames = 20
+start_frames = 10
+# Live play (level_substate == 3) begins 249 frames after the start press ends.
+ready_frames = 250
+
+[inputs]
+up = [":IN0", "P1 Up"]
+down = [":IN0", "P1 Down"]
+left = [":IN0", "P1 Left"]
+right = [":IN0", "P1 Right"]
+coin = [":IN0", "Coin 1"]
+start = [":IN1", "1 Player Start"]
+
+[[actions]]
+name = "noop"
+
+[[actions]]
+name = "up"
+inputs = ["up"]
+
+[[actions]]
+name = "down"
+inputs = ["down"]
+
+[[actions]]
+name = "left"
+inputs = ["left"]
+
+[[actions]]
+name = "right"
+inputs = ["right"]
+
+[ram]
+# Score P1: 3 bytes packed BCD, little-endian; equal to the digits on the screen.
+score = { address = 0x4E80, size = 3, encoding = "bcd", order = "little" }
+# Lives including the one in play: 3 at the start, one more at 10,000 points, 0 after the
+# last death.
+lives = { address = 0x4E14 }
+# 0-based level index.
+level = { address = 0x4E13 }
+# Dots and energizers eaten on this level. Back to 0 in the frame `level` goes up.
+dots_eaten = { address = 0x4E0E }
+# The four mazes have 224, 244, 242 and 238 dots and energizers. Levels 1-2 use the first,
+# 3-5 the second, 6-9 the third, 10-13 the fourth; then the third and the fourth take turns,
+# four levels each.
+dots_remaining = { address = 0x4E0E, complement = { field = "level", values = [224, 224, 244, 244, 244, 242, 242, 242, 242, 238, 238, 238, 238], repeat = 8 } }
+# Pixel positions. x increases moving LEFT and y increases moving DOWN: the middle of a
+# sprite is at screen x = 240 - x and y = y + 16. The screen runs two frames behind.
+pacman_x = { address = 0x4D09 }
+pacman_y = { address = 0x4D08 }
+# Way she faces: 0 right, 1 down, 2 left, 3 up.
+pacman_dir = { address = 0x4D30 }
+# The way each ghost is moving, numbered the same.
+blinky_dir = { address = 0x4D28 }
+pinky_dir = { address = 0x4D29 }
+inky_dir = { address = 0x4D2A }
+clyde_dir = { address = 0x4D2B }
+# The moving fruit, twice a level, from 64 and 176 dots. It comes in and leaves by a side
+# tunnel, unless it is eaten, a life is lost or the level is cleared. 0 when there is none,
+# whatever fruit_x and fruit_y hold. 6-12 are worth 100, 200, 500, 700, 1000, 2000 and 5000:
+# one each on levels 1-7, and from level 8 the kind varies (200, 700, 1000 and
+# 2000 seen).
+fruit = { address = 0x4DD4 }
+fruit_x = { address = 0x4DD3 }
+fruit_y = { address = 0x4DD2 }
+# Frightened timer, u16 LE, counts down by 2 per frame; 0 = not frightened. First read
+# at 718-719, 598, 478 and 358-359 on levels 1-4.
+energizer_timer = { address = 0x4DCB, size = 2 }
+# Nonzero while she is dying: the number of the ghost that caught her (1-3 seen),
+# then 5-16.
+death_flag = { address = 0x4DA5 }
+# Ghosts eaten during the current energizer, 0..4.
+ghosts_eaten = { address = 0x4DD0 }
+# Main state: 1 attract, 2 coined, 3 game playing. Gate gameplay signals on this.
+game_state = { address = 0x4E00 }
+# 3 live play (and the death animation); 4-10 after a death, 7 after the last one; 12-31
+# the level-clear flash; 32-33 an intermission, after levels 2, 5, 9, 13 and 17; 34-36 the next
+# level being drawn, READY!, then 3.
+level_substate = { address = 0x4E04 }
+# Credits, packed BCD.
+credits = { address = 0x4E6E, encoding = "bcd" }
+
+[[ghosts]]
+name = "blinky"
+x = { address = 0x4D01 }
+y = { address = 0x4D00 }
+# 0 alive, 1 eyes returning, 2 eyes going down into the house, 3 eyes to a side place there.
+state = { address = 0x4DAC }
+# 1 while frightened (stays 1 while eyes; edible only when frightened == 1 and state == 0).
+frightened = { address = 0x4DA7 }
+
+[[ghosts]]
+name = "pinky"
+x = { address = 0x4D03 }
+y = { address = 0x4D02 }
+state = { address = 0x4DAD }
+frightened = { address = 0x4DA8 }
+
+[[ghosts]]
+name = "inky"
+x = { address = 0x4D05 }
+y = { address = 0x4D04 }
+state = { address = 0x4DAE }
+frightened = { address = 0x4DA9 }
+
+[[ghosts]]
+name = "clyde"
+x = { address = 0x4D07 }
+y = { address = 0x4D06 }
+state = { address = 0x4DAF }
+frightened = { address = 0x4DAA }
+
+[reward]
+# Pac-Man's starting weights, not tuned here. The score pays 10 for a dot, 50 for an
+# energizer, 200 to 1600 for a ghost and the fruit's worth.
+score_scale = 1.0
+death_penalty = -200.0
+level_clear_bonus = 500.0
+
+[practice]
+# As for Pac-Man: training can start episodes from states saved as the board empties.
+field = "dots_remaining"
+save_at = [80, 50, 30, 20, 10]
+
+[[done]]
+field = "lives"
+op = "=="
+value = 0
+
+# The machine restarts some time after level 133 and its memory test then fills RAM with
+# nonsense, which the step that sees this has already read. The episode ends on the state of
+# the step before, with no reward.
+[[broken]]
+field = "game_state"
+op = "!="
+value = 3
+
+[text]
+# Tilemap for the text and maze views and the planner. The tile numbers and the layout are
+# Pac-Man's in all four mazes: 28 columns x 32 rows at 0x4040, column-major. READY! and
+# GAME OVER are written over the floor below the house and read as walls while they show.
+grid_address = 0x4040
+grid_stride = 32
+grid_width = 28
+grid_height = 31
+grid_row_offset = 1
+dot_tile = 0x10
+dot_glyph = "."
+energizer_tile = 0x14
+energizer_glyph = "o"
+empty_tile = 0x40
+# Ghost-house interior tiles render as empty floor, not walls.
+extra_empty_tiles = [0xfc, 0xfd]
+empty_glyph = " "
+wall_glyph = "#"
+pacman_glyph = "@"
+ghost_glyphs = { blinky = "B", pinky = "P", inky = "I", clyde = "C" }
+eyes_glyph = "x"
+frightened_lowercase = true
+# grid col = (pixel_x >> 3) + tile_x_offset, grid row = (pixel_y >> 3) + tile_y_offset
+tile_x_offset = -2
+tile_y_offset = -1

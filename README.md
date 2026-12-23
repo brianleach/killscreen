@@ -9,7 +9,14 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
-Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/)
+The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
+agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
+[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-planner-and-agent),
+[Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
+to play, with nothing trained on them.
+
+Results at a glance: [brianleach.github.io/killscreen](https://brianleach.github.io/killscreen/),
+with a page for each game. The site is plain HTML in `docs/`.
 
 The name comes from the kill screen: the point where the original games break
 (level 256 in Pac-Man, level 22 in Donkey Kong). The benchmark question is "how
@@ -42,7 +49,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 296 tests; some need the ROMs or torch
+uv run pytest                          # 501 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -57,7 +64,8 @@ uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --s
 ```
 
 `eval_policy.py` also prints the level-lives counts used in the Pac-Man results
-(`level 1 cleared`, `level 2 with 2+ lives`, `clean level 1`, `level 2 cleared`),
+(`level 1 cleared`, `with at least 2 of the starting lives left`, `clean level 1`,
+`level 2 cleared`),
 level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
 --max-steps 30000 --workers 26`.
@@ -100,7 +108,8 @@ Examples come from the ROM, so keep them out of the repository too.
 RAM and the tilemap: for each direction, how far the nearest dot, energizer and ghost
 are along the corridors and how much room Pac-Man can reach before a ghost does.
 `train_ppo.py` and `eval_policy.py` accept it. `obs_mode="dkong"` does the same for
-Donkey Kong's first screen (see [Donkey Kong](#donkey-kong-second-game)).
+Donkey Kong's first screen, `obs_mode="rivets"` for the rivet screen that ends level 1, and
+`obs_mode="dkong+rivets"` gives both (see [Donkey Kong](#donkey-kong-second-game)).
 
 ## Architecture
 
@@ -112,7 +121,7 @@ killscreen.game.load_game -> GameDef
         |
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
-   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "qbert" | "text"
+   |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "frogger" | "qbert" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -124,6 +133,8 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
+scripts/join_nets.py             Donkey Kong: a barrel net and a rivet net as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
@@ -447,8 +458,9 @@ sequential gameplay evals.
 ## Donkey Kong (second game)
 
 The best agent clears the first screen in **79 of 100 games** it had never played: 59 with
-two or more lives left and 37 without losing one. The mark set before training was 60. It
-has not cleared level 1, which also needs the rivet screen; it has not been trained there.
+two or more lives left and 37 without losing one. The mark set before training was 60. A
+second net plays the rivet screen that ends level 1. Together they cleared level 1 in 49 of
+100 new games, one short of the mark of 50 (see [The rivet screen](#the-rivet-screen)).
 
 | agent | games | first screen cleared | two or more lives | no life lost |
 |---|---:|---:|---:|---:|
@@ -472,6 +484,69 @@ measured with the prototype's player, which gave the PPO agent 236 on the practi
   show which barrels will come down a ladder. With that hidden it cleared 41 of 48 games
   instead of 48, but copies trained on those games were no better.
 - **Most lives are lost at the ladder at x=91** on the fourth girder.
+
+### The rivet screen
+
+Level 1 is the barrels and then the rivets, where Mario takes eight rivets by walking over
+them while fireballs hunt him, and must jump the gaps they leave. One net plays the barrels
+(the agent above), another the rivets, saved as one checkpoint. On the final test, seeds
+30000-30099, run once:
+
+| | of 100 games |
+|---|---:|
+| reached the rivet screen | 76 |
+| cleared level 1 | **49** |
+| cleared the rivets without losing a life there | 27 |
+
+**The mark set beforehand was 50, so this missed it by one.** The same net cleared level 1 in
+61 of 100 and 115 of 200 games on the practice seeds, which helped pick it. On the final test
+82 lives were lost on the rivets: 62 to fireballs, 13 in gaps, 5 to the bonus timer, one off a
+floor end and one to Kong.
+
+The net copied a look-ahead planner for this screen and was then trained with PPO for 6M
+steps. The training ran from prototype scripts. The code here gives the same views, moves and
+rewards (checked on their recorded games), but no net has been trained with it yet, and it
+differs in two ways: it has no warm-up in which only the critic learns, and each life is an
+episode of its own.
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_5996544.pt \
+    --rivets checkpoints/dkong_rivets/rivets_best.pt --out checkpoints/dkong_level1.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level1.pt \
+    --seeds 92000-92019 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 20
+```
+
+A seed fixes only the first game of a MAME process, so give `--workers` as many as there are
+seeds to repeat the games one by one. `eval_policy.py` prints the level 1 clears. Its "clean"
+and "at least 2 of the starting lives" counts go by lives lost, because Donkey Kong hands out
+an extra life on the way.
+
+To train a rivet net, record games through both screens, copy them, save machine states from
+where the rivets start, and run PPO from those:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --seeds 120000-120159 --max-steps 6000 \
+    --out data/dkong_plans/level1 --workers 26
+uv run python scripts/pretrain.py --game dkong --rivet-screen \
+    --examples data/dkong_plans/level1 --holdout $(seq 120000 16 120159) \
+    --out checkpoints/teach/dkong_rivets.pt --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+uv run python scripts/save_arrivals.py --policy checkpoints/dkong_champion.pt \
+    --seeds 130000-130159 --out data/dkong_plans/arrivals
+uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
+    --rivet-screen data/dkong_plans/arrivals \
+    --barrel-net checkpoints/ppo_dkong_route/step_5996544.pt \
+    --resume checkpoints/teach/dkong_rivets.pt --resume-logit-scale 2 \
+    --num-envs 12 --num-steps 256 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --run-name ppo_dkong_rivets
+```
+
+The gate plays each checkpoint joined to the barrel net and may promote that joined checkpoint
+to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, so
+`--barrel-net` refuses the champion file: give it the barrel net's own checkpoint.
+
+The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
 
 ### Adding the game
 
@@ -597,13 +672,142 @@ uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
 - **Not done:** the training and evaluation scripts do not take the Q*bert view yet, there is
   no text view, and the reward weights are untested.
 
+## BurgerTime (environment only)
+
+`games/btime.toml` plays BurgerTime in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
+has been trained on it. A random policy scores 98 ± 35 over 20 games and never clears a level.
+
+- **What the RAM map covers:** score, lives, level, pepper, the kind, place and fall of every
+  burger piece, six enemy slots with kind, place, stun time and direction, the bonus food, and
+  the floors and ladders of the level.
+- **The game has no luck.** The same moves meet the same enemies. Sticky actions and the start
+  delay provide the variety.
+- **There is no hard kill screen.** Six layouts repeat, and level 28 is where the enemies reach
+  full speed. After level 255 the counter goes back to 0. These levels were reached by writing
+  to memory, not by playing.
+- **Not done:** no BurgerTime view for `obs_mode`, no planner, no text view, and the reward
+  weights are untested. Which parts of a piece were already walked on shows only in the pixels.
+
+## Donkey Kong Jr. (environment only)
+
+`games/dkongjr.toml` plays Donkey Kong Jr. in `KillscreenEnv` with `pixels` and `pixels+ram`. No
+agent has been trained on it. A random policy scored 0 in all 20 games.
+
+- **What the RAM map covers:** score, lives, level, screen, bonus, Junior and what he holds, and
+  the place of every snapjaw, bird, egg, spark, platform, rope, vine, key and fruit.
+- **Four screens.** Three end when Junior reaches the key at the top. On the fourth he pushes
+  six keys up their chains, and the level goes up. Level 1 has two of the screens, levels 2
+  and 3 have three, later ones all four.
+- **It has a kill screen, by its code.** At level 22 the bonus counter wraps. With that level
+  written into memory, the first screen gave too little time; the others were not tried.
+- **Not done:** no view of its own for `obs_mode`, no planner, no text view, and the reward
+  weights are untested. Only the first screen was cleared in play, once.
+
+## Frogger (environment, planner and agent)
+
+`games/frogger.toml` plays Frogger in `KillscreenEnv` with `pixels`, `pixels+ram` and a view of
+its own, `obs_mode="frogger"`. An agent that copied the planner clears levels 1 to 4 in 199 of
+200 games. A random policy scores
+19.5 ± 2.1 over 20 games and never leaves the road.
+
+- **What the RAM map covers:** score, lives, level, time left, the frog and its hops, every
+  car, log and turtle with its lane's speed, the diving turtles' clocks, the crocodiles, both
+  snakes, the otter, the fly, the lady frog and the five home bays.
+- **Use `frame_skip=5`.** A hop takes 10 frames, and the same direction needs a release before
+  it works again.
+- **Levels 1 and 2 have no luck in them.** Snakes and the otter, from level 3, use random
+  numbers that start the same after every boot. Sticky actions and the start delay provide the
+  variety.
+- **No kill screen was found.** With the level written into memory, 255 goes to 0 and the game
+  plays on.
+- **One decision per hop.** With `until_ready=True` a step lasts until the frog can hop again:
+  10 frames for a hop, 5 for waiting, and all of a death or a trip home.
+- **The planner clears level after level.** `killscreen.frogger_planner` works out where every
+  lane will be, then the chance to get home from every place and time, sticky actions included.
+  On seeds 64000-64019, which were also used to find its faults, it cleared levels 1 to 5 in 20
+  of 20 games, where they were stopped, and lost 6 frogs for 500 brought home. On seeds
+  65000-65099, played to the end of level 4, it cleared all four levels in 100 of 100 games and
+  lost 7 frogs for 2,000 brought home (4 to snakes, 2 to the otter, 1 to traffic).
+  It reads the game's memory, so this is a teacher's result, not an agent's.
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 65000-65099 \
+    --out data/frogger_plans --workers 2
+  ```
+- **An agent copied it.** On seeds 68100-68299, stopped after level 4 with sticky actions 0.25
+  and start delays of 0-30 frames, it cleared levels 1, 2 and 3 in 200 of 200 games and level 4 in
+  199. It scored 16,871 ± 26 and lost 58 frogs in all: 16 to the water, 15 to snakes, 9 to the
+  otter, 9 to traffic, 8 carried off the screen and 1 out of time. Levels after 4 were not played.
+  Its view comes from memory and says what each hop would do, so it does not learn from the screen.
+- **Correction rounds did most of it.** In each, the copy played about 80% of 100 games while the
+  planner said what it should have done. Each row is 100 games on seeds 68000-68099, which were
+  also used to choose between copies:
+
+  | copy | level 1 | level 2 | level 3 | level 4 | frogs lost |
+  |---|---:|---:|---:|---:|---:|
+  | planner's games only | 94 | 64 | 16 | 0 | 300 |
+  | + round 1 | 100 | 100 | 100 | 93 | 79 |
+  | + round 2 | 100 | 100 | 100 | 96 | 48 |
+  | + round 3 | 100 | 100 | 100 | 99 | 31 |
+
+  The first copy waited where it should have retreated, which the planner's own games hardly show.
+  Between the first two rows a fault in the planner was mended too, so not all of that step is the
+  round's. A round is recorded and learned like this:
+
+  ```sh
+  uv run python scripts/plan_games.py --game frogger --seeds 251000-251099 --out data/frogger_r1 \
+    --policy checkpoints/frogger/copy0.pt --policy-share 0.8 --workers 6
+  uv run python scripts/pretrain.py --game frogger --examples data/frogger_plans data/frogger_r1 \
+    --holdout 65000 65050 251000 251050 --updates 6000 --batch 1024 --learning-rate 1e-3 \
+    --weight-decay 0.01 --out checkpoints/frogger/copy1.pt
+  uv run python scripts/eval_policy.py --game frogger --policy checkpoints/frogger/copy1.pt \
+    --seeds 68000-68099 --stop-after-level 4 --sticky-action-prob 0.25 \
+    --start-delay-max-frames 30 --workers 6
+  ```
+- **Not done:** no text view, no PPO, and the reward weights are untested.
+
+## Centipede (environment only)
+
+`games/centiped.toml` plays Centipede in `KillscreenEnv` with `pixels` and `pixels+ram`. No
+agent has been trained on it. A random policy scores 3,239 ± 295 over 20 games and clears the
+first wave in 4 of them.
+
+- **It is played with the trackball.** An action turns the ball a fixed number of counts
+  before every frame. Four counts move the shooter 2 pixels a frame.
+- **What the RAM map covers:** score, lives, the shooter and its shot, the 12 centipede pieces,
+  the spider, the flea or scorpion, and all 870 tiles that can hold a mushroom.
+- **The game has real luck.** Its random numbers come from the sound chip, so the moment the
+  player moves changes what comes next.
+- **There is no kill screen in the program.** The centipede gets shorter as the waves go on and
+  starts again at 12 pieces. This was read in the program; the furthest a game got was wave 17.
+- **Not done:** no Centipede view for `obs_mode`, no planner, no text view, and the reward
+  weights are untested.
+
+## Ms. Pac-Man (environment only)
+
+`games/mspacman.toml` plays Ms. Pac-Man in `KillscreenEnv` with every Pac-Man view: `pixels`,
+`pixels+ram`, `maze` and `text`. No agent has been trained on it. A random policy scores
+653 ± 52 over 20 games and never clears a level.
+
+- **The best Pac-Man agent already plays it.** `maze3.pt`, which never saw this game, scores
+  6,504 ± 428 over 20 games (seeds 63000-63019), clears level 1 in all of them and level 2 in
+  10. One game reached level 5.
+- **Four mazes.** The maze view follows the game from one to the next.
+- **The ghosts are less predictable than Pac-Man's.** Two of them wander at random at the start
+  of each life, and one frame of delay changes their paths.
+- **It has a kill screen of sorts.** In MAME the machine restarts itself some time after level
+  133. This was reached by writing to memory, not by playing. The episode ends there, with the
+  score and level of the step before.
+- **Not done:** the maze view does not show the fruit, and the reward weights are Pac-Man's,
+  untested here.
+
 ## Known limitations
 
 - **The kill screen is far off.** The best agent clears level 2 in 38 of 100 games and
   usually loses a life on every board. Level 256 takes 255 of them.
-- **Parts of it only fit Pac-Man.** The environment, screen views, rewards and PPO work
-  from any game file. The maze view, text view and planner need a tilemap maze with dots
-  and ghosts, and use Pac-Man's field names.
+- **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
+  and PPO work from any game file. The maze view, text view and planner need a tilemap maze
+  with dots and ghosts, and use Pac-Man's field names.
 - **Greedy vs sampled policy.** Early checkpoints had a degenerate greedy policy
   (always `noop`); the gate evaluates greedy play, so soft policies look worse
   than they sample. The current champion is not degenerate, but the effect is
@@ -613,8 +817,10 @@ uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
   gate now plays with sticky actions and start delays on, so each seed is a
   different game.
 - **Donkey Kong runs are not fully repeatable.** With all randomness off the seed
-  should not matter, but episode length still varies. A Q*bert seed can also differ
-  slightly after a reset.
+  should not matter, but episode length still varies. In Donkey Kong Jr.,
+  Centipede and Ms. Pac-Man a seed often plays differently after a reset too, and a Q*bert
+  seed can differ slightly. The same seeds in the same order in a new process repeat exactly.
+- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
@@ -643,14 +849,26 @@ uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
    fireballs), `[[ghosts]]` (if any), `[reward]` (score/dot/ghost/death/level
    terms, `dot_distance_scale` (paid per tile closer to the nearest dot, needs
    `[text]`), plus optional potential-based shaping via `potential_field` and
-   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation. A RAM field's
-   `mask` picks bits out of a status byte. `[[blank_roms]]` stands in for a device ROM
-   nobody can supply, if the game runs without it.
+   `potential_scale`), `[[done]]`, and `[text]` for LLM distillation.
+   `[[blank_roms]]` stands in for a device ROM nobody can supply, if the game runs without
+   it. If the random start delay changes nothing after the start press,
+   `[start].delay_before_start = true` spends it before.
+   For a trackball or dial, `[axes]` names its field and an action's `axes = { roll_x = 4 }`
+   turns it by that many counts before every frame.
+   A RAM field can also have `mask` (picks bits out of a status byte), `add` (a number added
+   before wrapping at the field's size, for a counter that ends at 0xFF) and `complement`
+   (what to subtract the value from: a number, or a table `{ field, values, repeat }` that
+   looks it up by another field). `{ sum = [...] }` adds up fields, each with an optional
+   `weight`. `[counters]` adds state the game does not keep: how often a condition has become
+   true. `[[broken]]` is like `[[done]]` for a machine that has stopped running the game: the
+   step that sees it is thrown away, and the episode ends on the step before with no reward.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.
 6. Run `scripts/smoke_random.py`-style checks, then `scripts/train_ppo.py
    --game <name>`.
+7. Add the game to the results site: a page in `docs/`, a card on `docs/index.html` and a
+   link in the navigation of every page (see "Results site" in `CLAUDE.md`).
 
 Everything game-specific should be data in the TOML. If the format or core
 falls short, fix the format instead of special-casing the game.
