@@ -7,6 +7,7 @@ from test_dkong_rivet_route import _state
 from killscreen.dkong_rivet_route import MOVES, RIVET_BIT, frames_left
 from killscreen.dkong_rivet_view import PARTS, RivetView, rivet_feature_count
 from killscreen.env import KillscreenEnv
+from killscreen.features import dkong_feature_count
 
 
 def _parts(values):
@@ -148,16 +149,21 @@ needs_rom = pytest.mark.skipif(
 
 
 @needs_rom
-def test_the_env_gives_both_views_and_whose_turn_it_is():
-    both = KillscreenEnv("dkong", obs_mode="dkong+rivets")
-    barrels = KillscreenEnv("dkong", obs_mode="dkong")
+@pytest.mark.parametrize("view", ["dkong", "dkong_wide"])
+def test_the_env_gives_both_views_and_whose_turn_it_is(view):
+    both = KillscreenEnv("dkong", obs_mode=f"{view}+rivets")
+    barrels = KillscreenEnv("dkong", obs_mode=view)
     try:
         obs, plain = both.reset(seed=4)[0], barrels.reset(seed=4)[0]
         for _ in range(4):
             assert both.observation_space.contains(obs)
-            assert np.array_equal(obs["dkong"], plain)
+            assert np.array_equal(obs[view], plain)
             assert obs["turn"].tolist() == [1] and not obs["rivets"].any()
             obs, plain = both.step(2)[0], barrels.step(2)[0]
+        if view == "dkong_wide":
+            # After Mario's three jump values comes the action the env held last.
+            assert barrels._last_action == 2
+            assert plain[dkong_feature_count() + 3 :][:8].tolist() == [0, 0, 1, 0, 0, 0, 0, 0]
         # Only the RAM decides, so the rest can be asked with made-up states.
         turns = {1: _state(100, 160, screen=3), 2: _state(100, 160)}
         turns[0] = _state(100, 160, mario_alive=0)

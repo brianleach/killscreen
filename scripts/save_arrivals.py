@@ -25,8 +25,8 @@ def save(seed: int, *, game: str, policy: Path, out: Path, max_steps: int) -> di
 
     torch.set_num_threads(1)
     model, meta = load_checkpoint(str(policy))
-    if meta["obs_mode"] not in ("dkong", "dkong+rivets"):
-        raise ValueError(f"{policy} plays from {meta['obs_mode']}, not the dkong view")
+    if not meta["obs_mode"].startswith("dkong"):
+        raise ValueError(f"{policy} plays from {meta['obs_mode']}, not a barrel view")
     env = KillscreenEnv(game, obs_mode=meta["obs_mode"])
     try:
         obs, _ = env.reset(seed=seed)
