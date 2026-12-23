@@ -13,6 +13,7 @@ from killscreen.features import (  # noqa: E402
     dkong_feature_count,
     dkong_wide_feature_count,
 )
+from killscreen.frogger_view import frogger_feature_count  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -85,7 +86,36 @@ def test_rivet_screen_wraps_the_training_envs(run, rivets, tmp_path):
     wrapper = run(*rivets, "--partly-cleared", "0.25")["env"]["wrapper"]
     assert wrapper.func is RivetScreen
     arrivals = [tmp_path / "arrivals" / name for name in ("1.sta", "2.sta")]
-    assert wrapper.keywords == {"arrivals": arrivals, "partly": 0.25}
+    given = {"arrivals": arrivals, "partly": 0.25, "start_prob": None}
+    assert wrapper.keywords == given | {"starts": []}
+    with pytest.raises(SystemExit, match="no .sta files"):
+        run(*rivets, "--starts", str(tmp_path))
+    starts = (*rivets, "--starts", str(tmp_path / "arrivals"))
+    kw = run(*starts, "--start-prob", "0.5")["env"]["wrapper"].keywords
+    assert (kw["starts"], kw["start_prob"]) == (arrivals, 0.5)
+    with pytest.raises(SystemExit, match="needs --start-prob"):
+        run(*starts)
+
+
+@pytest.mark.parametrize("values", [214, 322])
+def test_an_older_rivet_net_resumes_into_the_wider_view_with_the_same_play(
+    run, rivets, tmp_path, values
+):
+    start = _checkpoint(tmp_path / "start.pt", values, "rivets")
+    given = run(*rivets, "--resume", str(tmp_path / "start.pt"))["init_state_dict"]
+    wide = rivet_feature_count()
+    model = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [wide]}), 8)
+    model.load_state_dict(given)
+    old = ActorCritic(_space_from_meta({"obs_mode": "rivets", "obs_shape": [values]}), 8)
+    old.load_state_dict(start)
+    seen = torch.randn(5, wide)
+    torch.testing.assert_close(model.actor(seen), old.actor(seen[:, :values]))
+
+
+def test_a_net_that_does_not_end_with_a_part_of_the_view_cannot_be_resumed(run, rivets, tmp_path):
+    _checkpoint(tmp_path / "odd.pt", 215, "rivets")
+    with pytest.raises(SystemExit, match=r"obs_shape=\[215\]"):
+        run(*rivets, "--resume", str(tmp_path / "odd.pt"))
 
 
 def test_rivet_screen_needs_its_view_its_arrivals_and_a_barrel_net(run, rivets, tmp_path):
@@ -144,6 +174,20 @@ def test_the_gate_plays_a_rivet_net_joined_to_the_barrel_net(
 def test_barrel_screen_is_refused_for_other_games(run):
     with pytest.raises(SystemExit, match="for Donkey Kong, not pacman"):
         run("--barrel-screen")
+
+
+def test_frogger_is_trained_with_the_steps_of_its_view(run, tmp_path):
+    argv = ("--game", "frogger", "--obs-mode", "frogger")
+    env = run(*argv)["env"]
+    assert (env["frame_skip"], env["until_ready"]) == (5, True)
+    env = run(*DKONG)["env"]
+    assert (env["frame_skip"], env["until_ready"]) == (4, False)
+    assert run(*DKONG, "--frame-skip", "2")["env"]["frame_skip"] == 2
+    _checkpoint(tmp_path / "start.pt", frogger_feature_count(), "frogger")
+    with pytest.raises(SystemExit, match="frame_skip=4, args give 5"):
+        run(*argv, "--resume", str(tmp_path / "start.pt"))
+    with pytest.raises(SystemExit, match="until_ready=False, args give True"):
+        run(*argv, "--frame-skip", "4", "--resume", str(tmp_path / "start.pt"))
 
 
 def test_clip_coef_reaches_the_learner(run):

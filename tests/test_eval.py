@@ -2,10 +2,12 @@ import os
 
 import numpy as np
 import pytest
+from frogger_board import board
 
 from killscreen.env import KillscreenEnv
 from killscreen.eval import (
     compare_summaries,
+    env_settings,
     evaluate_policy,
     gate_report,
     headline_metrics,
@@ -30,6 +32,11 @@ def _summary(**overrides):
     }
     base.update(overrides)
     return base
+
+
+def _summary_episode():
+    keys = ("return", "score", "highest_level", "levels_cleared", "dots_eaten", "ghosts_eaten")
+    return dict.fromkeys((*keys, "steps"), 0)
 
 
 def test_parse_seeds():
@@ -246,6 +253,44 @@ def test_run_episode_records_dk_height_ladders_and_screens():
     assert summary["mean_screens_cleared"] == 2.0
 
 
+class _FroggerEnv:
+    """A step per entry, each with the states seen on the way: `dying` and the level."""
+
+    def __init__(self, *steps):
+        self.steps = [[board(dying=d, level=n) for d, n in step] for step in steps]
+
+    def _seen(self):
+        self.step_states = self.steps[self.t]
+        self.last_state = self.step_states[-1]
+        info = {"score": 0, "dots_eaten": 0, "ghosts_eaten": 0, "lives": 3}
+        return info | {"level_display": self.last_state["level"]}
+
+    def reset(self, *, seed=None):
+        self.t = 0
+        return 0, self._seen()
+
+    def step(self, action):
+        self.t += 1
+        return 0, 0.0, self.t == len(self.steps) - 1, False, self._seen()
+
+
+def test_run_episode_counts_each_lost_frog_once_with_its_cause():
+    alive, dying, later = (0, 1), (1, 1), (0, 2)
+    env = _FroggerEnv([alive], [alive, dying, dying, alive], [alive, dying], [dying, later])
+    result = run_episode(env, lambda obs, info: 0, seed=1)
+    # A frog dying on the road, twice; the second is still dying when its step ends.
+    assert result["frogs_lost"] == [[1, "traffic", 1], [1, "traffic", 2]]
+    summary = summarize([result, result | {"highest_level": 3, "frogs_lost": []}])
+    assert summary["frogs_lost"] == {"traffic": 2}
+    assert summary["level_clears"] == {1: 2, 2: 1}
+
+
+def test_run_episode_stops_once_the_level_is_cleared():
+    env = _FroggerEnv([(0, 1)], [(0, 2)], [(0, 3)], [(0, 3)], [(0, 4)])
+    result = run_episode(env, lambda obs, info: 0, seed=1, stop_after_level=2)
+    assert (result["steps"], result["highest_level"], result["terminated"]) == (2, 3, False)
+
+
 def test_summarize_counts_first_screen_clears_by_the_lives_left():
     episode = dict.fromkeys(("return", "score", "highest_level", "levels_cleared"), 0)
     episode |= dict.fromkeys(("dots_eaten", "ghosts_eaten", "steps"), 0)
@@ -308,7 +353,7 @@ def test_evaluate_policy_records_one_episode(monkeypatch, video_seed, recorded):
         def close(self):
             pass
 
-    def fake_run_episode(env, policy, seed, *, max_steps, video_path):
+    def fake_run_episode(env, policy, seed, *, max_steps, stop_after_level, video_path):
         videos[seed] = video_path
         return dict.fromkeys(
             (
@@ -329,6 +374,25 @@ def test_evaluate_policy_records_one_episode(monkeypatch, video_seed, recorded):
         "pacman", lambda seed: None, [3, 4, 5], video_path="out.mp4", video_seed=video_seed
     )
     assert [seed for seed, path in videos.items() if path] == [recorded]
+
+
+def test_a_checkpoint_is_played_with_the_steps_it_was_trained_on(monkeypatch):
+    made = {}
+
+    class FakeEnv:
+        def __init__(self, game, **kwargs):
+            made.update(kwargs)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", FakeEnv)
+    monkeypatch.setattr("killscreen.eval.run_episode", lambda *args, **kw: _summary_episode())
+    meta = {"obs_mode": "frogger", "frame_skip": 5, "until_ready": True, "stack_frames": 4}
+    meta |= {"obs_size": [84, 84], "downscale": "area", "n_actions": 5, "obs_shape": [183]}
+    evaluate_policy("frogger", lambda seed: None, [3], **env_settings(meta))
+    assert (made["obs_mode"], made["frame_skip"], made["until_ready"]) == ("frogger", 5, True)
+    assert made["obs_size"] == (84, 84)
 
 
 def test_gate_rule_metric_priority():
