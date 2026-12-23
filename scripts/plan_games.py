@@ -32,15 +32,14 @@ from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv, resolve_game, view_timing
 from killscreen.frogger_planner import FroggerPlanner
-from killscreen.frogger_route import cause_of_death as frog_cause
+from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
 from killscreen.qbert_planner import QbertPlanner
-from killscreen.qbert_route import cause_of_death as qbert_cause
+from killscreen.qbert_route import lives_lost_to
 
 TURN = 40
 FROGGER_LEVELS = 4
-# Two levels of four rounds; the game counts rounds from 0.
-QBERT_ROUNDS = 8
+QBERT_LEVELS = 2
 
 
 def load_policy(path: Path, views: tuple[str, ...]):
@@ -115,12 +114,11 @@ def play(
         if frogger:
             dying = next((s for s in env.step_states if s["dying"]), None)
             if dying:
-                events.append(["died", state["level"], frog_cause(dying), step])
+                events.append(["died", state["level"], cause_of_death(dying), step])
         elif info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
             if qbert:
-                last = [s for s in (state, *env.step_states) if s["lives"] == state["lives"]][-1]
-                left = qbert_cause(last)
+                left = lives_lost_to((state, *env.step_states))[0]
             events.append(["died", info["level_display"], left, step])
         if dkong and state["screen"] == 1 and states[-1]["screen"] != 1:
             events.append(["cleared_barrels", state["level"], info["lives"], step])
@@ -128,7 +126,7 @@ def play(
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
         done = (frogger and info["level"] > FROGGER_LEVELS) or (
-            qbert and info["level"] >= QBERT_ROUNDS
+            qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
         )
         if over or done or (dkong and level_cleared):
             break

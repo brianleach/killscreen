@@ -11,7 +11,7 @@ torch = pytest.importorskip("torch")
 from killscreen.dkong_rivet_route import MOVES  # noqa: E402
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count  # noqa: E402
 from killscreen.env import resolve_game  # noqa: E402
-from killscreen.features import DkongView, dkong_feature_count  # noqa: E402
+from killscreen.features import DkongView, QbertView, dkong_feature_count, qbert_feature_count  # noqa: E402
 from killscreen.frogger_view import FroggerView, frogger_feature_count  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
@@ -422,6 +422,54 @@ def test_frogger_examples_train_a_frogger_policy_with_its_steps(tmp_path, monkey
     # A hundredth of a chance counts, so the best move wins and not just any.
     assert greedy_action(model, FroggerView().observe(states[0], "noop")) == 1
     assert greedy_action(model, FroggerView().observe(states[1], "up")) == 3
+
+
+QBERT = resolve_game("qbert")
+
+
+def _qbert_game(folder, rounds=(0, 0, 0)):
+    """Q*bert between two cubes: down-left finishes one, then down-right, then he waits out a
+    death with no score to copy."""
+    folder.mkdir(parents=True)
+    keys = QBERT.state_keys()
+    blank = dict.fromkeys(keys, 0) | {"qbert_col": 1, "qbert_timer": 16, "color_target": 2}
+    done = {f"cube_{i}_color": 2 for i in range(28)}
+    left, right = ({f"cube_{i}_color": 0} for i in (2, 1))
+    states = [blank | done | {"qbert_row": 1, "lives": 3} | todo for todo in (left, right, right)]
+    states = [s | {"level": n} for s, n in zip(states, rounds, strict=True)]
+    states.append(states[-1] | {"lives": 2})
+    np.save(folder / "keys.npy", np.array(keys))
+    np.save(folder / "states.npy", np.array([[s[k] for k in keys] for s in states]))
+    np.save(folder / "actions.npy", np.array([3, 2, 0]))
+    nan = float("nan")
+    scores = [[-20, nan, -22, -12, nan], [-20, nan, -12, -22, nan], [nan] * 5]
+    np.save(folder / "scores.npy", np.array(scores, dtype=np.float32))
+    return states
+
+
+def test_qbert_rows_skip_steps_without_scores_and_count_a_long_round_for_less(
+    tmp_path, monkeypatch
+):
+    states = _qbert_game(tmp_path / "a", rounds=(0, 0, 1))
+    monkeypatch.setattr(pretrain, "QBERT_ROUND", 1)
+    rows = pretrain.load_game_rows(tmp_path / "a", QBERT, gamma=0.5, rivet_screen=False)
+    assert np.array_equal(rows["qbert"], [QbertView().observe(s) for s in states[:-1]])
+    assert rows["live"].tolist() == [True, True, False]
+    assert rows["weight"].tolist() == [0.5, 0.5, 1.0]
+    lost = QBERT.reward.death_penalty
+    assert rows["returns"][-1] == lost
+
+
+def test_qbert_examples_train_a_qbert_policy_with_its_steps(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    states = [_qbert_game(tmp_path / "games" / name) for name in ("a", "b")][0]
+    _pretrain(monkeypatch, tmp_path, None, updates=200, extra=["--game", "qbert"])
+    assert "2 games, 2 training steps, 2 test steps" in capsys.readouterr().out
+    model, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("qbert", [qbert_feature_count()])
+    assert (meta["frame_skip"], meta["until_ready"]) == (4, True)
+    assert [greedy_action(model, QbertView().observe(s)) for s in states[:2]] == [3, 2]
 
 
 def test_resume_refuses_a_checkpoint_trained_on_other_steps(tmp_path, monkeypatch):

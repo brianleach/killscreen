@@ -24,6 +24,7 @@ display_name = "Q*bert"
 screen_rotation = 270
 # `level` counts rounds from 0, so the env's level 5 is the game's level 2 round 1.
 level_offset = 1
+rounds_per_level = 4
 
 # MAME will not start without the 512-byte ROM inside the Votrax SC-01 speech chip, which
 # has no authorized source. Zeros stand in for it: Q*bert's speech is wrong, the 8088 that

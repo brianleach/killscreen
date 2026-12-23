@@ -1,10 +1,11 @@
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from frogger_board import board
 
-from killscreen.env import KillscreenEnv
+from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.eval import (
     compare_summaries,
     env_settings,
@@ -109,6 +110,8 @@ def test_an_extra_life_does_not_hide_a_lost_one(lost, level2, two_plus, clean):
 class _LevelEnv:
     """One step takes a life while entering level 2, then ends."""
 
+    game = SimpleNamespace(rounds_per_level=1)
+
     def reset(self, *, seed=None):
         self.t = 0
         return 0, {
@@ -183,6 +186,8 @@ def test_run_episode_counts_every_lost_life_and_no_extra_one():
 class _DKEnv:
     """Jump, climb, clear the screen, then die; only the climb counts as height."""
 
+    game = SimpleNamespace(rounds_per_level=1)
+
     def __init__(self):
         self.state = {
             "mario_y": 240,
@@ -254,6 +259,8 @@ def test_run_episode_records_dk_height_ladders_and_screens():
 class _FroggerEnv:
     """A step per entry, each with the states seen on the way: `dying` and the level."""
 
+    game = SimpleNamespace(rounds_per_level=1)
+
     def __init__(self, *steps):
         self.steps = [[board(dying=d, level=n) for d, n in step] for step in steps]
 
@@ -287,6 +294,63 @@ def test_run_episode_stops_once_the_level_is_cleared():
     env = _FroggerEnv([(0, 1)], [(0, 2)], [(0, 3)], [(0, 3)], [(0, 4)])
     result = run_episode(env, lambda obs, info: 0, seed=1, stop_after_level=2)
     assert (result["steps"], result["highest_level"], result["terminated"]) == (2, 3, False)
+
+
+class _QbertEnv:
+    """A step per entry, each with the (round from 0, lives, enemy kind) seen on the way."""
+
+    game = resolve_game("qbert")
+
+    def __init__(self, *steps):
+        self.steps = [[self._state(*seen) for seen in step] for step in steps]
+
+    def _state(self, level, lives, kind):
+        state = dict.fromkeys(self.game.state_keys(), 0)
+        state |= {"qbert_row": 5, "qbert_col": 3, "level": level, "lives": lives}
+        return state | {"enemy_0_active": 1, "enemy_0_kind": kind}
+
+    def _seen(self):
+        self.step_states = self.steps[self.t]
+        self.last_state = self.step_states[-1]
+        info = {"score": 0, "dots_eaten": 0, "ghosts_eaten": 0, "lives": self.last_state["lives"]}
+        return info | {"level_display": self.last_state["level"] + 1}
+
+    def reset(self, *, seed=None):
+        self.t = 0
+        return 0, self._seen()
+
+    def step(self, action):
+        self.t += 1
+        info = self._seen()
+        return 0, 0.0, self.t == len(self.steps) - 1, False, info
+
+
+def test_qbert_levels_are_four_rounds_and_lost_lives_have_a_cause():
+    coily, ball = 49, 17
+    start = [(0, 3, coily)]
+    on = [[(n, 2, 0)] for n in range(1, 9)]
+    # The state before the lost life says what took it, also when that is the last step's.
+    first = [(0, 3, ball), (0, 3, coily), (0, 2, ball)]
+    second = [[(1, 2, ball)], [(1, 1, coily)]]
+    games = [
+        _QbertEnv(start, first, *on),
+        _QbertEnv(start, first, *second, *([(n, 1, 0)] for n in range(2, 5))),
+        _QbertEnv(start, first, [(0, 2, 0)]),
+    ]
+    results = [run_episode(env, lambda obs, info: 0, seed=1) for env in games]
+    assert results[1]["lives_lost"] == [[1, "coily", 1], [2, "red ball", 3]]
+    summary = summarize(results)
+    assert (summary["level1_clears"], summary["two_plus_lives"]) == (2, 1)
+    assert (summary["clean_level1"], summary["level2_clears"]) == (0, 1)
+    assert summary["level_clears"] == {1: 2, 2: 1}
+    assert summary["round_clears"] == {1: 2, 2: 2, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
+    assert summary["lives_lost"] == {"coily": 3, "red ball": 1}
+
+
+def test_a_qbert_game_stops_after_the_level_not_the_round():
+    env = _QbertEnv(*([(n, 3, 0)] for n in range(7)))
+    result = run_episode(env, lambda obs, info: 0, seed=1, stop_after_level=1)
+    assert (result["highest_level"], result["steps"]) == (5, 4)
 
 
 def test_summarize_counts_first_screen_clears_by_the_lives_left():
