@@ -741,11 +741,12 @@ Verified API details (0.289):
   (seed 61032) took 6,933 choices, so the planner can still put the last cubes off for long.
 - `plan_games.py --game qbert` writes one row per choice and stops when level 4 starts. Give
   it `--max-steps 8000`. `["died", round, cause, step]` names the nearest harmful enemy just
-  before the life was lost. `eval_policy.py` prints rounds and levels cleared and what lives
+  before the life was lost; the purple ball that Coily hatches from counts as Coily.
+  `eval_policy.py` prints rounds and levels cleared and what lives
   were lost to; `--stop-after-level` counts levels of four rounds.
 - Known result (Dec 23, 2026): `checkpoints/qbert_best.pt` copied the planner and had two
   correction rounds, no reinforcement learning. Final test, run once on 62000-62099 (sticky 0.25,
-  start delay 0-30, greedy, to game over or 8,000 choices): level 1 cleared in 99 of 100 (mark set
+  start delay 0-30, greedy, to game over or 8,000 choices, which 2 games reached): level 1 cleared in 99 of 100 (mark set
   before training: 50), 83 with two or more lives and 46 without losing one, level 2 in 28, level 3
   in 0; 6.77 rounds, score 39,487. 560 lives lost: 238 to red balls, 168 to Coily, 119 to side
   walkers, 35 off the edge. Do not use those seeds again.
@@ -773,7 +774,7 @@ Verified API details (0.289):
   in round 8, for the first copy) and lose lives in that time. In 30 games of the last copy
   (seeds 267500-267529) nearly every lost life began with a hop the view gave 0.9 or better; the
   choices after it were already worse, so the enemies closed in by steps.
-- Recordings: `data/qbert_r1` (58 games of seeds 264000-264059, at most 3,000 choices, to the
+- Recordings: `data/qbert_r1` (58 games of seeds 264000-264057, at most 3,000 choices, to the
   end of level 2) and `data/qbert_r2` (265000-265039, at most 8,000, to the end of level 3), both
   with `--policy-share 0.8`. The planner had not played level 3 before: started there with the
   factory switch, it cleared 3 of 6 rounds in 900 choices and stalled on the others.

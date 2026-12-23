@@ -3,7 +3,16 @@
 import pytest
 
 from killscreen.env import resolve_game
-from killscreen.qbert_forecast import WALKS, air_frames, chances, enemy_paths, snake_now
+from killscreen.qbert_forecast import (
+    BALL_X,
+    BALL_Y,
+    WALKS,
+    _chase,
+    air_frames,
+    chances,
+    enemy_paths,
+    snake_now,
+)
 from killscreen.qbert_route import CUBES, MOVES, NUMBER, State, in_air, spot
 
 NAMES = ("noop", *MOVES)
@@ -60,6 +69,9 @@ def test_frozen_enemies_stay_where_they_are():
     assert _through(_state(6, 3, **ball))["up_left"] == 0.5
     frozen = _through(_state(6, 3, frozen=1, freeze_timer=200, **ball))
     assert frozen == dict.fromkeys(NAMES, 1) | {"up_left": 0}
+    coily = _state(5, 3, coily=2, frozen=1, freeze_timer=200, **_enemy(0, 49, (3, 1), timer=24))
+    assert snake_now(coily) == (NUMBER[3, 1], NUMBER[3, 1], 208)
+    assert _on(coily)["up_right"] == 1
 
 
 def test_a_new_ball_may_come_down_on_the_two_cubes_of_row_2():
@@ -75,12 +87,26 @@ def test_coily_comes_after_him():
     # He hops to (4, 2), where up-right leads.
     # A quarter of the time the game does not read the input, and he can think again.
     assert beside == dict.fromkeys(NAMES, 1) | {"up_right": 0.25}
+    # His hops are worked out, not counted again as a ball's. The purple ball's are a ball's.
+    assert enemy_paths(_state(5, 3, coily=2, **coily)) == []
+    assert len(enemy_paths(_state(5, 3, coily=1, **coily))) == 1
+
+
+def test_coily_goes_for_the_cube_q_bert_is_on_when_he_leaves():
+    snake, air = (NUMBER[3, 2], NUMBER[3, 2]), air_frames(0, 49)
+    # Q*bert hops from (5, 2) to (6, 3) and is in the air until frame 27.
+    late = _chase((*snake, 30), NUMBER[5, 2], NUMBER[6, 3], 36, air)
+    early = _chase((*snake, 20), NUMBER[5, 2], NUMBER[6, 3], 36, air)
+    assert (late[0], early[0]) == (NUMBER[4, 3], NUMBER[4, 2])
 
 
 def test_a_corner_with_coily_above_it_can_be_lived_through_but_not_for_long():
     cornered = _state(7, 1, coily=2, **_enemy(0, 49, (5, 1), timer=20))
     assert _through(cornered)["noop"] == 1
     assert set(_on(cornered).values()) == {0}
+    # A disc there is a way out for later too, as long as the input is read in time.
+    waits = chances(cornered | {"disc_right_6_pos": 0x1234})[0][1]
+    assert 0.99 < waits < 1
 
 
 def test_a_last_way_out_counts_for_less_because_the_input_may_not_be_read():
@@ -133,6 +159,10 @@ def test_a_ball_that_is_dropping_in_lands_on_its_cube_of_row_2():
     ball = _enemy(2, 17, (2, 2), timer=5, x=round(x), y=220)
     through = _through(_state(1, 1, **ball))
     assert (through["down_left"], through["down_right"]) == (0, 1)
+    # From that height it is down in 12 frames, sooner than a hop from the top cube would be.
+    ((_, ways),) = enemy_paths(_state(1, 1, **ball))
+    for _, way in ways:
+        assert way[6].tolist() == pytest.approx([x + BALL_X, spot((2, 2))[1] + BALL_Y])
 
 
 def _walker_ways(hop, frame):

@@ -512,6 +512,9 @@ def test_qbert_view_shows_coily_and_his_next_hop():
     assert seen[UP_RIGHT][8:10].tolist() == _near([1 / 12, 0])
     assert seen[QBERT_HERE + 2] == pytest.approx(1 / 12)
     assert not seen[OTHERS : OTHERS + QBERT_OTHER].any()
+    # From below he comes up onto Q*bert's cube.
+    below = _qbert_view(_qbert_state(5, 3, coily=2, **_qbert_enemy(0, 49, 6, 3, timer=24)))
+    assert below[QBERT_HERE + 2] == 0
     # As a purple ball he is one of the others.
     ball = _qbert_view(_qbert_state(5, 3, coily=1, **_qbert_enemy(3, 49, 3, 1)))
     assert ball[SNAKE : SNAKE + 11].tolist() == [1] + [0] * 10
@@ -556,6 +559,8 @@ def test_qbert_view_ends_with_the_chances_to_live():
     assert seen[LIVING + 6] == 1 and 0.75 < seen[QBERT_LIVES_ON[3]] < 0.9
     assert seen[QBERT_HOPS].any(1).all()
     assert _qbert_view(_qbert_state(7, 1))[QBERT_HOPS].any(1).tolist() == [0, 0, 0, 1]
+    disc = _qbert_view(_qbert_state(7, 1, disc_right_6_pos=0x1234))
+    assert disc[QBERT_HOPS].tolist() == [[0, 1], [0, 0], [0, 0], [1, 0]]
 
 
 def test_qbert_view_needs_qbert_fields():

@@ -367,7 +367,7 @@ def test_qbert_levels_are_four_rounds_and_lost_lives_have_a_cause():
     games = [
         _QbertEnv(start, first, *on),
         _QbertEnv(start, first, *second, *([(n, 1, 0)] for n in range(2, 5))),
-        _QbertEnv(start, first, [(0, 2, 0)]),
+        _QbertEnv(start, first, [(1, 2, 0)], [(2, 2, 0)]),
     ]
     results = [run_episode(env, lambda obs, info: 0, seed=1) for env in games]
     assert results[1]["lives_lost"] == [[1, "coily", 1], [2, "red ball", 3]]
@@ -375,7 +375,7 @@ def test_qbert_levels_are_four_rounds_and_lost_lives_have_a_cause():
     assert (summary["level1_clears"], summary["two_plus_lives"]) == (2, 1)
     assert (summary["clean_level1"], summary["level2_clears"]) == (0, 1)
     assert summary["level_clears"] == {1: 2, 2: 1}
-    assert summary["round_clears"] == {1: 2, 2: 2, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
+    assert summary["round_clears"] == {1: 3, 2: 3, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
     assert summary["lives_lost"] == {"coily": 3, "red ball": 1}
 
 

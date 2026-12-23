@@ -131,8 +131,18 @@ def test_the_search_keeps_away_from_a_ball_it_has_seen_land():
     planner.sights = {1 + 4 * k: ({3: ball}, {}) for k in range(12)}
     assert _best(planner, state)[0] != "down_left"
     # Green balls and Slick are there to be caught.
+    plain = _planner(state)._search(state, {})[0][0]
     planner.sights = {1 + 4 * k: ({}, {3: ball}) for k in range(12)}
-    assert _best(planner, state) == ("down_left",)
+    value, moves = planner._search(state, {})[0]
+    assert moves == ("down_left",) and value == pytest.approx(plain + 5)
+
+
+def test_of_two_plans_as_good_the_search_stays_with_the_one_it_follows():
+    state = _state(5, 3, **DONE | {COLORS[NUMBER[6, 3]]: 0, COLORS[NUMBER[6, 4]]: 0})
+    for first in ("down_right", "down_left"):
+        planner = _planner(state)
+        planner.moves = (first,)
+        assert _best(planner, state)[0] == first
 
 
 def test_the_search_does_not_hop_onto_coily_or_wait_until_he_comes():
@@ -165,6 +175,11 @@ def test_a_disc_is_taken_with_coily_close_and_left_alone_otherwise():
     near = far | _coily(5, 2, timer=30)
     assert "up_right" in {moves[0] for _, moves in _planner(near)._search(near, {})}
     assert _best(_planner(near), near)[-1] == "up_right"
+    # The ride is the whole plan: what the place was worth, the disc and the life.
+    for state, snake, disc in ((far, None, qbert_planner.DISC), (near, (5, 2), 100)):
+        rides = dict((m[0], v) for v, m in _planner(state, sticky=0)._search(state, {}))
+        place = worth(NUMBER[5, 1], parts(state), AFTER_LANDING[0], snake)
+        assert rides["up_right"] == pytest.approx(place + disc + qbert_planner.LIFE)
 
 
 def test_a_plan_that_died_is_not_proposed_again():
