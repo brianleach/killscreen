@@ -118,7 +118,7 @@ def elevator_screen_rows(
 
 
 def conveyor_screen_rows(
-    states: list[dict[str, int]], held: np.ndarray, gamma: float
+    states: list[dict[str, int]], actions: np.ndarray, held: np.ndarray, gamma: float
 ) -> dict[str, np.ndarray]:
     view = ConveyorView()
     seen = np.stack([view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)])
@@ -128,7 +128,17 @@ def conveyor_screen_rows(
         reward, over = conveyor_reward(states[i], states[i + 1])
         total = reward + (0.0 if over else gamma * total)
         returns[i] = total
-    return {"conveyors": seen, "returns": returns, "live": live, "weight": jump_weights(states)}
+    # The planner waits on a ladder with any move that does nothing there. As six labels against
+    # one for "up", waiting is never the commonest, and the net climbs into what it sees coming.
+    climbing = np.array([bool(s["mario_on_ladder"]) for s in states[:-1]])
+    waits = climbing & ~np.isin(actions, [MOVES.index("up"), MOVES.index("down")])
+    return {
+        "conveyors": seen,
+        "actions": np.where(waits, MOVES.index("noop"), actions),
+        "returns": returns,
+        "live": live,
+        "weight": jump_weights(states),
+    }
 
 
 def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str, np.ndarray]:
@@ -166,7 +176,8 @@ def load_game_rows(
             )
         return {**rows, **elevator_screen_rows(states, rows["held"], gamma), "level": level}
     if conveyor_screen:
-        return {**rows, **conveyor_screen_rows(states, rows["held"], gamma), "level": level}
+        seen = conveyor_screen_rows(states, rows["actions"], rows["held"], gamma)
+        return {**rows, **seen, "level": level}
     if "mario_x" in keys and "frames" not in rows:
         if barrel_view != "dkong" and "held" not in rows:
             raise SystemExit(f"{folder} was recorded without the held actions {barrel_view} needs")

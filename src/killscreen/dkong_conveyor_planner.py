@@ -1,7 +1,9 @@
 """Pick Mario's next move on the conveyor screen by playing plans ahead in MAME.
 
-The search is that of killscreen.dkong_elevator_planner. The plans come from the forecast, which
-is too slow to run inside a try, and from chance; after its set moves a try walks a simpler way.
+The search is that of killscreen.dkong_elevator_planner. Its plain way is to play by the rules
+of killscreen.dkong_conveyor_forecast, so that its moves leave those only where the search finds
+something clearly better. The other plans come from the forecast and from chance. Working out a
+forecast at each step is slow, so chance ones walk a simpler way after their set moves.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from killscreen.dkong_conveyor_forecast import (
     FireWatch,
     forecast,
     pies,
+    rule_move,
     worth,
 )
 from killscreen.dkong_conveyor_forecast import WAY as WAY_ON
@@ -28,11 +31,12 @@ from killscreen.dkong_rivet_route import FIREBALLS, fireballs
 from killscreen.dkong_route import State
 
 FIELDS = ("mario_alive", "mario_x", "mario_y", "mario_on_ladder", "mario_jumping")
-FIELDS += ("step", "lives", "screen", "belt_way", "belt_count")
+FIELDS += ("step", "lives", "screen", "difficulty", "belt_way", "belt_count")
 FIELDS += tuple(f"side_ladder_{i}_{part}" for i in range(2) for part in ("phase", "count", "y"))
 FIELDS += tuple(key for things in (FIREBALLS, PIES) for thing in things for key in thing)
 
 FORECAST_PLANS = 6
+RULES: Style = ("rules", 0)
 # A jump toward a pie that comes the other way clears it from this many pixels off.
 PIE_JUMP = (17, 24)
 
@@ -89,15 +93,40 @@ class ConveyorPlanner(ElevatorPlanner):
     in_play = staticmethod(on_conveyors)
     floor_at = staticmethod(floor_at)
     frames_left = staticmethod(frames_left)
-    plan_move = staticmethod(plan_move)
 
     def forget(self) -> None:
         super().forget()
+        self.plan, self.way = (RULES, 0, []), (RULES, 0)
         self.watch = FireWatch()
 
     def choose(self, last_action: int) -> int:
-        self.fires = self.watch.observe(self.env.last_state)
+        state = self.env.last_state
+        self.fires = self.watch.observe(state)
+        # The live game's fireballs, or in a try that try's.
+        self.see = lambda state: self.fires
         return super().choose(last_action)
+
+    def plan_move(
+        self, move: str, plan: Plan, state: State, before: State | None, last: str
+    ) -> str:
+        if plan[0] != RULES:
+            return plan_move(move, plan, state, before, last)
+        fires = self.see(state)
+        if move != WALK:
+            return plan_move(move, plan, state, before, last)
+        if state["mario_jumping"]:
+            return "noop"
+        return rule_move(state, forecast(state, fires), last)
+
+    def _play(self, plan: Plan, last: str, start: State, horizon: int) -> tuple[float, bool, State]:
+        watch, live = FireWatch(), self.see
+        # The first look at the start state is the live one.
+        watch.seen = {slot: track[:-1] for slot, track in self.watch.seen.items()}
+        self.see = watch.observe
+        try:
+            return super()._play(plan, last, start, horizon)
+        finally:
+            self.see = live
 
     def _plans(self, name: str | None, state: State) -> list[Plan]:
         ahead = worth(forecast(state, self.fires))
@@ -105,7 +134,9 @@ class ConveyorPlanner(ElevatorPlanner):
         best = sorted(zip(ahead, PLANS, strict=True), reverse=True)[:FORECAST_PLANS]
         for _, plan in best:
             moves = [WALK if move == WAY_ON else move for move in PLANS[plan]]
-            plans.append((self.rng.choice((PASS, ("on", 0))), int(plan == "other"), moves))
+            # The rules have no second-best way.
+            style = PASS if plan == "other" else RULES
+            plans.append((style, int(plan == "other"), moves))
         if name:  # keep clear of what comes up a ladder, which no other plan does for long
             _, low, high = FLOORS[name]
             plans += [(("go", to), 0, []) for to in (low + 8, high - 8)]
