@@ -1,9 +1,10 @@
 """What a policy sees on Donkey Kong's elevator screen: a float vector worked out from the state.
 
 All of it is on the screen, or follows from what was. A spring shows where it comes in, and its
-bounces are the same every time. The game picks a fireball's next turn up to a step before it
-moves; the view leaves that out and goes by how the fireballs moved. How often springs come
-hangs on `difficulty`, which a player knows from the level and the time spent on the screen.
+bounces are the same every time. One that RAM holds before it shows is left out. The game picks a
+fireball's next turn up to a step before it moves; the view leaves that out and goes by how the
+fireballs moved. How often springs come hangs on `difficulty`, which a player knows from the
+level and the time spent on the screen.
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ from killscreen.dkong_elevator_route import (
     LEDGES,
     LIFT_REACH,
     SPRING_TOP,
-    SPRINGS,
     STRIDE,
     TO_B1,
     TO_B2,
@@ -35,6 +35,7 @@ from killscreen.dkong_elevator_route import (
     on_elevators,
     plain_walk,
     spring_path,
+    springs,
 )
 from killscreen.dkong_rivet_route import MOVES
 from killscreen.dkong_route import State
@@ -104,7 +105,7 @@ class ElevatorView:
         name = ledge_at(self.x, self.y) if standing else None
         self.stayed = self.stayed + 1 if name and name == self.here else 0
         self.here = name
-        came = before and any(state[on] and not before[on] for on, *_ in SPRINGS)
+        came = before and springs(state).keys() - springs(before).keys()
         self.since_spring = 0 if came else self.since_spring + 1
         values: list[float] = []
         for part, _ in PARTS:
@@ -182,9 +183,8 @@ class ElevatorView:
         Mario if he stays."""
         x, y, state = self.x, self.y, self.state
         self.paths = [
-            [(state[sx], state[sy]), *spring_path(state[sx], state[sy], state[arc])]
-            for on, sx, sy, arc in SPRINGS
-            if state[on]
+            [(at_x, at_y), *spring_path(at_x, at_y, arc)]
+            for at_x, at_y, arc in springs(state).values()
         ]
         self.paths.sort(key=len, reverse=True)
         values = [_part(self.since_spring, 30), state["difficulty"] / 5]

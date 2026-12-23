@@ -78,17 +78,25 @@ def test_the_view_shows_the_lifts_around_mario_and_when_to_jump_off():
 
 
 def test_the_view_shows_a_spring_where_it_drops_and_when_it_is_nearest():
-    spring = _see(_state(153, 80, springs=[(3, 80, 0)], difficulty=3))["springs"]
+    spring = _see(_state(153, 80, springs=[(53, 80, 0)], difficulty=3))["springs"]
     assert spring[:2].tolist() == _near([1 / 30, 0.6])
-    # It drops at x 203 after 101 frames, and touches Mario after 75.
-    assert spring[2:10].tolist() == _near([1, -1, -1, 0, 0, 0, 0.5, 1])
-    assert spring[10] == _near(101 / 150)
+    # It drops at x 203 after 76 frames, and touches Mario after 50.
+    assert spring[2:10].tolist() == _near([1, -100 / 150, -1, 0, 0, 0, 0.5, 1])
+    assert spring[10] == _near(76 / 150)
     assert spring[13] == 0
     assert spring[14:].tolist() == [0] * 36
 
 
+def test_the_view_leaves_out_a_spring_before_it_shows_at_the_edge():
+    none = _state(27, 224)
+    hidden, shown = (_state(27, 224, springs=[(x, 69, 4)]) for x in (11, 12))
+    assert np.array_equal(_see(none, hidden)["springs"], _see(none, none)["springs"])
+    seen = _see(none, hidden, shown)["springs"]
+    assert (seen[0], seen[2]) == (0, 1)
+
+
 def test_the_view_counts_the_steps_since_a_spring_came():
-    none, one = _state(27, 224), _state(27, 224, springs=[(3, 80, 0)])
+    none, one = _state(27, 224), _state(27, 224, springs=[(13, 65, 5)])
     assert _see(none, one)["springs"][0] == 0
     assert _see(none, one, one, one)["springs"][0] == _near(2 / 30)
 

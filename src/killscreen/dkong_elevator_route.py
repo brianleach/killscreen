@@ -240,8 +240,18 @@ def spring_path(x: int, y: int, arc: int) -> Path:
     return path
 
 
+def springs(state: State) -> dict[int, tuple[int, int, int]]:
+    """Each spring's place, on the screen and in its bounce, by slot. RAM holds a new one 3 to 8
+    frames before any of it shows at the left edge, from x 12 on: until then it is left out."""
+    return {
+        slot: (state[x], state[y], state[arc])
+        for slot, (on, x, y, arc) in enumerate(SPRINGS)
+        if state[on] and 12 <= state[x] < 240
+    }
+
+
 def spring_paths(state: State) -> list[Path]:
-    return [spring_path(state[x], state[y], state[arc]) for on, x, y, arc in SPRINGS if state[on]]
+    return [spring_path(*spring) for spring in springs(state).values()]
 
 
 def clear(way: Path, paths: list[Path], delays: tuple[int, ...], margin: int) -> bool:
