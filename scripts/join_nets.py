@@ -9,7 +9,7 @@ Usage: python scripts/join_nets.py --barrels checkpoints/ppo_dkong_route/step_59
 
 import argparse
 
-from killscreen.ppo import join_checkpoints
+from killscreen.ppo import join_checkpoints, load_checkpoint
 
 
 def main() -> None:
@@ -18,7 +18,10 @@ def main() -> None:
     parser.add_argument("--rivets", required=True)
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    join_checkpoints({"dkong": args.barrels, "rivets": args.rivets}, args.out)
+    barrel_mode = load_checkpoint(args.barrels)[1]["obs_mode"]
+    if barrel_mode not in ("dkong", "dkong_wide"):
+        raise SystemExit(f"--barrels plays from {barrel_mode}, not a barrel view")
+    join_checkpoints({barrel_mode: args.barrels, "rivets": args.rivets}, args.out)
 
 
 if __name__ == "__main__":

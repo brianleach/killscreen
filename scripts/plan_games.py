@@ -56,7 +56,9 @@ def play(
     seed: int, *, game: str, out: Path, max_steps: int, policy: Path | None, policy_share: float
 ) -> dict:
     dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
-    views = ("dkong", "dkong+rivets") if dkong else ("frogger",) if frogger else ("maze",)
+    barrels = ("dkong", "dkong_wide")
+    joined = tuple(f"{view}+rivets" for view in barrels)
+    views = (*barrels, *joined) if dkong else ("frogger",) if frogger else ("maze",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     kind = DkongPlanner if dkong else FroggerPlanner if frogger else Planner
@@ -92,7 +94,7 @@ def play(
         seen.append(obs)
         actions.append(wanted)
         held.append(env._last_action)
-        policy_plays = policy_turn and (not rivets or view == "dkong+rivets")
+        policy_plays = policy_turn and (not rivets or view in joined)
         obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
         level_cleared = info["level"] > state["level"]
