@@ -118,6 +118,9 @@ Verified API details (0.289):
   0.25 --start-delay-max-frames 30 --max-steps 30000` for the 100-game Pac-Man tests.
 - `[counters]` in a game file adds state the env counts itself. A reset starts them at 0, also
   one from a saved state (`options`); practice starts bring theirs back.
+- `[[broken]]` in a game file names conditions under which the machine no longer runs the game.
+  The step that meets one ends the episode and returns the observation and info of the step
+  before, with reward 0; `last_state` stays the step before's too, `last_vram` does not.
 - `downscale="nearest"` is only for checkpoints trained before the setting
   existed (`load_checkpoint` fills it in). It drops 180 of Pac-Man's 244 dots
   from the 84x84 view, so use it only to run or resume those checkpoints.
@@ -565,7 +568,7 @@ Verified API details (0.289):
 - The mushrooms are laid out when the game begins, so the start delay is spent before the start
   press: 60 seeds gave 37 different fields.
 - A reset does not put the sound chip back. The same seed after a reset is often a different
-  game (2 of 3 repeats); the same seeds in the same order in a new process repeat exactly
+  game (2 of 3 repeats differed); the same seeds in the same order in a new process repeat exactly
   (6 of 6).
 - `pixels+ram` divides signed speeds by 255, so -1 shows as 1.0. `recordings.py` does not know
   axes, so it cannot import Centipede recordings.
@@ -589,10 +592,11 @@ Verified API details (0.289):
 - Loading a state is exact (10 of 10 saves). As on Pac-Man, a load runs one frame.
 - The machine restarts some time after level 133, on level 134 in most runs and 137 in one.
   This was only reached by setting the dot count. Its memory test then fills RAM with nonsense,
-  so a second `[[done]]` ends the episode when `game_state` is not 3. That step has already
-  read some: its score, level and lives are wrong (120,906 or 131,007 points in 12 of 12 runs,
-  at `frame_skip` 1, 3 and 4) and the difference is paid as reward. `game_state` stayed 3 in 10
-  whole games, two of them through 20 cleared levels and the intermissions.
+  and the step that sees `game_state` leave 3 has already read some (a score of 120,906 or
+  131,007 in 12 of 12 runs, at `frame_skip` 1, 3 and 4). `[[broken]]` throws that step away,
+  so the episode ends with the score and level of the step before and no reward (checked in 4
+  restarts, at `frame_skip` 4, 3 and 1). `game_state` stayed 3 in 10 whole games, two of them
+  through 20 cleared levels and the intermissions.
 - `checkpoints/teach/maze3.pt` (Pac-Man's planner copy, no training here) on seeds 63000-63019,
   sticky 0.25, start delay 0-30, `--workers 1`: score 6,504 ± 428, level 1 cleared in 20 of 20,
   14 with two or more lives, level 2 in 10, one game to level 5. The random policy scored

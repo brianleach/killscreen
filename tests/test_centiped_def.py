@@ -185,6 +185,10 @@ def test_practice_start_brings_back_the_counters(tmp_path):
             if info["level"]:
                 break
         assert info["level"] == 1
+        # The condition still holds, and is not counted again.
+        for _ in range(3):
+            _, _, _, _, info = e.step(5)
+        assert info["level"] == 1
         _, info = e.reset()
         assert (info["practice_start"], info["level"]) == (1, 1)
         assert e.last_state["segments_left"] == 11
