@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Q*bert - Killscreen</title>
-<meta name="claude:search" content="Q*bert status for Killscreen. The environment is set up and no agent is trained. Shows screenshots, what is read from memory, how the game behaves and why the speech is wrong. Blue arcade styling.">
-<meta name="description" content="Q*bert in Killscreen: the environment is set up and no agent is trained on it yet. How the game behaves, and why its speech is wrong.">
+<meta name="claude:search" content="Q*bert results for Killscreen. The agent, copied from a planner, clears level 1 in 99 of 100 test games and level 2 in 28. Test table, screenshots, what ends its games, how the game behaves and why the speech is wrong. Blue arcade styling.">
+<meta name="description" content="Q*bert in Killscreen: an agent that copied a planner clears level 1 in 99 of 100 test games and level 2 in 28. What ends its games, and why the speech is wrong.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -40,20 +40,48 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Q*bert</h1>
-    <p>Q*bert is the third game. It is set up to play, but no agent has been trained on it.</p>
-    <p class="note">As of Dec 22, 2026.</p>
+    <p>Q*bert must hop on every cube of a pyramid to change its colour. Four rounds make a level. In a final test on 100 games, our agent cleared level 1 in 99, level 2 in 28 and level 3 in none.</p>
+    <p class="note">Results as of Dec 23, 2026.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>What it looks like</h2>
+  <h2>Level 1 is solid, level 2 is not</h2>
+  <p>The agent is a copy of a planner that tries moves in the emulator first, with two correction rounds. No reinforcement learning was used. It plays from a view made from the game's memory, not from the screen. The view says what each hop would do and works out the chance to live through the next 1.8 seconds.</p>
+  <p>The view does not know which way a ball or a side walker will turn, or what arrives next. It does know clocks that a player cannot see: how long each enemy stands before it hops, when the next one comes and how long a freeze lasts. It also knows how many green balls are still to come in the round.</p>
+  <p>The final test was 100 games it had never played, run once. The mark set before training was level 1 in 50 of them. 83 games lost at most one of their three starting lives on level 1, and 46 lost none on it.</p>
+  <table>
+    <thead><tr><th>player</th><th>games</th><th>level 1</th><th>level 2</th><th>level 3</th><th>rounds a game</th><th>score</th></tr></thead>
+    <tbody>
+      <tr><td>Copy of the planner's games only</td><td data-l="games">100</td><td data-l="level 1">100</td><td data-l="level 2">6</td><td data-l="level 3">0</td><td data-l="rounds a game">6.15</td><td data-l="score">30,921</td></tr>
+      <tr><td>After correction round 1</td><td data-l="games">100</td><td data-l="level 1">98</td><td data-l="level 2">27</td><td data-l="level 3">0</td><td data-l="rounds a game">6.57</td><td data-l="score">36,280</td></tr>
+      <tr><td>After round 2</td><td data-l="games">100</td><td data-l="level 1">97</td><td data-l="level 2">40</td><td data-l="level 3">0</td><td data-l="rounds a game">6.84</td><td data-l="score">40,913</td></tr>
+      <tr><td>The same agent, more practice games</td><td data-l="games">200</td><td data-l="level 1">195</td><td data-l="level 2">53</td><td data-l="level 3">0</td><td data-l="rounds a game">6.63</td><td data-l="score">37,573</td></tr>
+      <tr><td><b>The same agent, final test</b></td><td data-l="games">100</td><td data-l="level 1"><b>99</b></td><td data-l="level 2"><b>28</b></td><td data-l="level 3"><b>0</b></td><td data-l="rounds a game">6.77</td><td data-l="score">39,487</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Games that cleared each level. In a correction round the copy played about 80% of the games while the planner said what it should have done. The first three rows were also used to choose between copies.</p>
+  <h3>What ends its games</h3>
+  <p>In the final test it lost 560 lives: 238 to red balls, 168 to Coily, 119 to the side walkers and 35 by hopping off the pyramid. The purple ball that Coily hatches from counts as Coily.</p>
+  <p>Two things are open. Round 7, which is level 2 round 3, stops many games: 91 cleared round 6, 59 round 7 and 28 round 8. And level 3 changes the rules: hopping on a finished cube undoes it. Of the 28 games that got there, 4 cleared its first round. The planner that taught the agent has trouble there too.</p>
+  <h3>One practice game</h3>
+  <ul class="shots">
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 2 round 3, with Q*bert on the left edge of the pyramid, Coily the snake one hop behind him, two red balls and two discs" src="img/qbert-agent-coily.png"><b>Level 2 round 3</b><span>Coily is one hop behind. There is a disc on each side.</span></li>
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 2 round 4, drawn as flat tiles, with Coily next to Q*bert, a red ball, a purple side walker and a green enemy near the top" src="img/qbert-agent-level-2.png"><b>Level 2 round 4</b><span>Coily, a red ball, a side walker and a green one at once. It cleared the round.</span></li>
+    <li><img width="240" height="256" alt="Q*bert screenshot: level 3 round 1, with Coily close to Q*bert, three red balls and three discs, and one spare life" src="img/qbert-agent-level-3.png"><b>Level 3 round 1</b><span>The furthest this game got.</span></li>
+  </ul>
+  <p class="note">The agent on practice seed 63000, with 46,065 points at the end.</p>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>More of the game</h2>
   <ul class="shots">
     <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 1, with Coily the snake next to Q*bert on the right side of the pyramid and two red balls" src="img/qbert-coily.png"><b>Coily follows</b><span>The snake is the one enemy that follows Q*bert.</span></li>
     <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 2, with Q*bert on a disc off the right edge of the pyramid and Coily at the edge" src="img/qbert-disc.png"><b>On a disc</b><span>He has hopped off the edge onto one of the discs.</span></li>
     <li><img width="240" height="256" alt="Q*bert screenshot: level 1 round 3, with two purple side walkers, a purple ball, and Q*bert near the bottom left" src="img/qbert-ugg-and-wrongway.png"><b>Ugg and Wrongway</b><span>These two walk on the sides of the cubes.</span></li>
     <li><img width="240" height="256" alt="Q*bert screenshot: level 2 round 1, with a green enemy and Coily near the top of the pyramid and two purple enemies at the bottom right" src="img/qbert-slick.png"><b>Slick</b><span>The green one at the top. Slick or Sam pays 300 points.</span></li>
   </ul>
-  <p class="note">All four screens are from play by a rough look-ahead player, not a trained agent. That player is not part of the repository.</p>
+  <p class="note">These four screens are from play by an earlier look-ahead player, not a trained agent. That player is not part of the repository.</p>
 </div></section>
 
 <section class="band soft"><div class="in two">
@@ -61,7 +89,9 @@
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/qbert.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and round, the colour of all 28 cubes and the target, the discs, Q*bert's cube and hop timer, and ten enemy slots with kind and position.</p>
     <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 101 ± 14 over 20 games and never clears a round.</p>
-    <p>Not done: there is no view made for Q*bert like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+    <p>There is also a view made for Q*bert, which the agent uses. A step can last until he can hop again, so an agent decides once per hop.</p>
+    <p>The planner cleared level 1 in 20 of 20 games and level 2 in 19, with repeated moves and a random start delay. It tries its moves in the emulator, so this is a teacher's result, not an agent's.</p>
+    <p>Not done: there is no text view, no reinforcement learning, and the reward weights are untested.</p>
   </div>
   <div>
     <h2>The speech is wrong, on purpose</h2>
