@@ -15,12 +15,13 @@ from functools import partial
 from pathlib import Path
 
 from killscreen.dkong_rivet_route import RivetScreen
-from killscreen.dkong_rivet_view import rivet_feature_count
+from killscreen.dkong_rivet_view import rivet_feature_count, rivet_feature_counts
 from killscreen.dkong_route import BarrelScreen, BarrelStarts
-from killscreen.env import resolve_game
+from killscreen.env import resolve_game, view_timing
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
+    env_settings,
     evaluate_policy,
     gate_report,
     parse_seeds,
@@ -31,6 +32,7 @@ from killscreen.features import (
     feature_count,
     widens_to,
 )
+from killscreen.frogger_view import frogger_feature_count
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -48,15 +50,22 @@ RUN_DIR = ROOT / "runs"
 REPORT_DIR = ROOT / "reports"
 
 
+def saved_starts(folder: str) -> list[Path]:
+    found = sorted(Path(folder).resolve().glob("*.sta"))
+    if not found:
+        raise SystemExit(f"no .sta files in {folder}")
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", *BARREL_VIEWS, "rivets"],
+        choices=["pixels", "pixels+ram", "maze", *BARREL_VIEWS, "rivets", "frogger"],
     )
-    parser.add_argument("--frame-skip", type=int, default=4)
+    parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
     parser.add_argument("--obs-size", default="84x84")
     parser.add_argument("--downscale", default="area", choices=["area", "nearest"])
@@ -106,7 +115,8 @@ def main() -> None:
     parser.add_argument(
         "--starts",
         default=None,
-        help="with --barrel-screen: folder of machines saved just before lives were lost",
+        help="with --barrel-screen or --rivet-screen: folder of machines saved just before "
+        "lives were lost",
     )
     parser.add_argument(
         "--start-prob",
@@ -153,7 +163,13 @@ def main() -> None:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
         if not arrivals:
             raise SystemExit(f"no saved arrivals in {args.rivet_screen}: run save_arrivals.py")
-        wrapper = partial(RivetScreen, arrivals=arrivals, partly=args.partly_cleared)
+        wrapper = partial(
+            RivetScreen,
+            arrivals=arrivals,
+            partly=args.partly_cleared,
+            starts=saved_starts(args.starts) if args.starts else [],
+            start_prob=args.start_prob,
+        )
         if Path(args.barrel_net).resolve() == champion_path.resolve():
             # A promoted candidate is a joined checkpoint, which cannot be joined again.
             raise SystemExit(
@@ -162,11 +178,11 @@ def main() -> None:
         barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
         if barrel_mode not in BARREL_VIEWS:
             raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
-    if args.starts:
-        if not args.barrel_screen:
-            raise SystemExit("--starts needs --barrel-screen")
-        if args.start_prob is None:
-            raise SystemExit("--starts needs --start-prob")
+    if args.starts and not (args.barrel_screen or args.rivet_screen):
+        raise SystemExit("--starts needs --barrel-screen or --rivet-screen")
+    if args.starts and args.start_prob is None:
+        raise SystemExit("--starts needs --start-prob")
+    if args.starts and args.barrel_screen:
         levels = [int(level) for level in args.levels.split(",")]
         wrapper = partial(
             BarrelStarts, starts=args.starts, start_prob=args.start_prob, levels=levels
@@ -210,10 +226,13 @@ def main() -> None:
         if mode in BARREL_VIEWS and barrels != [barrel_feature_count(mode, len(game_def.actions))]:
             raise SystemExit(f"{champion_path} plays from an older {mode} view: move it away")
 
+    timing = view_timing(args.obs_mode)
+    if args.frame_skip:
+        timing = timing | {"frame_skip": args.frame_skip}
     run_meta = {
         "game": args.game,
         "obs_mode": args.obs_mode,
-        "frame_skip": args.frame_skip,
+        **timing,
         "stack_frames": args.stack_frames,
         "obs_size": [obs_h, obs_w],
         "downscale": args.downscale,
@@ -221,6 +240,8 @@ def main() -> None:
         if args.obs_mode in BARREL_VIEWS
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
+        else [frogger_feature_count()]
+        if args.obs_mode == "frogger"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [args.stack_frames, obs_h, obs_w],
@@ -236,11 +257,7 @@ def main() -> None:
             meta["game"],
             lambda seed: checkpoint_policy(model, device=eval_device),
             gate_seeds,
-            obs_mode=meta["obs_mode"],
-            frame_skip=meta["frame_skip"],
-            stack_frames=meta["stack_frames"],
-            obs_size=tuple(meta["obs_size"]),
-            downscale=meta["downscale"],
+            **env_settings(meta),
             sticky_action_prob=args.gate_sticky_action_prob,
             start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
@@ -306,7 +323,7 @@ def main() -> None:
             num_envs=args.num_envs,
             wrapper=wrapper,
             obs_mode=args.obs_mode,
-            frame_skip=args.frame_skip,
+            **timing,
             stack_frames=args.stack_frames,
             obs_size=(obs_h, obs_w),
             downscale=args.downscale,
@@ -319,12 +336,16 @@ def main() -> None:
     if args.resume:
         model, meta = load_checkpoint(args.resume, device="cpu")
         weights = model.state_dict()
-        if widens_to(meta, args.obs_mode):
+        if widens_to(meta, args.obs_mode) or (
+            args.obs_mode == meta["obs_mode"] == "rivets"
+            and meta["obs_shape"][0] in rivet_feature_counts()
+        ):
             weights = widen_inputs(weights, run_meta["obs_shape"][0])
             meta |= {key: run_meta[key] for key in ("obs_mode", "obs_shape")}
         for key in (
             "obs_mode",
             "frame_skip",
+            "until_ready",
             "stack_frames",
             "obs_size",
             "downscale",
