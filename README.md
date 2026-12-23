@@ -117,7 +117,8 @@ next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
 `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`, `"dkong_levels+rivets"`) gives both screens (see
 [Donkey Kong](#donkey-kong-second-game)). `"dkong_wide+dkong_levels+rivets"` is for three nets: level 1
 barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator screen, and with
-`"+elevators+rivets"` at the end that net has its turn there too.
+`"+elevators+rivets"` at the end that net has its turn there too, as in the four-net player
+(`"dkong_wide+dkong_levels+elevators+rivets"`).
 
 ## Architecture
 
@@ -536,23 +537,216 @@ sequential gameplay evals.
 
 ## Donkey Kong (second game)
 
-The best agent clears level 1 in **95 of 100 games** it had never played (Dec 23, 2026). The mark
-set beforehand was 60. Level 1 is two screens, the barrels and then the rivets, and a net for
-each plays them. Both play from views made from the game's memory, not from the screen.
+The best player clears level 2 in **145 of 200 full games** it had never played (Dec 23, 2026),
+starting from level 1. The mark was 130, set before the test and after practice games had given 153
+of 200. It is four nets saved as one checkpoint: one for level 1's barrels, one for the barrels of
+later levels, one for the elevators and one for the rivets. The level and the screen decide which of them plays. All four play from views made from the
+game's memory, not from the screen.
 
-| final test, seeds 40000-40099, run once | of 100 games |
-|---|---:|
-| reached the rivet screen | 99 |
-| cleared level 1 | **95** |
-| with two or more of the three starting lives | 83 |
-| without losing a life | 61 |
+| final test, seeds 155000-155199, run once | reached | cleared | lives lost there |
+|---|---:|---:|---:|
+| level 1 barrels | 200 | 197 | 91 |
+| level 1 rivets | 197 | 187 | 82 |
+| level 2 barrels | 187 | 180 | 85 |
+| level 2 elevators | 180 | 170 | 54 |
+| **level 2 rivets** | 170 | **145** | 99 |
+| level 3 barrels | 145 | 115 | 113 |
+| level 3 conveyors, which no net plays | 115 | 0 | 263 |
 
-It lost 34 lives on the barrels and 27 on the rivets: 21 to fireballs, 4 in gaps and 2 off a floor
-end. The first pair of nets cleared 49 of 100 in its own final test, on other seeds (see
-[The rivet screen](#the-rivet-screen)). Level 2 is not cleared yet. It has barrels, elevators and
-rivets, and no agent here plays the elevators.
+It scored 27,048 on average. The practice games, seeds 159000-159199, picked no net. The standard
+error of either count is about 6 games.
+
+- **Level 1 is cleared in about 92 of 100 games.** The same barrel and rivet nets cleared it in 95
+  of 100 in their own final test (seeds 40000-40099, mark 60), in 187 of 200 here and in 178 of the
+  200 practice games: 460 of 500 in all. The 95 is not an exact rate.
+- **The conveyors are the wall.** Every game that got past level 3's barrels ended there. No net has
+  learned that screen, and the level 1 barrel net is left to play it.
+- **The rivet net was trained on level 1 only.** On level 2 it lost 99 of 244 lives, 84 of them to
+  fireballs, against 82 of 269 on level 1.
+- **On the elevators, hand-written rules do most of the work.** The net is given their move, and
+  alone they cleared 198 of 200 direct starts against its 200 (see
+  [The elevator screen](#the-elevator-screen)).
+- **Level 4's elevators are not solved,** not even by the look-ahead planner.
+
+What each view knows before a player can:
+
+- **Barrels, both nets:** whether the barrel Kong is about to throw is a wild one, 48 frames (12
+  steps) before he lets it go. A barrel's turn onto a ladder is marked one frame before it moves down.
+  The later net also gets the game's difficulty counter, which is not drawn but follows from
+  the level and the time spent on the screen.
+- **Rivets:** two counters, how long until each fireball next picks a direction and the clock that
+  brings the next fireball. A new fireball can also be in memory one step before it is drawn.
+- **Elevators:** the same difficulty counter, and a new spring one frame before it shows. The game's
+  memory holds a new spring up to 11 frames early and a fireball's next turn up to a step
+  early, and the view leaves those out.
+
+How the player does without them has been tested on level 1 alone: 96 of 100 first screens
+with Kong's throw hidden, the same as with it, and 90 of 100 level 1 clears with the rivet counters
+held still, against 91.
+
+To play it, with the four checkpoints from the sections below:
+
+```sh
+uv run python scripts/join_nets.py --barrels checkpoints/dkong_barrels_best.pt \
+    --later-barrels checkpoints/dkong_later_barrels_best.pt \
+    --elevators checkpoints/dkong_nets/dkong_elevators.pt \
+    --rivets checkpoints/dkong_rivets/rivets3_best.pt --out checkpoints/dkong_level2_best.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level2_best.pt \
+    --seeds 159000-159005 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 30000 --workers 6
+```
+
+The 200-game tests were played by a scratch script that starts a new MAME process for every game,
+with the same settings. On these six seeds `eval_policy.py` gave the same average score and number
+of steps.
+
+### The net for later barrels (Dec 23, 2026)
+
+It plays the barrel screens from level 2 up, where barrels take ladders more often. From level 3
+on the level 1 net lost every life to the opening wild barrel. **These are direct starts, not full
+games:** each game was sent to the first barrel screen of a level with three lives
+(`killscreen.dkong_start.start_at`).
+
+| final test, seeds 142000-142199, run once | cleared | mark set beforehand | no life lost |
+|---|---:|---:|---:|
+| level 2 | **189/200** | 170 | 118 |
+| level 3 | **179/200** | 140 | 101 |
+| level 4 | **174/200** | 100 | 90 |
+| level 5 | **174/200** | 100 | 103 |
+
+The second and third barrel screens of levels 4 and 5, and levels above 5, were not measured. Most
+lives go to rolling barrels and to barrels on or just off a ladder.
+
+`--obs-mode dkong_levels` resumes from either narrower view with the same play and adds 46 values: the
+level, the bonus and difficulty, where wild barrels will land, and which ladders barrels may come down.
+The net on the way there, on practice seeds from 149000 (standard error about 5 games in 100 and 3
+in 40):
+
+| net | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
+| first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
+| short run, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
+
+And on seeds from 157000, which picked the last checkpoint among three that played almost alike:
+
+| net | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| short run | 129/200 | 50/100 | 30/100 | 31/100 |
+| full run, 6M steps on from it | 191/200 | 93/100 | 80/100 | 84/100 |
+
+Joined with the level 1 and rivet nets, before any net knew the elevators, the full run got past the
+level 2 barrels in 33 of 40 full games (seeds 158000-158039), and all 33 ended on the elevators.
+
+The first trial had got worse at level 1 (165 of 200 games against 192), so the joined
+player keeps the level 1 net there. The short run copied 136 planner games (32 of them by a
+planner that saw the game's luck) lightly onto the first trial and trained 475k steps from there. The
+copy and the two runs, as they were started (one game in eight was held out):
+
+```sh
+uv run python scripts/pretrain.py --game dkong --barrel-view dkong_levels \
+    --examples data/dklevel2/teach_old data/dklevel2/teach_new --holdout GAMES \
+    --resume checkpoints/dklevel2_trial/step_0761856.pt --out data/dklevel2/copy_g.pt \
+    --updates 600 --batch 1024 --learning-rate 3e-5 --weight-decay 0.001
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode dkong_levels \
+    --barrel-screen --starts data/dklevel2/starts_later --start-prob 0.4 \
+    --levels 2,2,2,3,2,2,4,5 --resume data/dklevel2/copy_g.pt --resume-logit-scale 2 \
+    --critic-warmup 5 --num-envs 8 --num-steps 1024 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 480000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --life-loss-ends-return --checkpoint-every 120000 --no-gate \
+    --run-name dklevel2_third
+
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode dkong_levels \
+    --barrel-screen --starts data/dklevel2/starts_full2 --start-prob 0.4 \
+    --levels 2,2,2,3,2,3,4,5 --resume checkpoints/dklevel2_third/step_0475136.pt \
+    --critic-warmup 5 --num-envs 8 --num-steps 1024 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 5e-5 --gamma 0.995 --ent-coef 0.001 \
+    --clip-coef 0.1 --life-loss-ends-return --checkpoint-every 500000 --no-gate \
+    --run-name dklevel2_full
+```
+
+`--levels` lists the levels the envs begin their games on, in turn. **Scratch scripts made the
+rest:** the planner games, both folders of 400 saved starts, the copy that the first trial went on
+from, and the direct starts in the tables. The repo's own way to record such planner games, which no
+kept net has used:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
+    --seeds 144000-144047 --out data/dkong_plans/level2
+```
+
+`--barrel-level` records one barrel screen of that level per game. `--hide-luck` keeps the
+planner from seeing the random number that the game will use, so its moves suit a net that
+cannot see it either.
+
+### The elevator screen
+
+From level 2 on the elevators come before the rivets. Mario rides one lift up and jumps to
+another going down, while springs cross the top ledge and two fireballs patrol. A net with a view
+of its own (`obs_mode="elevators"`) copied a look-ahead planner that cannot see the game's next
+random number, in 176 games and two rounds of corrections. PPO was not needed. These are direct starts
+with three lives, on seeds 153000-153199, played once by a scratch script:
+
+| level 2 elevators | cleared | without losing a life | lives lost |
+|---|---:|---:|---:|
+| the net | **200/200** | 168 | 38 of 238 |
+| hand-written rules, no net | 198/200 | 159 | 52 of 250 |
+
+**Most of this is the hand-written way up, not learning.** The move of those rules is one of the
+view's inputs, and three lives are plenty for either. The net's smaller share of lives lost (16%
+against 21%, standard error about 2.5 points each) is within chance. The net lost 15 lives to
+fireballs, 14 to springs and 9 to falls.
+
+Earlier on Dec 23 it was joined with the short run of the later-barrel net and the first rivet net.
+That player cleared level 2 in 24 of 100 full games (seeds 154000-154099, played once):
+
+| screen | reached | cleared |
+|---|---:|---:|
+| level 1 barrels | 100 | 95 |
+| level 1 rivets | 95 | 72 |
+| level 2 barrels | 72 | 46 |
+| level 2 elevators | 46 | **44** |
+| level 2 rivets | 44 | 24 |
+| level 3 barrels | 24 | 9 |
+| level 3 conveyors, which no net knows | 9 | 0 |
+
+On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
+and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
+
+```sh
+# The first games, 120 on level 2 and 56 on level 3.
+uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
+    --seeds 170000-170119 --out data/elev/games/first --max-steps 6000 --workers 8
+uv run python scripts/plan_games.py --game dkong --elevator-level 3 --hide-luck \
+    --seeds 170200-170255 --out data/elev/games/first --max-steps 6000 --workers 8
+
+# Round 1. Round 2: --policy copy1.pt, seeds 172000-172083 and 172200-172227, into round2.
+uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
+    --policy data/elev/nets/copy0.pt --policy-share 0.8 \
+    --seeds 171000-171083 --out data/elev/games/round1 --max-steps 6000 --workers 8
+uv run python scripts/plan_games.py --game dkong --elevator-level 3 --hide-luck \
+    --policy data/elev/nets/copy0.pt --policy-share 0.8 \
+    --seeds 171200-171227 --out data/elev/games/round1 --max-steps 6000 --workers 8
+
+# After each step a new copy of all the games so far. GAMES: a few held-out games per folder.
+uv run python scripts/pretrain.py --game dkong --elevator-screen \
+    --examples data/elev/games/first data/elev/games/round1 data/elev/games/round2 \
+    --holdout GAMES --out data/elev/nets/copy2.pt \
+    --updates 20000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
+```
+
+On the seeds that picked it, the first copy and the ones after each of three rounds all cleared 100
+of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
+too close to say that any round helped. The kept net is `copy2.pt`, after round 2.
 
 ### The rivet net (Dec 23, 2026)
+
+With the barrel net below it cleared level 1 in **95 of 100 games** of its own final test (Dec 23,
+2026, seeds 40000-40099, run once; mark 60). 99 reached the rivets, 83 cleared the level with two or
+more of the three starting lives and 61 without losing one. The pair lost 34 lives on the barrels and
+27 on the rivets: 21 to fireballs, 4 in gaps and 2 off a floor end. The first pair had cleared 49 of
+100, on other seeds (see [The rivet screen](#the-rivet-screen)).
 
 It started from an earlier net (322 values, not the one in the first pair) that had copied a
 look-ahead planner, and was trained further with PPO. Three things changed at once, so how much each one helped is not known:
@@ -629,7 +823,8 @@ slots. In training it had cleared about 93% of its whole games from 3.3M steps a
 4.2M, so it was not resumed.
 
 **It is for level 1.** On the barrel screens of later levels the first agent cleared 8 of 40
-practice starts on level 2 and none on levels 3 to 5. The new one has not been measured there.
+practice starts on level 2 and none on levels 3 to 5. The new one cleared 50 of 100 on level 2 and
+none on levels 3 to 5, so another net plays those.
 
 ### The first agent (Dec 22, 2026, morning)
 
@@ -760,54 +955,6 @@ to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, 
 
 The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
 
-### The elevator screen
-
-From level 2 on the elevators come before the rivets. Mario rides one lift up and jumps to
-another going down, while springs cross the top ledge and two fireballs patrol. A net with a view
-of its own (`obs_mode="elevators"`) copied a look-ahead planner that cannot see the game's next
-random number, in 176 games and two rounds of corrections. PPO was not needed. Screens started directly, with three lives, on seeds 153000-153199, played once:
-
-| level 2 elevators | cleared | without losing a life | lives lost |
-|---|---:|---:|---:|
-| the net | **200/200** | 168 | 38 of 238 |
-| hand-written rules, no net | 198/200 | 159 | 52 of 250 |
-
-**Most of this is the hand-written way up, not learning.** The move of those rules is one of the
-view's inputs, and three lives are plenty for either. The net's smaller share of lives lost (16%
-against 21%, standard error about 2.5 points each) is within chance. The net lost 15 lives to
-fireballs, 14 to springs and 9 to falls.
-
-Joined with the nets for the barrels, the later barrels and the rivets, on 100 full games
-(seeds 154000-154099, played once):
-
-| screen | reached | cleared |
-|---|---:|---:|
-| level 1 barrels | 100 | 95 |
-| level 1 rivets | 95 | 72 |
-| level 2 barrels | 72 | 46 |
-| level 2 elevators | 46 | **44** |
-| level 2 rivets | 44 | 24 |
-| level 3 barrels | 24 | 9 |
-| level 3 conveyors, which no net knows | 9 | 0 |
-
-On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
-and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
-
-```sh
-uv run python scripts/plan_games.py --game dkong --elevator-level 2 --hide-luck \
-    --seeds 170000-170119 --out data/dkong_plans/elevators --max-steps 6000 --workers 8
-uv run python scripts/pretrain.py --game dkong --elevator-screen \
-    --examples data/dkong_plans/elevators --holdout 170006 170036 170066 170096 \
-    --out checkpoints/teach/dkong_elevators.pt --batch 1024 --learning-rate 1e-3 --weight-decay 0.01
-uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
-    --elevators checkpoints/teach/dkong_elevators.pt --rivets RIVETS.pt --out JOINED.pt
-```
-
-On the seeds that picked it, the first copy and the ones after each of three rounds all cleared 100
-of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
-too close to say that any round helped. The kept net also learned from 56 level 3 games, and from 112 correction games a round (84 on level
-2, 28 on level 3), recorded with `--policy` and `--policy-share 0.8`.
-
 ### Adding the game
 
 `games/dkong.toml` was added using only the add-a-game guide, with the
@@ -930,51 +1077,6 @@ saved itself. It also pays for a lost life or a clear at once, where `--barrel-s
 pays when the counters change, and does not train on the wait between lives. `--critic-warmup`
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
-
-**Barrel screens of later levels.** `--obs-mode dkong_levels`
-resumes from either narrower view with the same play and adds 46 values: the level, the bonus
-and difficulty, where wild barrels will land, and which ladders barrels may come down.
-`--levels 2,2,3` with `--starts` makes each env begin its games on those levels in turn. Barrel
-screens cleared on seeds from 149000, 3 lives, 100 games on levels 2 and 3 and 40 on 4 and 5:
-
-| agent | level 2 | level 3 | level 4 | level 5 |
-|---|---:|---:|---:|---:|
-| trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
-| first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
-| earlier pick, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
-
-The standard error is about 5 games in 100 and 3 in 40. A full run of 6M steps then went on from
-the earlier pick. Its last checkpoint against that pick, on seeds from 157000:
-
-| agent | level 2 | level 3 | level 4 | level 5 |
-|---|---:|---:|---:|---:|
-| earlier pick | 129/200 | 50/100 | 30/100 | 31/100 |
-| full run | 191/200 | 93/100 | 80/100 | 84/100 |
-
-These seeds also chose it, from three checkpoints that played almost alike. Joined with the level
-1 and rivet nets it got past the level 2 barrels in 33 of 40 full games (seeds 158000-158039), and
-all 33 ended on the elevators, which no net has learned.
-
-The earlier pick copied 136 planner
-games (32 of them by a planner that saw the game's luck) lightly onto the first and trained
-475k steps from there. The first trial had got worse
-at level 1 (165 of 200 games against 192), so a joined checkpoint keeps the level 1 net there
-and plays another one on the barrels from level 2 up. These commands show the steps. They are not a
-recipe for the numbers above, which came by way of the first trial and its own copying script:
-
-```sh
-uv run python scripts/plan_games.py --game dkong --barrel-level 2 --hide-luck \
-    --seeds 144000-144047 --out data/dkong_plans/level2
-uv run python scripts/pretrain.py --game dkong --barrel-view dkong_levels \
-    --examples data/dkong_plans/level2 --holdout 144000 144008 --resume LEVEL1.pt --out LATER.pt \
-    --updates 600 --batch 1024 --learning-rate 3e-5 --weight-decay 0.001
-uv run python scripts/join_nets.py --barrels LEVEL1.pt --later-barrels LATER.pt \
-    --rivets RIVETS.pt --out JOINED.pt
-```
-
-`--barrel-level` records one barrel screen of that level per game. `--hide-luck` keeps the
-planner from seeing the random number that the game will use, so its moves suit a net that
-cannot see it either.
 
 ## Q*bert (third game, environment only)
 

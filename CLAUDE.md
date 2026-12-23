@@ -299,6 +299,15 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
+- Best player (Dec 23, 2026): `checkpoints/dkong_level2_best.pt`, four nets joined
+  (`dkong_wide+dkong_levels+elevators+rivets`: `dkong_barrels_best.pt`, `dkong_later_barrels_best.pt`,
+  `dkong_nets/dkong_elevators.pt`, `dkong_rivets/rivets3_best.pt`). Final test, run once on
+  155000-155199, full games: level 2 cleared in 145 of 200 (mark 130), level 1 in 187. Reached and
+  cleared: 1-1 200/197, 1-4 197/187, 2-1 187/180, 2-3 180/170, 2-4 170/145, 3-1 145/115, 3-2
+  115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
+  Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
+- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
+  quote the 95 alone. No net plays the conveyors, where every game past level 3's barrels ends.
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -322,8 +331,8 @@ Verified API details (0.289):
   not use those seeds again. Practice seeds 95100-95299: 192 of 200, against 157 for the net it
   started from; 97000-97299, which picked it among three checkpoints: 295 of 300. Each game had
   its own MAME process and stopped at the clear. It plays only the barrels of level 1 (see
-  the rivet screen below for the pair), and on later levels it is not measured (the net before it
-  cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
+  the rivet screen below for the pair). On later levels it cleared 50 of 100 barrel starts on level 2
+  and none on levels 3 to 5, where `dkong_later_barrels_best.pt` plays. It is not the champion
   file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
   confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
 - `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
@@ -471,8 +480,8 @@ Verified API details (0.289):
   levelled off from about 2M steps. The view, the starts and the waiting charge changed
   together. Commands are in the README, the test script and per-game results in
   `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py`
-  with 6 workers gave the same clears and lives lost on seeds 145000-145005). Level 2 is not
-  cleared; its elevators have no agent.
+  with 6 workers gave the same clears and lives lost on seeds 145000-145005). It was trained on
+  level 1 only and also plays the rivets of level 2 (145 of 170 arrivals cleared in the final test).
 - The view holds two counters that are not on the screen: `fireball_<i>_wait` (also in the
   forecast's odds) and `frame_clock` (the next fireball). Held at 22 and 128, the pair cleared 90
   of seeds 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with them. A new fireball was in memory a step before it was
@@ -590,8 +599,7 @@ Verified API details (0.289):
   turn. The trial (`dklevel2_trial`, 1M steps, lr 1e-4) lost level 1 play: its step 761,856,
   picked from four checkpoints on 147000-147019, cleared 165 of 200 on 95100-95299 against 192
   (186 after copying, so most of the loss came from PPO).
-  Check level 1 on every checkpoint. Seeds 142000-142199 are kept for
-  the final test of a full run.
+  Check level 1 on every checkpoint.
 - The earlier pick (`dklevel2_third/step_0475136.pt`, levels 2 to 5 only) cleared 74 of 100 level
   2 barrel screens on 149000-149099 against 50 for `dkong_barrels_best.pt`. It resumed a light
   copy (600 updates at 3e-5) with `--resume-logit-scale 2`. A copy at 3e-4 fitted the planner
@@ -603,11 +611,10 @@ Verified API details (0.289):
   cleared 191 of 200 on level 2 (157000-157199) and 93, 80 and 84 of 100 on levels 3 to 5
   (157000-157099), against 129, 50, 30 and 31 for the earlier pick. Steps 5,586,944 (193, 88, 84,
   84) and 4,571,136 (189, 87, 75, 81) are within the noise. Most lives go to barrels on or just off
-  a ladder and to rolling ones, mostly on the fourth and fifth girders. Seeds 142000-142199 are
-  still unplayed.
-- `checkpoints/dkong_later_barrels_joined.pt` joins it with `dkong_barrels_best.pt` and
-  `dkong_rivets/rivets3_best.pt`. In 40 full games (158000-158039) 35 reached level 2, 33 cleared
-  its barrels, and all 33 ended on the elevators, which net 1 plays without having learned them.
+  a ladder and to rolling ones, mostly on the fourth and fifth girders.
+- Its final test, run once on 142000-142199 with `start_at` on the first barrel screen of each level,
+  not full games: 189, 179, 174 and 174 of 200 on levels 2 to 5 (marks 170, 140, 100, 100). Do not
+  use those seeds again. Later barrel screens of levels 4 and 5 were not measured.
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
