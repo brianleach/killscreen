@@ -550,8 +550,8 @@ each plays them. Both play from views made from the game's memory, not from the 
 
 It lost 34 lives on the barrels and 27 on the rivets: 21 to fireballs, 4 in gaps and 2 off a floor
 end. The first pair of nets cleared 49 of 100 in its own final test, on other seeds (see
-[The rivet screen](#the-rivet-screen)). Level 2 is not cleared yet. It has barrels, elevators and
-rivets, and no agent here plays the elevators.
+[The rivet screen](#the-rivet-screen)). These two nets do not
+know the later levels; for those see [The conveyor screen](#the-conveyor-screen).
 
 ### The rivet net (Dec 23, 2026)
 
@@ -789,7 +789,7 @@ Joined with the nets for the barrels, the later barrels and the rivets, on 100 f
 | level 2 elevators | 46 | **44** |
 | level 2 rivets | 44 | 24 |
 | level 3 barrels | 24 | 9 |
-| level 3 conveyors, which no net knows | 9 | 0 |
+| level 3 conveyors, which none of these nets knows | 9 | 0 |
 
 On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
 and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
@@ -829,7 +829,13 @@ net. The net clears more than the rules alone in 28 games and less in 16, which 
 (p = 0.10), but it loses 0.29 fewer lives a game (standard error 0.10). The planner, which tries moves in the emulator,
 is far better than both. The net lost 103 lives to fireballs, 29 to pies and 13 to falls.
 
-With all five nets joined, on 100 full games (seeds 164000-164099, played once):
+On held-out recorded steps where the rules and the planner differ, the net makes the planner's
+move in 53% and the rules' in 36%.
+
+With five nets joined, on 100 full games (seeds 164000-164099, played once). The nets for the
+later barrels and the rivets are newer than in the elevator section's table, so most of the rise on levels 1
+and 2 is theirs. Mario often reaches the conveyors with fewer than three lives, which is why he
+clears them less often here than above:
 
 | screen | reached | cleared |
 |---|---:|---:|
