@@ -9,6 +9,7 @@ from killscreen.pacman_ahead import (
     AHEAD,
     CORNERS,
     DOWN,
+    FRIGHTENED,
     LEFT,
     RIGHT,
     SPEEDS,
@@ -118,6 +119,15 @@ def test_blinky_hurries_when_few_dots_are_left_and_sooner_on_level_2():
 
     assert not caught(dots_remaining=11) and caught(dots_remaining=10)
     assert not caught(dots_remaining=15) and caught(dots_remaining=15, level=1)
+
+
+def test_the_level_tables_are_the_games_own():
+    levels = [_from_level(SPEEDS, level) for level in range(22)]
+    counts = [(20, 10), (30, 15), *[(40, 20)] * 3, *[(50, 25)] * 3, *[(60, 30)] * 3]
+    counts += [*[(80, 40)] * 3, *[(100, 50)] * 4, *[(120, 60)] * 4]
+    assert [speeds[5:] for speeds in levels] == counts
+    assert [speeds[0] for speeds in levels] == [80, 90, 90, 90, *[100] * 16, 90, 90]
+    assert FRIGHTENED == (6, 5, 4, 3, 2, 5, 2, 2, 1, 5, 2, 1, 1, 3, 1, 1, 0, 1, 0)
 
 
 def test_dots_count_once_and_more_when_they_come_sooner():

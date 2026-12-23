@@ -32,18 +32,21 @@ NO_UP = {(12, 11), (15, 11), (12, 23), (15, 23)}
 FULL_SPEED = 75.75625 / 60  # pixels per frame
 # From this level (counted from 0): percent of full speed for Pac-Man, a ghost, a ghost in the
 # tunnel, and Blinky once few dots are left and again when fewer are, then those two counts.
-# The game's own table raises the counts after level 5 (50 and 25 on levels 6 to 8, up to 120
-# and 60 from level 19) and slows Pac-Man to 90 from level 21. This one stops at level 5,
-# and the nets were trained and tested with it, so change it only when they are trained again.
+# The counts are the game's own, from its level table at $0796.
 SPEEDS = {
     0: (80, 75, 40, 80, 85, 20, 10),
     1: (90, 85, 45, 90, 95, 30, 15),
     2: (90, 85, 45, 90, 95, 40, 20),
     4: (100, 95, 50, 100, 105, 40, 20),
+    5: (100, 95, 50, 100, 105, 50, 25),
+    8: (100, 95, 50, 100, 105, 60, 30),
+    11: (100, 95, 50, 100, 105, 80, 40),
+    14: (100, 95, 50, 100, 105, 100, 50),
+    18: (100, 95, 50, 100, 105, 120, 60),
+    20: (90, 95, 50, 100, 105, 120, 60),
 }
-# Seconds ghosts stay frightened, by level; the last holds from there on, where the game has 0
-# from level 19.
-FRIGHTENED = (6, 5, 4, 3, 2, 5, 2, 2, 1, 5, 2, 1, 1, 3, 1, 1, 0, 1)
+# Seconds ghosts stay frightened, by level; the last holds from there on.
+FRIGHTENED = (6, 5, 4, 3, 2, 5, 2, 2, 1, 5, 2, 1, 1, 3, 1, 1, 0, 1, 0)
 # Seconds of scatter and chase in turn, from this level.
 PHASES = {
     0: (7, 20, 7, 20, 5, 20, 5),
