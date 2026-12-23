@@ -149,6 +149,7 @@ def _enemy(slot, kind, x, y):
         (_enemy(0, 49, 101, 102) | _enemy(3, 17, 120, 100), "coily"),
         (_enemy(0, 49, 160, 102) | _enemy(3, 17, 102, 100), "red ball"),
         (_enemy(2, 18, 102, 100) | _enemy(3, 33, 100, 100), "side walker"),
+        (_enemy(2, 17, 102, 100) | _enemy(3, 33, 100, 100), "red ball"),
         ({}, "unknown"),
     ],
 )

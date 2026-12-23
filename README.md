@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 985 tests; some need the ROMs or torch
+uv run pytest                          # 988 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -1229,7 +1229,8 @@ of level 3.
   | **final test, seeds 62000-62099** | **99 of 100** | 83 | 46 | **28** | **0** | 6.77 | 39,487 |
 
 - **What kills it.** In the final test it lost 560 lives: 238 to red balls, 168 to Coily, 119 to side
-  walkers and 35 by hopping off. In practice 1,087: 404, 336, 289 and 58.
+  walkers and 35 by hopping off. In practice 1,087: 404, 336, 289 and 58. The purple ball that
+  Coily hatches from counts as Coily.
 - **Round 7 is open.** That is level 2 round 3. In the final test 91 games cleared round 6, 59 round 7
   and 28 round 8. In practice round 7 took 264 of the 1,087 lives, more than any other round.
 - **Level 3 is open.** There a finished cube comes undone when he lands on it again. Of the 28 games
