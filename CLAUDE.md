@@ -285,20 +285,20 @@ Verified API details (0.289):
   its own MAME process and stopped at the clear. It plays only the barrels of level 1: joined
   with a rivet net it is untested, and on later levels it is not measured (the net before it
   cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
-  file. The run ended at 5.3M of 6M steps when `/tmp`, which other work shares, ran out of
-  inodes, so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
+  file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
+  confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
 - `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
   Mario's landing pause, deadly fall, jump direction and last action; Kong's next throw; what
   each barrel shown is doing; and the next three barrels to pass over his next ladder and one
   other on his girder, and to reach him (`dkong_route.barrel_way`, which assumes they take no
   more ladders). `train_ppo.py --resume` widens a `dkong` checkpoint with zero weights, so it
   starts with the same play.
-- The view knows Kong's throw before a player can. `next_barrel` (`$6382`) is set one frame
-  before `throwing` and kept until the next throw. A wild barrel is let go 48 frames (12 steps)
-  later and a rolling one 96, and the screen is the same for both up to frame 48. Kong first
-  moves at frame 25, when a blue barrel shows too. The result does not rest on it: with the four
-  values zeroed the agent cleared 96 of seeds 95100-95199, as with them (98 with only wild and
-  blue zeroed). The rest of the view is on the screen: a barrel's ladder bit is set one frame
+- The view knows a wild barrel before a player can. `next_barrel` (`$6382`) is set one frame
+  before `throwing` and is not cleared when the throw ends. A wild barrel is let go 48 frames
+  (12 steps) later and a rolling one 96, and the screen is the same for both up to frame 48
+  (the blue wild barrel that opens a life is let go after 25 and shows at once). Played with
+  the four Kong values zeroed, the agent cleared 96 of seeds 95100-95199, as with them (98
+  with only wild and blue zeroed); training without them was not tried. The rest of the view is on the screen: a barrel's ladder bit is set one frame
   before it moves down, and `barrel_way` was within 1.2 steps of the real arrival in all
   69,677 checks of barrels that took no ladder (12 games).
 - `train_ppo.py --barrel-screen --starts DIR --start-prob P` uses `BarrelStarts`: P of the
