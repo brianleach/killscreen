@@ -11,8 +11,10 @@ from killscreen.pacman_ahead import (
     DOWN,
     LEFT,
     RIGHT,
+    SPEEDS,
     UP,
     AheadView,
+    _from_level,
     ahead_feature_count,
     phase_ends,
 )
@@ -46,7 +48,7 @@ def _state(**where):
     return state
 
 
-def _look(rows, state, facing=None, before=None):
+def _look(rows, state, facing=None):
     """The new values by way, and the two about the clock. `facing`: view ways, 1-4."""
     vram = _vram(rows)
     view = AheadView(GAME, vram)
@@ -95,6 +97,27 @@ def test_an_energizer_on_the_way_makes_the_ghosts_harmless():
     state = _state(pacman=(4, 0), blinky=(7, 2)) | {"mode_timer": 1000}
     assert _look(RING, state, {"blinky": 1})[0]["left"][1] == 0
     assert _look(rows, state, {"blinky": 1})[0]["left"][1] == 1
+    # On level 5 that lasts 2 seconds, not 6, and on level 17 no time at all.
+    assert _look(rows, state | {"level": 4}, {"blinky": 1})[0]["left"][:2].tolist() == [1, 0]
+    assert _look(rows, state | {"level": 16}, {"blinky": 1})[0]["left"][0] == 0
+
+
+def test_a_run_can_live_half_way_and_no_further():
+    # Blinky is 20 tiles on, the long way round, and stops being frightened before Pac-Man is there.
+    state = _state(pacman=(4, 0), blinky=(6, 0)) | {"blinky_frightened": 1, "mode_timer": 1000}
+    ways, _ = _look(RING, state | {"energizer_timer": 200}, {"blinky": 4})
+    assert ways["left"][:2].tolist() == [1, 0]
+
+
+def test_blinky_hurries_when_few_dots_are_left_and_sooner_on_level_2():
+    # He is right behind Pac-Man, going the same way.
+    state = _state(pacman=(4, 0), blinky=(5, 0)) | {"mode_timer": 1000}
+
+    def caught(**more):
+        return _look(RING, state | more, {"blinky": 4})[0]["right"][1] == 0
+
+    assert not caught(dots_remaining=11) and caught(dots_remaining=10)
+    assert not caught(dots_remaining=15) and caught(dots_remaining=15, level=1)
 
 
 def test_dots_count_once_and_more_when_they_come_sooner():
@@ -162,7 +185,10 @@ def test_other_games_have_no_such_view():
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 def test_the_ghosts_of_a_real_game_go_where_the_rules_say():
-    """Across the first change from scatter to chase, with Pac-Man's own moves given."""
+    """Across the first change from scatter to chase, with Pac-Man's own moves given.
+
+    Every 4 frames for 192, each ghost that is out is on its tile or the next one.
+    """
     env = KillscreenEnv(
         "pacman", obs_mode="maze_ahead", sticky_action_prob=0.0, start_delay_max_frames=0
     )
@@ -178,7 +204,7 @@ def test_the_ghosts_of_a_real_game_go_where_the_rules_say():
         ghosts = view._ghosts(state, 1, 0, start, ends)
         out = ghosts["out"][0]
         assert out[0] and state["lives"] == 3 and state["energizer_timer"] == 0
-        for _ in range(16):
+        for _ in range(48):
             before = env.last_state["mode_timer"]
             env.step(env._last_action)
             state = env.last_state
@@ -192,12 +218,13 @@ def test_the_ghosts_of_a_real_game_go_where_the_rules_say():
                 np.array([float(before)]),
                 ends,
                 np.array([200.0]),
-                (80, 75, 40, 80, 85, 20, 10),
+                _from_level(SPEEDS, 0),
             )
-        assert before > 420 and state["lives"] == 3 and state["energizer_timer"] == 0
-        for who, ghost in enumerate(GAME.ghosts):
-            if out[who]:
-                at = (state[f"{ghost.name}_x"] // 8 - 2, state[f"{ghost.name}_y"] // 8 - 1)
-                assert np.abs(view.where[ghosts["tile"][0, who]] - at).sum() <= 1, ghost.name
+            assert state["lives"] == 3 and state["energizer_timer"] == 0
+            for who, ghost in enumerate(GAME.ghosts):
+                if out[who]:
+                    at = (state[f"{ghost.name}_x"] // 8 - 2, state[f"{ghost.name}_y"] // 8 - 1)
+                    assert np.abs(view.where[ghosts["tile"][0, who]] - at).sum() <= 1, ghost.name
+        assert before > 420
     finally:
         env.close()

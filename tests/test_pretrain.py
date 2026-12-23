@@ -462,6 +462,15 @@ def test_a_part_of_a_game_teaches_the_actor_its_marked_rows_and_the_critic_nothi
     assert any(not torch.equal(before, after) for before, after in changed)
 
 
+def test_a_held_out_part_of_a_game_is_tested_on_its_marked_rows_alone(
+    tmp_path, monkeypatch, capsys
+):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    np.save(tmp_path / "games" / "b" / "learn.npy", np.array([False, True]))
+    _pretrain(monkeypatch, tmp_path, None)
+    assert "2 games, 2 training steps, 1 test steps" in capsys.readouterr().out
+
+
 def test_batches_are_split_by_shares():
     assert pretrain.batch_parts([0.7, 0.3], 1024) == [717, 307]
     assert sum(pretrain.batch_parts([1, 1, 1], 1024)) == 1024
