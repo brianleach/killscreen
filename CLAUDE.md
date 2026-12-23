@@ -615,6 +615,10 @@ Verified API details (0.289):
 - Its final test, run once on 142000-142199 with `start_at` on the first barrel screen of each level,
   not full games: 189, 179, 174 and 174 of 200 on levels 2 to 5 (marks 170, 140, 100, 100). Do not
   use those seeds again. Later barrel screens of levels 4 and 5 were not measured.
+- Earlier on Dec 23 `dkong_later_barrels_joined.pt` (three nets, none for the elevators) reached
+  level 2 in 35 of 40 full games (158000-158039) and cleared its barrels in 33; all 33 ended there on
+  the elevators. `dkong_nets/dkong_four_nets.pt`, with the earlier pick and the first rivet net,
+  cleared level 2 in 24 of 100 (154000-154099).
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
