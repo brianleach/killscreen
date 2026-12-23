@@ -36,6 +36,14 @@ def test_a_fireball_walks_on_until_it_picks_a_way():
     assert (paths.y == 160).all()
 
 
+def test_a_fireball_picks_a_way_again_86_frames_later():
+    paths = fireball_paths(Fireball(140, 160, LEFT_SLOW, 1, 0), ALL, 2)
+    # It picks at frame 2 and at frame 88, each time slowly left or right.
+    assert sorted(paths.x[:, _at(88)]) == pytest.approx([107, 107, 182.25, 182.25])
+    assert sorted(paths.x[:, -1]) == pytest.approx([104, 111, 179.25, 186.25])
+    assert paths.odds.tolist() == [0.25] * 4
+
+
 def test_a_fireball_turns_back_at_a_gap_and_at_the_end_of_the_floor():
     gap = ALL & ~(1 << RIVET_BIT[2, 179])
     before_gap = fireball_paths(Fireball(165, 160, RIGHT, 43, 0), gap, 2)
@@ -105,6 +113,8 @@ def test_in_the_air_every_plan_begins_with_the_rest_of_the_jump():
     assert paths["stand"][0][-1] == paths["walk_left"][0][_at(20)] == pytest.approx(90)
     assert paths["stand"][1][[0, -1]].tolist() == [147, 160]
     assert paths["walk_left"][0][-1] < 90 < paths["walk_right"][0][-1]
+    # He lands at frame 20 and stands for 4 more.
+    assert paths["walk_left"][0][_at(24)] == 90 > paths["walk_left"][0][_at(26)]
 
 
 def test_on_a_ladder_only_the_climbs_move():

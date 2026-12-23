@@ -437,7 +437,11 @@ Verified API details (0.289):
 - The view holds two counters that are not on the screen: `fireball_<i>_wait` (also in the
   forecast's odds) and `frame_clock` (the next fireball). Held at 22 and 128, the pair cleared 90
   of seeds 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with them. A new fireball was in memory a step before it was
-  drawn in 5 of 35 cases. The random number is not in the view.
+  drawn in 5 of 35 cases. The random number (`$6018`) is not in the view, but `frame_clock` (`$601A`)
+  is one of the three bytes the game adds up to make it; the idle count (`$6019`) is not in it either.
+  Over 12 lives at every frame, a fireball's `end` was set in the frame its climb began (65 climbs),
+  never before, and 17 times for a ladder down it did not take, each with Mario not below it. A new
+  `way` showed in how it moved a frame later in 460 of 501 changes and within 9 frames in all.
 - First pair (Dec 22, 2026), final test, run once: on seeds 30000-30099, 49 of 100 games cleared
   level 1, one short of the mark of 50 set beforehand; 76 reached the rivets and 27 cleared them without losing a
   life there. The nets are `checkpoints/dkong_route/ppo1/step_05996544.pt` (barrels) and

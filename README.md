@@ -491,10 +491,11 @@ look-ahead planner, and was trained further with PPO. Three things changed at on
 **It holds two counters a player cannot see:** how long until each fireball next picks a direction,
 which is also used in the odds, and the clock that brings the next fireball. A new fireball can
 also be in memory one step before it is drawn (5 of 35 in six games). Which direction a fireball
-will pick is not in the view, nor is the game's random number. The rest is on the screen or can be
-worked out from how things on it move. With both counters held at a fixed value, the pair cleared
-90 of the practice games 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with
-them. Training without them was not tried.
+will pick is not in the view, nor is the game's random number, though that clock is one of the three
+numbers the game adds up to make it. The rest is on the screen or can be worked out from how things
+on it move, but for one thing: a ladder down that a fireball chose and was not let take. With both
+counters held at a fixed value, the pair cleared 90 of the practice games 145000-145099 and lost 46
+lives on the rivets, against 91 and 44 with them. Training without them was not tried.
 
 The same barrel net played every row here, on seeds 145000-145299, which picked the checkpoint:
 

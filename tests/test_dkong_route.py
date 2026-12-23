@@ -243,8 +243,9 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(
     states = [START] * 7 + [DEAD, DEAD | {"lives": 2}] + [SECOND] * 3
     states += [DEAD | {"lives": 1}, START | {"lives": 1, "screen": 4}]
     if rivets:
-        # The same lives on the rivets, after a step on the barrels.
-        states = [START] + [state | {"screen": 5 - state["screen"]} for state in states]
+        # The same lives on the rivets, after a life lost on the barrels, which keeps nothing.
+        states = [state | {"screen": 5 - state["screen"]} for state in states]
+        states = [START] * 4 + [DEAD, DEAD | {"lives": 2}] + states
         monkeypatch.setattr(
             module, "on_rivets", lambda s: s["screen"] == 4 and module.playing(s | {"screen": 1})
         )
@@ -283,7 +284,7 @@ def test_save_dkong_starts_keeps_the_machine_at_each_lead_before_a_lost_life(
     # The third step of each life, then 2 and 4 steps before its last; the second life is too
     # short for the lead of 4.
     kept = {name: (tmp_path / name).read_text() for name in written}
-    late = int(rivets)
+    late = 6 * int(rivets)
     assert kept == {
         f"7_{step + late:04d}_{why}.sta": f"step {step + late}"
         for step, why in ((2, "any"), (4, "lost2"), (2, "lost4"), (11, "any"), (9, "lost2"))
