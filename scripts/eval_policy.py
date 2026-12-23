@@ -72,7 +72,7 @@ def main() -> None:
     parser.add_argument(
         "--obs-mode",
         default="pixels+ram",
-        choices=["pixels", "pixels+ram", "maze", "maze_ahead", *BARREL_VIEWS, "frogger"],
+        choices=["pixels", "pixels+ram", "maze", "maze_ahead", *BARREL_VIEWS, "frogger", "qbert"],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
     parser.add_argument("--stack-frames", type=int, default=4)
@@ -129,8 +129,9 @@ def main() -> None:
         summary["label"] = label
 
     print(f"policy: {label}  seeds: {len(seeds)}  game: {args.game}")
+    unit = "level" if summary["rounds_per_level"] == 1 else "round"
     print(
-        f"highest level  mean {summary['mean_highest_level']:.2f}  "
+        f"highest {unit}  mean {summary['mean_highest_level']:.2f}  "
         f"max {summary['max_highest_level']:.0f}"
     )
     print(f"score          mean {summary['mean_score']:.1f}  median {summary['median_score']:.1f}")
@@ -140,7 +141,7 @@ def main() -> None:
         f"ghosts eaten mean {summary['mean_ghosts_eaten']:.2f}"
     )
     print(
-        f"levels cleared mean {summary['mean_levels_cleared']:.2f}  "
+        f"{unit}s cleared mean {summary['mean_levels_cleared']:.2f}  "
         f"steps mean {summary['mean_steps']:.0f}"
     )
     print(
@@ -151,8 +152,12 @@ def main() -> None:
     )
     by_level = ", ".join(f"{n}: {games}" for n, games in summary["level_clears"].items())
     print(f"games that cleared each level  {by_level or 'none'}")
+    if unit == "round":
+        print(f"games that cleared each round  {summary['round_clears']}")
     if summary["frogs_lost"]:
         print(f"frogs lost  {summary['frogs_lost']}")
+    if summary["lives_lost"]:
+        print(f"lives lost to  {summary['lives_lost']}")
     if (
         summary["mean_max_height"]
         or summary["mean_ladder_steps"]
@@ -174,7 +179,7 @@ def main() -> None:
         print(f"level-screen {name}: reached {reached}, cleared {cleared}")
     print(
         f"return         mean {summary['mean_return']:.1f}  "
-        f"per-seed highest levels: {[e['highest_level'] for e in summary['episodes']]}"
+        f"per-seed highest {unit}s: {[e['highest_level'] for e in summary['episodes']]}"
     )
     if args.video:
         print(f"video: {args.video}")
