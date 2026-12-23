@@ -73,6 +73,7 @@ class MazeView:
         for at, ahead in maze.next.items():
             for way, to in ahead.items():
                 self.next[self.number[at], 1 + WAYS.index(way)] = self.number[to]
+        self.ways_on = [[to for to in ahead if to >= 0] for ahead in self.next[:, 1:].tolist()]
         self.junction = (self.next >= 0).sum(axis=1) >= 3
         self.cells = np.array(
             [c * spec.grid_stride + r + spec.grid_row_offset for c, r in self.tiles]
@@ -208,13 +209,14 @@ class MazeView:
 
     def _room(self, here: int, to: int, safe: np.ndarray) -> list[int]:
         """`here`, `to`, and every tile past `to` that Pac-Man reaches before a ghost."""
+        reached = safe.tolist()
         room, seen = [here, to], {here, to}
-        queue = deque([to] if safe[to] else [])
+        queue = deque([to] if reached[to] else [])
         while queue:
-            for ahead in self.next[queue.popleft(), 1:]:
-                if ahead >= 0 and ahead not in seen and safe[ahead]:
+            for ahead in self.ways_on[queue.popleft()]:
+                if ahead not in seen and reached[ahead]:
                     seen.add(ahead)
-                    room.append(int(ahead))
+                    room.append(ahead)
                     queue.append(ahead)
         return room
 

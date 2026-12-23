@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,11 +11,14 @@ from killscreen.pacman_ahead import (
     CORNERS,
     DOWN,
     FRIGHTENED,
+    LEAST,
     LEFT,
     RIGHT,
     SPEEDS,
     UP,
+    WIDE,
     AheadView,
+    Look,
     _from_level,
     ahead_feature_count,
     phase_ends,
@@ -130,6 +134,12 @@ def test_the_level_tables_are_the_games_own():
     assert FRIGHTENED == (6, 5, 4, 3, 2, 5, 2, 2, 1, 5, 2, 1, 1, 3, 1, 1, 0, 1, 0)
 
 
+def test_runs_end_at_a_wall():
+    ways, _ = _look(["        "], _state(pacman=(5, 0)))
+    assert ways["left"].tolist() == [0, 0, np.float32(2 / AHEAD), 0]
+    assert ways["right"].tolist() == [0, 0, np.float32(5 / AHEAD), 0]
+
+
 def test_dots_count_once_and_more_when_they_come_sooner():
     rows = ["  .     ", *RING[1:]]
     ways, _ = _look(rows, _state(pacman=(4, 0)))
@@ -152,12 +162,27 @@ def test_the_maze_view_comes_first_and_is_unchanged():
     assert np.array_equal(seen[:OLD], MazeView(GAME, vram).observe(state, vram))
 
 
+def test_the_values_are_the_same_to_the_last_bit():
+    """48 short games in a made-up maze with junctions, a tunnel, a house and tiles where ghosts
+    may not turn up. The values are those of the plain loop over ghosts that came first (commit
+    732a666). Trained nets depend on them, so a change here means training again."""
+    saved = np.load(Path(__file__).parent / "fixtures" / "pacman_ahead.npz")
+    keys, vram = saved["keys"].tolist(), saved["vram"]
+    view = AheadView(GAME, vram[0].tobytes())
+    for row, state in enumerate(saved["states"].tolist()):
+        if saved["first"][row]:
+            view.forget()
+        seen = view.observe(dict(zip(keys, state, strict=True)), vram[row].tobytes())
+        assert seen.tobytes() == saved["values"][row].tobytes(), f"row {row}"
+
+
 def _goal(who, way, scatter=False, tile=(0, 0), blinky=(0, 0)):
     view = AheadView(GAME, _vram([" " * 28] * 31))
     number = view.number
-    args = [np.array([number[at]]) for at in (blinky, tile)]
-    pacman = np.array([number[14, 20]])
-    return view._goal(who, np.array([scatter]), pacman, np.array([way]), *args)[0].tolist()
+    pacman = number[14, 20]
+    tiles = np.array([[number[blinky], 0, 0, number[tile]]])
+    goal = view._goals(scatter, view.aims[[pacman * 4 + way]], pacman, tiles)[0, who]
+    return (np.array(divmod(goal, WIDE)) - divmod(LEAST, WIDE)).tolist()
 
 
 def test_each_ghost_makes_for_its_own_tile():
@@ -173,7 +198,8 @@ def test_a_ghost_takes_the_shortest_way_but_never_back():
     view = AheadView(GAME, _vram([" " * 28] * 31))
 
     def leave(at, way, goal):
-        return view._leave(np.array([view.number[at]]), np.array([way]), np.array([goal]))[0]
+        entered = np.array([view.number[at] * 4 + way])
+        return view._leave(entered, np.array([goal]) @ (WIDE, 1) + LEAST)[0]
 
     assert leave((10, 5), LEFT, (20, 5)) == LEFT
     # The goal is behind it: up comes before down.
@@ -211,8 +237,8 @@ def test_the_ghosts_of_a_real_game_go_where_the_rules_say():
         view, state = env._maze_view, env.last_state
         ends = phase_ends(0)
         start = view._tile((0, 0))
-        ghosts = view._ghosts(state, 1, 0, start, ends)
-        out = ghosts["out"][0]
+        out, ghosts = view._ghosts(state, True, start, 0)
+        look = Look(out, True, ends, _from_level(SPEEDS, 0))
         assert out[0] and state["lives"] == 3 and state["energizer_timer"] == 0
         for _ in range(48):
             before = env.last_state["mode_timer"]
@@ -220,16 +246,8 @@ def test_the_ghosts_of_a_real_game_go_where_the_rules_say():
             state = env.last_state
             at = view._tile((state["pacman_x"] // 8 - 2, state["pacman_y"] // 8 - 1))
             way = {1: UP, 2: DOWN, 3: LEFT, 4: RIGHT}.get(view.facing["pacman"], UP)
-            view._move(
-                ghosts,
-                np.array([4.0]),
-                np.array([at]),
-                np.array([way]),
-                np.array([float(before)]),
-                ends,
-                np.array([200.0]),
-                _from_level(SPEEDS, 0),
-            )
+            aims, clock = view.aims[[at * 4 + way]], np.array([float(before)])
+            view._move(look, ghosts, np.array([4.0]), np.array([at]), aims, clock, None)
             assert state["lives"] == 3 and state["energizer_timer"] == 0
             for who, ghost in enumerate(GAME.ghosts):
                 if out[who]:
