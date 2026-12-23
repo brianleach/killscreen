@@ -277,7 +277,40 @@ Verified API details (0.289):
   barrels of all and the nearest fireballs. Speeds come from the step before, which a
   reset, a lost life or a new screen clears. It does not know the other screens.
   Checkpoints depend on the meaning and order of its values.
-- Known result: `checkpoints/dkong_route/ppo1/step_05996544.pt` (copied to
+- Known result (Dec 22, 2026, evening): `checkpoints/dkong_barrels_best.pt` (view `dkong_wide`,
+  step 5,059,200 of `ppo_dkong_wide`) clears the first screen in 99 of 100 games on seeds
+  96000-96099 (95 with two or more lives, 67 clean, 39 lives lost; mark set beforehand: 85). Do
+  not use those seeds again. Practice seeds 95100-95299: 192 of 200, against 157 for the net it
+  started from; 97000-97299, which picked it among three checkpoints: 295 of 300. Each game had
+  its own MAME process and stopped at the clear. It plays only the barrels of level 1: joined
+  with a rivet net it is untested, and on later levels it is not measured (the net before it
+  cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
+  file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
+  confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
+- `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
+  Mario's landing pause, deadly fall, jump direction and last action; Kong's next throw; what
+  each barrel shown is doing; and the next three barrels to pass over his next ladder and one
+  other on his girder, and to reach him (`dkong_route.barrel_way`, which assumes they take no
+  more ladders). `train_ppo.py --resume` widens a `dkong` checkpoint with zero weights, so it
+  starts with the same play.
+- The view knows a wild barrel before a player can. `next_barrel` (`$6382`) is set one frame
+  before `throwing` and is not cleared when the throw ends. A wild barrel is let go 48 frames
+  (12 steps) later and a rolling one 96, and the screen is the same for both up to frame 48
+  (the blue wild barrel that opens a life is let go after 25 and shows at once). Played with
+  the four Kong values zeroed, the agent cleared 96 of seeds 95100-95199, as with them (98
+  with only wild and blue zeroed); training without them was not tried. The rest of the view is on the screen: a barrel's ladder bit is set one frame
+  before it moves down, and `barrel_way` was within 1.2 steps of the real arrival in all
+  69,677 checks of barrels that took no ladder (12 games).
+- `train_ppo.py --barrel-screen --starts DIR --start-prob P` uses `BarrelStarts`: P of the
+  episodes start from a saved machine and end with that life, half from the `.sta` files that
+  `save_dkong_starts.py` wrote to DIR (keep them under `data/`), half from 15 to 45 steps before
+  the env's own lost lives. A lost life or a clear is paid at once, and `idle` in the infos
+  keeps the wait between lives out of training. The other episodes are whole games, which after
+  the first 8 of an env start from one of those 8 saved beginnings with a new start delay. An
+  env's session folder holds at most 58 state files and one link per start file used (500
+  resets). `--critic-warmup N` trains only the critic for the first N updates, and `--no-gate`
+  only saves checkpoints.
+- First barrel agent (Dec 22, 2026, morning): `checkpoints/dkong_route/ppo1/step_05996544.pt` (copied to
   `checkpoints/dkong_champion.pt`) clears the first screen in 79 of 100 games on seeds
   70000-70099 (59 with two or more lives, 37 clean; mark set beforehand: 60) and 245 of 300
   on 91000-91299, which picked it. Both with `--workers 24`. It is PPO from
@@ -410,7 +443,7 @@ Verified API details (0.289):
   checkpoint reads the first values its net was trained with, so older nets still play. New
   RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
   existed when they were made.
-- `obs_mode="dkong+rivets"` is a Dict of both views and `turn`: 1 barrel net (every other
+- `obs_mode="dkong+rivets"` (or `"dkong_wide+rivets"`) is a Dict of both views and `turn`: 1 barrel net (every other
   screen too), 2 rivet net, 0 noop while Mario is not in play on the rivets.
   `scripts/join_nets.py` saves two checkpoints as one (`killscreen.ppo.NetsByTurn`);
   `load_checkpoint`, `eval_policy.py`, `gate.py` and `plan_games.py --policy` take it. A rivet
@@ -421,7 +454,7 @@ Verified API details (0.289):
   checkpoint cannot be a `--barrel-net` or `join_nets.py --barrels`, so `train_ppo.py` refuses
   the champion file as `--barrel-net`; give it `dkong_route/ppo1/step_05996544.pt`. An episode is
   one life; the next reset plays on to the next life. The prototype's critic-only first
-  updates were not ported, and nothing has been trained with these commands yet.
+  updates are now `--critic-warmup`. No rivet net has been trained with these commands yet.
 - The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
   changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
   The `dkong` view, saved games (they carry their keys) and the other games are not affected.
