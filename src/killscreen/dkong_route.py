@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from collections import deque
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -109,6 +110,57 @@ def barrel_way(
     return way + ahead if ahead >= 0 else None
 
 
+# Ladders by which barrels come down to each girder: the broken ones too.
+DROPS = ((99, 203), (51, 115), (83, 131, 203), (51, 91, 187), (107, 203), ())
+# A wild barrel hits a girder at Mario's y there plus this, bottom girder first, but no sooner
+# than 28 frames after the last one. It leaves Kong's hands at RELEASE and touches his girder.
+LANDING = (0, 3, 3, 3, 3, 3)
+LEAST_FALL = 24.5
+RELEASE = 77
+# Its sideways speed on levels 1, 2 and later while the oil is not lit, in pixels a frame.
+UNLIT_SPEED = (1 / 256, 177 / 256, 233 / 256)
+
+
+def wild_speed(x: float, state: State) -> float:
+    """Pixels a frame a wild barrel moves right after it hits a girder at `x`. The game adds a
+    random part, unless the oil is not lit or the difficulty is 5; this is the mean."""
+    if not state["oil_lit"]:
+        return UNLIT_SPEED[min(state["level"], 3) - 1]
+    if state["difficulty"] <= 2:
+        return 0.0
+    if state["difficulty"] <= 4:
+        return 1.5 if state["mario_x"] >= x else -0.5
+    return (state["mario_x"] - x) / 64
+
+
+def wild_way(
+    x: float, y: float, speed: float, air: float, girder: int, state: State
+) -> tuple[float, float, int] | None:
+    """Frames until a wild barrel hits `girder`, its x there and the girders it hits before,
+    each of which gives it a new speed; None if it is past there or leaves the screen. It has
+    moved `speed` pixels a frame to the right for `air` frames since the last one."""
+    top, frames, hits = y - air * air / 32, 0.0, 0
+    for on in range(len(GIRDERS) - 1, girder - 1, -1):
+        least = LEAST_FALL if top > RELEASE else 0.0
+        at = x
+        for _ in range(2):  # girders slope, so look again at the height where it comes down
+            fall = ground(on, round(at)) + LANDING[on] - top
+            left = max(0.0, (32 * max(fall, least)) ** 0.5 - air)
+            at = x + speed * left
+        if fall < least - 8:
+            continue  # the girder it hit last, or one above
+        if not 8 <= at <= 247:
+            return None
+        if on and (at > ENDS[1][0] if on % 2 else at < ENDS[0][0]):
+            continue  # past the end of this girder
+        frames, x = frames + left, at
+        if on == girder:
+            return frames, x, hits
+        top, air, hits = ground(on, round(x)) + LANDING[on], 0.0, hits + 1
+        speed = wild_speed(x, state)
+    return None
+
+
 def distance_left(state: State) -> float:
     x, y = state["mario_x"], state["mario_y"]
     girder = girder_at(x, y)
@@ -153,7 +205,8 @@ class BarrelStarts(gym.Wrapper):
     `start_prob` of the episodes start from a saved machine and end with the life: half of
     them from the `.sta` files in `starts`, half from states this env saved LEADS steps
     before it lost lives in whole games. The others are whole games, up to the clear, and
-    after BEGINNINGS of them they start from a saved beginning, which is much quicker.
+    after BEGINNINGS of them they start from a saved beginning, which is much quicker. The
+    beginnings are the barrel screens of `levels`, by turns.
 
     A lost life or a clear is paid when it happens, not when the game's counters change, and
     the info's `lives` drops then too. `idle` in the info marks observations of the wait for
@@ -164,8 +217,11 @@ class BarrelStarts(gym.Wrapper):
     SAVE_EVERY = 5
     BEGINNINGS = 8
 
-    def __init__(self, env: gym.Env, starts: str | Path, start_prob: float) -> None:
+    def __init__(
+        self, env: gym.Env, starts: str | Path, start_prob: float, levels: Sequence[int]
+    ) -> None:
         super().__init__(env)
+        self.levels = levels
         self.files = sorted(Path(starts).resolve().glob("*.sta"))
         if not self.files:
             raise FileNotFoundError(f"no .sta files in {starts}")
@@ -176,6 +232,8 @@ class BarrelStarts(gym.Wrapper):
         # Steps and slots of the states saved in this life.
         self.saved: deque[tuple[int, int]] = deque(maxlen=self.LEADS[1] // self.SAVE_EVERY + 1)
         self.steps = 0
+        from killscreen.dkong_start import BARRELS, start_at  # it imports this module
+
         env, rng = self.env, self.env.np_random
         self.practice = seed is None and rng.random() < self.start_prob
         if self.practice:
@@ -194,6 +252,9 @@ class BarrelStarts(gym.Wrapper):
             obs, info = env.reset(options={"state": name, "frames": wait})
         else:
             obs, info = env.reset(seed=seed)
+            level = self.levels[self.begun % len(self.levels)]
+            if level > 1:
+                obs, info = start_at(env, level, BARRELS)
             if self.begun < self.BEGINNINGS:
                 env._bridge.save_state(f"begin{self.begun}")  # taken when the next step starts
                 obs, _, _, _, info = env.step(0)

@@ -185,6 +185,7 @@ class _DKEnv:
 
     def __init__(self):
         self.state = {
+            "step": 0x0C,
             "mario_y": 240,
             "mario_alive": 1,
             "mario_jumping": 0,
@@ -245,10 +246,26 @@ def test_run_episode_records_dk_height_ladders_and_screens():
     assert result["ladder_steps"] == 1
     assert result["screens_cleared"] == 2
     assert result["first_screen_lives"] == 2
+    assert result["screens_played"] == ["1-1", "1-2"]
     summary = summarize([result])
     assert summary["mean_max_height"] == 30.0
     assert summary["episodes_with_ladder"] == 1
     assert summary["mean_screens_cleared"] == 2.0
+
+
+def test_a_screen_counts_as_played_only_once_mario_can_be_moved():
+    env = _DKEnv()
+    step = env.step
+
+    def end_on_a_screen_not_yet_in_play(action):
+        out = step(action)
+        if env.t == 4:
+            env.state = env.last_state = env.state | {"screen": 3}
+        return out
+
+    env.step = end_on_a_screen_not_yet_in_play
+    result = run_episode(env, lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["screens_played"] == ["1-1", "1-2"]
 
 
 class _FroggerEnv:
@@ -299,6 +316,15 @@ def test_summarize_counts_first_screen_clears_by_the_lives_left():
     assert summary["first_screen_clears"] == 3
     assert summary["first_screen_two_plus_lives"] == 2
     assert summary["first_screen_clean"] == 1
+
+
+def test_summarize_counts_the_games_that_reached_and_cleared_each_screen():
+    episode = dict.fromkeys(("return", "score", "highest_level", "levels_cleared"), 0)
+    episode |= dict.fromkeys(("dots_eaten", "ghosts_eaten", "steps"), 0)
+    played = [["1-1", "1-4", "2-1", "2-3"], ["1-1", "1-4"], ["1-1"]]
+    summary = summarize([episode | {"screens_played": screens} for screens in played])
+    assert summary["reached_by_screen"] == {"1-1": 3, "1-4": 2, "2-1": 1, "2-3": 1}
+    assert summary["cleared_by_screen"] == {"1-1": 2, "1-4": 1, "2-1": 1, "2-3": 0}
 
 
 def test_summarize_aggregates():

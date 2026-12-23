@@ -4,20 +4,24 @@ from __future__ import annotations
 
 import string
 from collections import deque
+from itertools import combinations
 from pathlib import Path
 
 import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.dkong_elevator_route import ELEVATOR_SCREEN
+from killscreen.dkong_elevator_view import ElevatorView, elevator_feature_count
 from killscreen.dkong_rivet_route import RIVET_SCREEN
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
+from killscreen.dkong_start import BARRELS
 from killscreen.features import (
+    BARREL_VIEWS,
     DkongView,
     DkongWideView,
     MazeView,
-    dkong_feature_count,
-    dkong_wide_feature_count,
+    barrel_feature_count,
     feature_count,
 )
 from killscreen.frogger_view import FroggerView, frogger_feature_count
@@ -32,7 +36,11 @@ _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
 MAZE_MODES = ("maze", "maze_ahead")
-DKONG_MODES = ("dkong", "dkong_wide", "rivets", "dkong+rivets", "dkong_wide+rivets")
+_BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
+DKONG_JOINED = tuple(
+    f"{barrels}+{others}" for others in ("rivets", "elevators+rivets") for barrels in _BARREL_SETS
+)
+DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", *DKONG_JOINED)
 # The steps the views were made for, where they are not the usual 4 frames: how their games are
 # recorded, trained and played. Checkpoints carry their own.
 VIEW_TIMING = {"frogger": {"frame_skip": 5, "until_ready": True}}
@@ -96,10 +104,14 @@ class KillscreenEnv(gym.Env):
     (killscreen.pacman_ahead); it is for Pac-Man alone.
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
-    "dkong_wide" is the same with more values after those. obs_mode="rivets" is the like for
-    the rivet screen, zeros off it, and "dkong+rivets" or "dkong_wide+rivets" is a Dict of
-    both, with whose "turn" it is: 1 the first net's, 2 the second's, and 0 nobody's, while
-    the rivet screen is up and Mario cannot be moved.
+    "dkong_wide" is the same with more values after those, and "dkong_levels" that with more
+    again. obs_mode="rivets" is the like for the rivet screen, zeros off it, and any of the
+    three with "+rivets" is a Dict of both, with whose "turn" it is: 1 the first net's, 2 the
+    second's, and 0 nobody's, while the rivet screen is up and Mario cannot be moved. Two of
+    them with "+rivets", the narrower first, is a Dict of all three: the second net's turn is
+    the barrel screens from level 2 up, and the third's the rivets.
+    obs_mode="elevators" is the like for the elevator screen, and with "+elevators+rivets" at
+    the end that view is in the Dict too, and the net before the rivets' has its turn there.
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen.
     With obs_mode="text" the observation is a compact text prompt rendered
@@ -187,12 +199,16 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
+        # Two barrel views share one, as the narrower is the start of the wider.
+        barrel_modes = [mode for mode in obs_mode.split("+") if mode in BARREL_VIEWS]
+        barrel_view = BARREL_VIEWS[barrel_modes[-1]] if barrel_modes else DkongView
         self._dkong_view = (
-            DkongWideView(len(self.game.actions))
-            if obs_mode.startswith("dkong_wide")
-            else DkongView()
+            barrel_view(len(self.game.actions))
+            if issubclass(barrel_view, DkongWideView)
+            else barrel_view()
         )
         self._rivet_view = RivetView()
+        self._elevator_view = ElevatorView()
         self._frogger_view = FroggerView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
@@ -272,19 +288,17 @@ class KillscreenEnv(gym.Env):
                 -np.inf, np.inf, shape=(count(self.game),), dtype=np.float32
             )
         elif self.obs_mode in DKONG_MODES:
-            wide = self.obs_mode.startswith("dkong_wide")
-            count = (
-                dkong_wide_feature_count(len(self.game.actions)) if wide else dkong_feature_count()
-            )
+            actions = len(self.game.actions)
+            others = {"rivets": rivet_feature_count(), "elevators": elevator_feature_count()}
             views = {
-                "dkong_wide" if wide else "dkong": count,
-                "rivets": rivet_feature_count(),
+                mode: others.get(mode) or barrel_feature_count(mode, actions)
+                for mode in self.obs_mode.split("+")
             }
             boxes = {
                 name: spaces.Box(-np.inf, np.inf, (size,), np.float32)
                 for name, size in views.items()
             }
-            both = spaces.Dict(boxes | {"turn": spaces.Box(0, 2, (1,), np.float32)})
+            both = spaces.Dict(boxes | {"turn": spaces.Box(0, len(views), (1,), np.float32)})
             self.observation_space = boxes.get(self.obs_mode, both)
         elif self.obs_mode == "frogger":
             self.observation_space = spaces.Box(
@@ -348,18 +362,25 @@ class KillscreenEnv(gym.Env):
         return self._dkong_view.observe(state)
 
     def _see_dkong(self, state: dict[str, int]) -> np.ndarray | dict[str, np.ndarray]:
-        barrel_mode, *with_rivets = self.obs_mode.split("+")
-        if barrel_mode != "rivets" and not with_rivets:
-            return self._see_barrels(state)
-        rivets = self._rivet_view.observe(state, self.game.actions[self._last_action].name)
-        if not with_rivets:
-            return rivets
-        turn = 1 if state["screen"] != RIVET_SCREEN else 2 if rivets.any() else 0
-        return {
-            barrel_mode: self._see_barrels(state),
-            "rivets": rivets,
-            "turn": np.array([turn], dtype=np.float32),
-        }
+        modes, last = self.obs_mode.split("+"), self.game.actions[self._last_action].name
+        seen = {}
+        if "elevators" in modes:
+            seen["elevators"] = self._elevator_view.observe(state, last)
+        if "rivets" in modes:
+            seen["rivets"] = self._rivet_view.observe(state, last)
+        barrel_modes = [mode for mode in modes if mode in BARREL_VIEWS]
+        if barrel_modes:
+            barrels, actions = self._see_barrels(state), len(self.game.actions)
+            seen |= {mode: barrels[: barrel_feature_count(mode, actions)] for mode in barrel_modes}
+        if len(modes) == 1:
+            return seen[self.obs_mode]
+        own = {RIVET_SCREEN: "rivets", ELEVATOR_SCREEN: "elevators"}.get(state["screen"])
+        if own in modes:
+            turn = modes.index(own) + 1 if seen[own].any() else 0
+        else:
+            later = state["screen"] == BARRELS and state["level"] > 1
+            turn = len(barrel_modes) if later else 1
+        return seen | {"turn": np.array([turn], dtype=np.float32)}
 
     def _bridge_step(
         self, action_str: str, frames: int
@@ -476,6 +497,7 @@ class KillscreenEnv(gym.Env):
             self._last_frame = pixels
             self._dkong_view.forget()
             self._rivet_view.forget()
+            self._elevator_view.forget()
             self._dkong_obs = self._see_dkong(state)
         elif self.obs_mode == "frogger":
             self._last_frame = pixels

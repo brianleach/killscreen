@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv
 from killscreen.frogger_route import cause_of_death
 
@@ -116,6 +117,8 @@ def run_episode(
     ladder_steps = 0
     screens_cleared = 0
     first_screen_lives = None
+    # Every (level, screen) in the order it was first played, where the game has screens.
+    screens_played: list[str] = []
     frogger = isinstance(state, dict) and "frog_x" in state
     frogs_lost: list[list] = []
     dying = 0
@@ -179,6 +182,10 @@ def run_episode(
                         if screens_cleared == 1:
                             first_screen_lives = state["lives"]
                     prev_screen = screen
+                    if "mario_alive" in state and playing(state):
+                        at = f"{level}-{screen}"
+                        if at not in screens_played:
+                            screens_played.append(at)
             if writer is not None:
                 writer.write(env.render())
             if terminated or truncated:
@@ -206,6 +213,7 @@ def run_episode(
         "ladder_steps": int(ladder_steps),
         "screens_cleared": int(screens_cleared),
         "first_screen_lives": first_screen_lives,
+        "screens_played": screens_played,
         "frogs_lost": frogs_lost,
     }
 
@@ -243,6 +251,19 @@ def first_screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Games that reached and that cleared each "level-screen" of Donkey Kong. A level that shows
+    a screen more than once counts it at its first clear."""
+    played = [e.get("screens_played", []) for e in episodes]
+    names = sorted({name for screens in played for name in screens})
+    return {
+        "reached_by_screen": {name: sum(name in screens for screens in played) for name in names},
+        "cleared_by_screen": {
+            name: sum(name in screens[:-1] for screens in played) for name in names
+        },
+    }
+
+
 def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {"episodes": list(episodes)}
     for key in (
@@ -261,6 +282,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"max_{key}"] = float(vals.max())
     out.update(headline_metrics(episodes))
     out.update(first_screen_metrics(episodes))
+    out.update(screen_metrics(episodes))
     levels = range(1, int(out["max_highest_level"]))
     out["level_clears"] = {n: sum(e["highest_level"] > n for e in episodes) for n in levels}
     out["frogs_lost"] = dict(

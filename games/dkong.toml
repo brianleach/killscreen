@@ -92,6 +92,7 @@ mario_on_ladder = { address = 0x6215 }
 mario_jump_frames = { address = 0x6214 }
 mario_jumping = { address = 0x6216 }
 mario_hammer = { address = 0x6217 }
+mario_on_lift = { address = 0x6398 }
 mario_past_apex = { address = 0x621F }
 # Sideways speed in the air (8.8 signed, high byte first), frames left of the landing pause,
 # and whether the fall was too far to live.
@@ -122,8 +123,9 @@ count = 10
 stride = 0x20
 # wild: 1 bounces straight down the screen. motion: bit 0 going down a ladder, 1 rolling
 # right, 2 rolling left, 3 falling off the end of a girder. foot: y at the foot of the ladder
-# it is going down. speed: whole pixels a frame sideways while it falls, signed.
-fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
+# it is going down. speed: whole pixels a frame sideways while it falls, signed, and speed_part
+# the 256ths to add. air: frames since a wild barrel last hit a girder.
+fields = { status = { offset = 0x00 }, wild = { offset = 0x01 }, motion = { offset = 0x02 }, foot = { offset = 0x17 }, speed = { offset = 0x10 }, speed_part = { offset = 0x11 }, air = { offset = 0x14 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 [[ram_records]]
 name = "fireball"
@@ -133,6 +135,23 @@ stride = 0x20
 # way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder. base: y without the bobbing.
 # wait: half the frames until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
 fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, end = { offset = 0x1F } }
+
+# The elevator screen's springs. arc: low byte of the address in the game's table of bounces
+# (at $39AA) that the next frame's rise or fall is read from.
+[[ram_records]]
+name = "spring"
+base = 0x6500
+count = 10
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, arc = { offset = 0x0E } }
+
+# Its six lifts. Mario stands 12 px above a lift's y.
+[[ram_records]]
+name = "lift"
+base = 0x6600
+count = 6
+stride = 0x10
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 } }
 
 # The hammers, lower one first: in place, and being held.
 [[ram_records]]
