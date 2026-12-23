@@ -49,7 +49,7 @@
   <h2>Level 1 is solid, level 2 is not</h2>
   <p>The agent is a copy of a planner that tries moves in the emulator first, with two correction rounds. No reinforcement learning was used. It plays from a view made from the game's memory, not from the screen. The view says what each hop would do and works out the chance to live through the next 1.8 seconds.</p>
   <p>The view does not know which way a ball or a side walker will turn, or what arrives next. It does know clocks that a player cannot see: how long each enemy stands before it hops, when the next one comes and how long a freeze lasts. It also knows how many green balls are still to come in the round.</p>
-  <p>The final test was 100 games it had never played, run once. The mark set before training was level 1 in 50 of them. 83 games had two or more lives left after level 1, and 46 lost none on it.</p>
+  <p>The final test was 100 games it had never played, run once. The mark set before training was level 1 in 50 of them. 83 games lost at most one of their three starting lives on level 1, and 46 lost none on it.</p>
   <table>
     <thead><tr><th>player</th><th>games</th><th>level 1</th><th>level 2</th><th>level 3</th><th>rounds a game</th><th>score</th></tr></thead>
     <tbody>
