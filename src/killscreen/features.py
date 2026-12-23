@@ -1,4 +1,4 @@
-"""Observations read from RAM as float vectors: "maze" for Pac-Man and "dkong".
+"""Observations read from RAM as float vectors: "maze" for Pac-Man, "dkong" and "qbert".
 
 The maze view says what Pac-Man can reach, and how soon each ghost can. Distances are in
 tiles along the corridors. A ghost's are for the way it is heading, since it cannot turn
@@ -9,6 +9,9 @@ barrels and fireballs are near him or near the ladder he goes to next. "dkong_wi
 same values with more after them, mostly when each barrel will be over his next ladder, and
 "dkong_levels" adds what differs from level to level: where wild barrels will land, and
 which ladders barrels may come down to him.
+
+The Q*bert view says what each of the four hops would do, how far the enemies are from
+where it lands, and what is left to do on the whole pyramid.
 """
 
 from __future__ import annotations
@@ -31,6 +34,31 @@ from killscreen.dkong_route import (
 )
 from killscreen.game import GameDef
 from killscreen.maze import Maze
+from killscreen.qbert_forecast import chances
+from killscreen.qbert_route import (
+    COILY,
+    CUBES,
+    DISCS,
+    DISTANCE,
+    FROM_LEFT,
+    FROM_RIGHT,
+    GREEN_BALL,
+    HOPS,
+    MOVES,
+    NUMBER,
+    RED_BALL,
+    SLICK_OR_SAM,
+    SLOTS,
+    TARGET,
+    coily_hop,
+    cube_at,
+    disc_field,
+    landings_needed,
+    on_pyramid,
+    parts,
+    rule,
+    spot,
+)
 from killscreen.text import tile_position
 
 WAYS = ("up", "down", "left", "right")
@@ -577,3 +605,163 @@ def widens_to(meta: dict, mode: str) -> bool:
         and meta["obs_mode"] in views[: views.index(mode)]
         and meta["obs_shape"] == [barrel_feature_count(meta["obs_mode"], meta["n_actions"])]
     )
+
+
+QBERT_ENEMIES = 5
+_KINDS = (GREEN_BALL, RED_BALL, (FROM_LEFT,), (FROM_RIGHT,), SLICK_OR_SAM, COILY)
+# How far the side walkers get with each kind of hop, in pixels: up along the side of the
+# pyramid, or level across it.
+_WALKS = {FROM_LEFT: ((17, 24), (33, 0)), FROM_RIGHT: ((-16, 24), (-33, 0))}
+
+
+def qbert_feature_count() -> int:
+    hops, here, board = 4 * 11, 3, 28 + 28 + 2 + 5 + 1
+    qbert, coily, enemy = 4, 11, 1 + len(_KINDS) + 6
+    clocks, living = 5, 2 * (1 + len(MOVES))
+    seen = hops + here + board + qbert + coily + QBERT_ENEMIES * enemy + len(DISCS)
+    return seen + clocks + living
+
+
+# Where a hop's values say that there is a cube or a disc to land on, by move.
+QBERT_HOPS = np.arange(len(MOVES))[:, None] * 11 + [0, 1]
+# The chance to live on after noop and after each hop, at the end of the view.
+QBERT_LIVES_ON = np.arange(qbert_feature_count() - 2 * len(MOVES) - 1, qbert_feature_count(), 2)
+
+
+class QbertView:
+    """Call `observe` once per step. It needs nothing but the state it is given.
+
+    An enemy's coming turn is not in it, but Coily's next hop is, as it follows from where
+    Q*bert stands. The clocks are in it, which the screen does not show: when each enemy hops,
+    when the next one comes and how long a freeze lasts, and how many green balls are to come.
+    """
+
+    def observe(self, state: dict[str, int]) -> np.ndarray:
+        after = rule(state)
+        need = landings_needed(after)
+        cubes = parts(state)
+        todo = [need[part] for part in cubes]
+        cube = cube_at(state)
+        # Off an edge, which is a disc ride or his death, the nearest cube stands in.
+        here = NUMBER[cube] if on_pyramid(cube) else NUMBER[_onto_pyramid(cube)]
+
+        coily = coily_next = None
+        if state["coily"] == 2 and state["enemy_0_active"] and state["enemy_0_kind"] in COILY:
+            coily = NUMBER.get((state["enemy_0_row"], state["enemy_0_col"]))
+        if coily is not None:
+            coily_next = NUMBER.get(coily_hop(CUBES[coily], CUBES[here]), coily)
+
+        # Where each harmful enemy but Coily is or will land, and where it may go from there.
+        heading: list[tuple[float, float]] = []
+        coming: list[tuple[float, float]] = []
+        others = []
+        for slot, (active, kind_key, x_key, y_key, timer, row, column) in enumerate(SLOTS):
+            if not state[active] or (slot == 0 and coily is not None):
+                continue
+            kind, x, y = state[kind_key], state[x_key], state[y_key]
+            at = (state[row], state[column])
+            others.append((kind, x - state["qbert_x"], y - state["qbert_y"], state[timer]))
+            if kind in _WALKS:
+                heading.append((x, y))
+                coming += [(x + dx, y + dy) for dx, dy in _WALKS[kind]]
+            elif kind in (*RED_BALL, *COILY):
+                heading.append(spot(at))
+                coming += [spot((at[0] + 1, at[1])), spot((at[0] + 1, at[1] + 1))]
+
+        def closest(cube_number: int, spots: list[tuple[float, float]]) -> float:
+            x, y = spot(CUBES[cube_number])
+            return min((max(abs(x - a), abs(y - b)) for a, b in spots), default=64) / 64
+
+        values: list[float] = []
+        for move in MOVES:
+            to = HOPS[here].get(move)
+            field = disc_field(CUBES[here], move)
+            disc = float(field is not None and state[field] != 0)
+            if to is None:
+                values += [0.0, disc] + [0.0] * 9
+                continue
+            changed = after[cubes[to]]
+            left = [i for i, count in enumerate(todo) if count and i != to]
+            if need[changed]:
+                left.append(to)
+            values += [
+                1.0,
+                disc,
+                float(todo[to] > 0 and changed == TARGET),
+                float(need[changed] < todo[to]),
+                float(need[changed] > todo[to]),
+                min((DISTANCE[to][i] for i in left), default=12) / 12,
+                min(1.0, closest(to, heading)),
+                min(1.0, closest(to, coming)),
+                (DISTANCE[to][coily] if coily is not None else 12) / 12,
+                (DISTANCE[to][coily_next] if coily_next is not None else 12) / 12,
+                len(HOPS[to]) / 4,
+            ]
+        values += [
+            min(1.0, closest(here, heading)),
+            min(1.0, closest(here, coming)),
+            (DISTANCE[here][coily_next] if coily_next is not None else 12) / 12,
+        ]
+        values += [count / 2 for count in todo]
+        values += [float(i == here) for i in range(len(CUBES))]
+        level = min(state["level"] // 4, 4)
+        values += [sum(todo) / 56, sum(count > 0 for count in todo) / 28]
+        values += [float(level == i) for i in range(5)]
+        values += [min(state["level"], 35) / 35]
+        values += [
+            float(on_pyramid(cube)),
+            float(state["qbert_timer"] >= 16),
+            _part(max(0, state["qbert_timer"] - 16), 8),
+            float(bool(state["on_disc"])),
+        ]
+        # The purple ball counts among the others; this says that there is one.
+        values += [float(state["coily"] == 1), float(coily is not None)]
+        if coily is None or coily_next is None:
+            values += [0.0] * 9
+        else:
+            (row, column), (next_row, next_column) = CUBES[coily], CUBES[coily_next]
+            standing = state["enemy_0_timer"] >= 16
+            values += [
+                DISTANCE[here][coily] / 12,
+                (row - CUBES[here][0]) / 6,
+                (column - CUBES[here][1]) / 6,
+                (next_row - CUBES[here][0]) / 6,
+                (next_column - CUBES[here][1]) / 6,
+                float(standing),
+                _part(state["enemy_0_timer"] - 16, 16) if standing else 0.0,
+                _part(state["enemy_0_x"] - state["qbert_x"], 64),
+                _part(state["enemy_0_y"] - state["qbert_y"], 64),
+            ]
+
+        def enemy(thing: tuple[int, int, int, int]) -> list[float]:
+            kind, dx, dy, timer = thing
+            return [
+                *(float(kind in kinds) for kinds in _KINDS),
+                _part(dx, 128),
+                _part(dy, 128),
+                _part(dx, 32),
+                _part(dy, 32),
+                float(timer >= 16),
+                _part(timer - 16, 16) if timer >= 16 else 0.0,
+            ]
+
+        others.sort(key=lambda thing: max(abs(thing[1]), abs(thing[2])))
+        for i in range(QBERT_ENEMIES):
+            values += [1.0, *enemy(others[i])] if i < len(others) else [0.0] * (7 + len(_KINDS))
+        values += [float(state[key] != 0) for key in DISCS]
+        frozen = bool(state["frozen"])
+        values += [
+            float(frozen),
+            _part(state["freeze_timer"], 400) if frozen else 0.0,
+            _part(state["spawn_timer"], 160),
+            state["greens_left"] / 4,
+            min(state["lives"], 5) / 5,
+        ]
+        for lives_through, lives_on in chances(state):
+            values += [lives_through, lives_on]
+        return np.array(values, dtype=np.float32)
+
+
+def _onto_pyramid(cube: tuple[int, int]) -> tuple[int, int]:
+    row = min(max(cube[0], 1), 7)
+    return row, min(max(cube[1], 1), row)

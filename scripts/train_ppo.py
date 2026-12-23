@@ -30,6 +30,7 @@ from killscreen.features import (
     BARREL_VIEWS,
     barrel_feature_count,
     feature_count,
+    qbert_feature_count,
     widens_to,
 )
 from killscreen.frogger_view import frogger_feature_count
@@ -73,6 +74,7 @@ def main() -> None:
             *BARREL_VIEWS,
             "rivets",
             "frogger",
+            "qbert",
         ],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
@@ -263,6 +265,8 @@ def main() -> None:
         if args.obs_mode == "rivets"
         else [frogger_feature_count()]
         if args.obs_mode == "frogger"
+        else [qbert_feature_count()]
+        if args.obs_mode == "qbert"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [ahead_feature_count(game_def)]

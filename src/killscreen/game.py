@@ -237,6 +237,8 @@ class GameDef:
     display_name: str
     screen_rotation: int
     level_offset: int
+    # How many of what `level` counts make one level on the screen: Q*bert counts rounds.
+    rounds_per_level: int
     inputs: dict[str, tuple[str, str]]
     actions: tuple[ActionSpec, ...]
     ram: dict[str, FieldSpec | SumSpec]
@@ -478,7 +480,21 @@ def load_game(path: str | Path) -> GameDef:
     level_offset = game.get("level_offset", 1)
     if not isinstance(level_offset, int) or isinstance(level_offset, bool) or level_offset < 0:
         raise _fail(path, "[game].level_offset must be a non-negative integer")
-    unknown = set(game) - {"name", "mame_set", "display_name", "screen_rotation", "level_offset"}
+    rounds_per_level = game.get("rounds_per_level", 1)
+    if (
+        not isinstance(rounds_per_level, int)
+        or isinstance(rounds_per_level, bool)
+        or rounds_per_level < 1
+    ):
+        raise _fail(path, "[game].rounds_per_level must be a positive integer")
+    unknown = set(game) - {
+        "name",
+        "mame_set",
+        "display_name",
+        "screen_rotation",
+        "level_offset",
+        "rounds_per_level",
+    }
     if unknown:
         raise _fail(path, f"[game] has unknown keys: {sorted(unknown)}")
 
@@ -680,6 +696,7 @@ def load_game(path: str | Path) -> GameDef:
         display_name=display_name,
         screen_rotation=rotation,
         level_offset=level_offset,
+        rounds_per_level=rounds_per_level,
         inputs=inputs,
         actions=tuple(actions),
         ram=ram,
