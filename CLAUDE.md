@@ -608,8 +608,9 @@ Verified API details (0.289):
   after it, and `Table._hops` scores it so. This was mended in review, after the agent was trained:
   the recorded scores have such a press that would hop into the bank at about 0.94 of waiting, where
   it is now 0.75, and were not worked out again. On seeds 64000-64019 to the end of level 4 the
-  planner cleared 20 of 20 games and lost 2 frogs both before and after; 6 games changed, none
-  before level 4.
+  planner cleared 20 of 20 games and lost 2 frogs three times over: before either change, with
+  `read` (4 games played differently) and with this one (6 more did, all with levels 1 to 3
+  cleared at the same steps).
 - `killscreen.frogger_route.Forecast` gives the lanes, dives, bays and hits for the frames after a
   state. In 4 planned games (34,000 frames, levels 1 to 4) the lanes and dives were right in all
   641 looks 600 frames ahead, and all 1,538 hops ended as forecast. Snakes and the otter are
