@@ -363,7 +363,7 @@ def test_plan_games_writes_a_row_for_each_hop(tmp_path):
     assert result["steps"] == 5 and result["frames"] >= 5 * 4
 
 
-def test_a_recorded_game_names_what_killed_him_and_stops_at_level_3(tmp_path, monkeypatch):
+def test_a_recorded_game_names_what_killed_him_and_stops_at_level_4(tmp_path, monkeypatch):
     start = _state()
     ball = {"enemy_2_active": 1, "enemy_2_kind": 17}
     ball |= {"enemy_2_x": start["qbert_x"], "enemy_2_y": start["qbert_y"]}
@@ -371,8 +371,8 @@ def test_a_recorded_game_names_what_killed_him_and_stops_at_level_3(tmp_path, mo
     script = [
         [start],
         [start | ball, start | {"lives": 2}],
-        [start | {"lives": 2, "level": 7}],
-        [start | {"lives": 2, "level": 8}],
+        [start | {"lives": 2, "level": 11}],
+        [start | {"lives": 2, "level": 12}],
         [start],
     ]
 
@@ -411,9 +411,9 @@ def test_a_recorded_game_names_what_killed_him_and_stops_at_level_3(tmp_path, mo
     assert result["events"] == [
         ["died", 1, "red ball", 0],
         ["cleared", 1, 2, 1],
-        ["cleared", 8, 2, 2],
+        ["cleared", 12, 2, 2],
     ]
-    assert (result["steps"], result["frames"], result["level"]) == (3, 16, 9)
+    assert (result["steps"], result["frames"], result["level"]) == (3, 16, 13)
 
 
 def test_a_game_that_fails_is_named_and_the_others_go_on(tmp_path, monkeypatch, capsys):

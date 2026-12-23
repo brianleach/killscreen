@@ -5,7 +5,7 @@ Pac-Man; pretrain.py works the other views out from the saved states and the act
 at each. A Donkey Kong game stops once level 1 is cleared, as its two planners know no other
 screens than the barrels and the rivets. Frogger has one row for each time the frog can hop
 and stops when level 4 is cleared. Q*bert has one row for each time he can hop and stops when
-level 3 starts; rows without any score are the pause after a death, or have no way out.
+level 4 starts; rows without any score are the pause after a death, or have no way out.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
@@ -39,7 +39,7 @@ from killscreen.qbert_route import lives_lost_to
 
 TURN = 40
 FROGGER_LEVELS = 4
-QBERT_LEVELS = 2
+QBERT_LEVELS = 3
 
 
 def load_policy(path: Path, views: tuple[str, ...]):

@@ -9,9 +9,10 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
-The games: [Pac-Man](#results-pac-man) and [Donkey Kong](#donkey-kong-second-game) have trained
-agents. [Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only), [Frogger](#frogger-environment-planner-and-agent),
+The games: [Pac-Man](#results-pac-man), [Donkey Kong](#donkey-kong-second-game),
+[Q*bert](#qbert-environment-planner-and-agent) and
+[Frogger](#frogger-environment-planner-and-agent) have trained agents.
+[BurgerTime](#burgertime-environment-only), [Donkey Kong Jr.](#donkey-kong-jr-environment-only),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -49,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 501 tests; some need the ROMs or torch
+uv run pytest                          # 710 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -716,10 +717,11 @@ pays when the counters change, and does not train on the wait between lives. `--
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
-## Q*bert (third game, nothing trained yet)
+## Q*bert (environment, planner and agent)
 
-`games/qbert.toml` plays Q*bert in `KillscreenEnv`. No agent has been trained on it. A random
-policy scores 101 ± 14 over 20 games and never clears a round.
+`games/qbert.toml` plays Q*bert in `KillscreenEnv`. An agent that copied the planner clears
+level 1 in 195 of 200 games and level 2 in 53. A random policy scores 101 ± 14 over 20 games and
+never clears a round.
 
 A look-ahead planner (`killscreen.qbert_planner`) plays it well enough to copy. Over 20 games
 with sticky actions and random start delays it cleared level 1 in all 20 and level 2 in 19,
@@ -732,6 +734,33 @@ uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
     --out data/qbert_plans --max-steps 8000
 ```
 
+- **An agent copied it.** On seeds 63200-63399, with sticky actions 0.25 and start delays of 0-30
+  frames, it cleared level 1 (four rounds) in 195 of 200 games, 164 of them with two or more lives,
+  level 2 in 53 and level 3 in none. It scored 37,573 ± 1,090 and lost 404 lives to red balls, 336
+  to Coily, 289 to side walkers and 58 by hopping off. Its view comes from memory, not the screen,
+  and works out the chance to live through each hop.
+- **Correction rounds helped on level 2.** In each, the copy played about 80% of the games while
+  the planner said what it should have done. Each row is 100 games on seeds 63000-63099, which
+  were also used to choose between copies:
+
+  | copy | rounds a game | level 1 | level 2 | score |
+  |---|---:|---:|---:|---:|
+  | planner's games only | 6.15 | 100 | 6 | 30,921 |
+  | + round 1 (58 games) | 6.57 | 98 | 27 | 36,280 |
+  | + round 2 (40 games) | 6.84 | 97 | 40 | 40,913 |
+
+  ```sh
+  uv run python scripts/plan_games.py --game qbert --seeds 265000-265039 --out data/qbert_r2 \
+    --policy checkpoints/qbert/copy1.pt --policy-share 0.8 --max-steps 8000 --workers 6
+  uv run python scripts/pretrain.py --game qbert \
+    --examples data/qbert_plans data/qbert_r1 data/qbert_r2 \
+    --holdout 610{0..9}5 264005 264020 264035 264050 265005 265015 265025 265035 \
+    --updates 12000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01 \
+    --out checkpoints/qbert/copy2.pt
+  uv run python scripts/eval_policy.py --game qbert --policy checkpoints/qbert/copy2.pt \
+    --seeds 63200-63399 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 8000 --workers 6
+  ```
 - **The speech is wrong, on purpose.** MAME will not start Q*bert without the ROM inside
   its speech chip, which has no authorized source. The game file asks for a blank stand-in
   (`[[blank_roms]]`), which the bridge makes in its own temp folder. The program that runs the
@@ -742,8 +771,7 @@ uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
 - **The game has almost no luck.** Its random number starts the same every game, so the
   same moves meet the same enemies. Sticky actions and the start delay provide the variety.
 - **There is no kill screen in the round counter.** After level 9 round 4 level 9 repeats.
-- **Not done:** the training and evaluation scripts do not take the Q*bert view yet, there is
-  no text view, and the reward weights are untested.
+- **Not done:** no text view, no PPO, and the reward weights are untested.
 
 ## BurgerTime (environment only)
 
