@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 644 tests; some need the ROMs or torch
+uv run pytest                          # 698 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -811,7 +811,7 @@ pays when the counters change, and does not train on the wait between lives. `--
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
-**Barrel screens of later levels (trials, not a finished agent).** `--obs-mode dkong_levels`
+**Barrel screens of later levels.** `--obs-mode dkong_levels`
 resumes from either narrower view with the same play and adds 46 values: the level, the bonus
 and difficulty, where wild barrels will land, and which ladders barrels may come down.
 `--levels 2,2,3` with `--starts` makes each env begin its games on those levels in turn. Barrel
@@ -821,9 +821,21 @@ screens cleared on seeds from 149000, 3 lives, 100 games on levels 2 and 3 and 4
 |---|---:|---:|---:|---:|
 | trained on level 1 only | 50/100 | 0/100 | 0/40 | 0/40 |
 | first trial, levels 1 to 5 | 36/100 | 38/100 | 8/40 | 14/40 |
-| latest trial, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
+| second trial, levels 2 to 5 | 74/100 | 55/100 | 10/40 | 15/40 |
 
-The standard error is about 5 games in 100 and 3 in 40. The latest trial copied 136 planner
+The standard error is about 5 games in 100 and 3 in 40. A full run of 6M steps then went on from
+the second trial. Its last checkpoint against that trial, on seeds from 157000:
+
+| agent | level 2 | level 3 | level 4 | level 5 |
+|---|---:|---:|---:|---:|
+| second trial | 129/200 | 50/100 | 30/100 | 31/100 |
+| full run | 191/200 | 93/100 | 80/100 | 84/100 |
+
+These seeds also chose it, from three checkpoints that played almost alike. Joined with the level
+1 and rivet nets it got past the level 2 barrels in 33 of 40 full games (seeds 158000-158039), and
+all 33 ended on the elevators, which no net has learned.
+
+The second trial copied 136 planner
 games (32 of them by a planner that saw the game's luck) lightly onto the first and trained
 475k steps from there. The first trial had got worse
 at level 1 (165 of 200 games against 192), so a joined checkpoint keeps the level 1 net there
