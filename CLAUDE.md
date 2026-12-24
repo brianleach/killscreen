@@ -676,8 +676,8 @@ Verified API details (0.289):
   try; the load at the end of the plan restores the live one. `pretrain.py --barrel-view` works
   the wider views out from `states.npy` and `held.npy`, and widens a narrower `--resume` net.
 - Elevators (screen 3): `dkong_elevator_route` (map, lifts, springs, `plain_walk`, `guard`),
-  `dkong_elevator_view` (`obs_mode="elevators"`, 208 values; add new ones only as a part at the
-  end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
+  `dkong_elevator_view` (`obs_mode="elevators"`, 223 values, of which `dkong_elevators.pt` reads the first 208; add new ones
+  only as a part at the end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
   it net 1 still plays that screen. Lifts and springs follow a fixed course and are predicted
   exactly but for lifts turning at their ends. A new spring's x comes from `$6018`.
 - RAM knows two things early there, and the view leaves both out: a new spring for up to 11
@@ -690,14 +690,42 @@ Verified API details (0.289):
   lost and always against it on the same seeds. The kept net (`checkpoints/dkong_nets/dkong_elevators.pt`, round 2 of
   3, games 170000-170255, 171000-171227, 172000-172227) cleared 200 of 200 on 153000-153199,
   which picked nothing and are used up. 152000-152099 picked it.
-- Level 4's elevators are not solved: springs come every 15 steps and the planner without the luck
-  cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge (measured before the
-  view left out springs that do not show yet). With three lives it cleared 40 of 40 on level 2 and
+- Without the crossing (see below) the planner without the luck cleared 2 of 50 level 4 screens with one
+  life (191000-191049; 42 of the 48 lives were lost on the top ledge). With three lives it cleared 40 of 40 on level 2 and
   24 of 24 on level 3, losing 3 of 43 and 6 of 30 lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
-- On paper that ledge can be crossed. A table of the best moves against springs every 15 steps
-  (their exact paths, entry places at random, sticky actions, no jumps, fireballs or lifts) gets
-  from R10 to the last ladder in 84 to 99% of tries within 200 steps, 41 to 77% within 100 and none
-  within 50. The planner looks 40 steps ahead. Not tried in the game.
+- Springs come every 100 frames on level 2, 80 on level 3 and 60 from level 4 on, whatever
+  `difficulty` says. `dkong_elevator_crossing` works out what each move from R10 to the top is worth
+  there: 1 to 3 s and 36 MB for each of four timings, worked out when first needed and kept, so up to
+  150 MB more in every env process that gets to that ledge (about 3.6 GB with 24 workers). It goes by Mario, the springs
+  that show and the action played last, nothing hidden. From 184 saved arrivals (190004-190099,
+  190212-190299) it got up in 184, and from 140 machines saved further along the way (190860-190999) in 136:
+  the 4 were hit on the last ladder within 8 steps of the start (cause not looked into). The place it
+  expects Mario in a step on was a pixel or a rung off in 42 of 732 steps of 12 net games (getting onto a
+  ladder or the ledge, and the first two steps on the last ladder); RAM sets it right at the next look. Its hit box (5 px sideways, 7 up or down) is the measured one;
+  `HIT_X` and `HIT_Y` in `dkong_elevator_route` are too wide but the kept net's view depends on them.
+- `ElevatorPlanner` follows it from level 4 on, in its tries too, and with `sees_luck=False` draws anew
+  where a spring that does not show yet came in. Levels 2 and 3 play move for move as before (197000-197009,
+  197100-197109). Level 4: 83 of 100 with one life (191000-191099), 50 of 50 with three
+  (191100-191149, 6 lives lost), the planner before it 1 of 10 on 191100-191109. None was lost on the top ledge and one fell off R10.
+- The view's last part, `crossing` (15 values, zeros below level 4), holds those worths and how far each
+  is off the best. Live and worked out from recorded states it was the same in 4,712 rows.
+  `pretrain.py --resume` widens an older elevator net for it.
+- The net that copied this planner (Dec 24, 2026), `checkpoints/dkong_nets/dkong_elevators_crossing.pt`: final
+  test, run once on 196000-196199, level 4 with one life, direct starts: 182 of 200 (mark 160). Do not use those
+  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. `checkpoints/dkong_level4_candidate.pt` joins it with
+  the other four nets of `dkong_level3_candidate.pt`; it has played no full games.
+- Practice before it: level 4 in 176 of 200 with one life (195000-195199) and in 100 of
+  100 with three (195200-195299, 15 lives lost); the kept net 2 and 5, `plain_walk` 1 and 2. Three
+  lives on level 2 (195300-195399): 100, 99 and 100 of 100; on level 3 (195400-195499): 93, 93 and 66,
+  with 50, 79 and 151 lives lost.
+- It was made from the kept net with 260 planner games (192000-192199 level 4, 192200-192259 level 5), 180
+  of round 1 (193000-193334) and the kept net's 400 games of levels 2 and 3. On 194000-194099, which chose
+  it, the copies cleared 85, 91 and 81 after 0, 1 and 2 rounds. Round 1 against none is within chance
+  (12 games against 6 went only one way); round 2 did worse than round 1 (3 against 13). The
+  same games without the new part gave 34, 35 and 41, dying to springs on the top ledge.
+- What still kills on level 4: the jump off the down lift to R1 (he dies at x 131 or 132, where R1
+  begins; not looked at frame by frame), the fireball on C1, and waiting at R5 until the bonus runs out. The lift jump has no
+  lower limit on x in `_lift_move`, whose moves are view values, so a mend needs new training.
 - Conveyors (screen 2, first on level 3): `dkong_conveyor_route` (map, belts, side ladders, cost
   of the way up), `dkong_conveyor_forecast` (17 plans played 120 frames ahead, and `Rules`, which
   plays by it alone), `dkong_conveyor_view` (`obs_mode="conveyors"`, 342 values; add new ones only
