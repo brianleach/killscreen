@@ -70,8 +70,10 @@ pixel read. `KillscreenEnv` asks for it when the view is made from RAM and `rend
 set; `text` still draws. The game is the same: with and without drawing, all work RAM, sprite RAM
 and tilemap bytes were equal after each of 31,911 steps on all eight games (random play, sticky
 actions, save, load, soft reset), and so were the state, view and tilemap in 10 games of trained
-nets on Pac-Man, Ms. Pac-Man, Donkey Kong, Frogger and Q*bert. A game recorded without drawing replays the same with it (one
-each of Pac-Man, Donkey Kong, Frogger and Q*bert). A new game whose hardware finds collisions
+nets on Pac-Man, Ms. Pac-Man, Donkey Kong, Frogger and Q*bert. States saved with
+drawing play on the same without it, and the other way round (300 steps from each of six states a
+game, all eight games). A game recorded without drawing replays the same with it (one each of
+Pac-Man, Donkey Kong, Frogger and Q*bert). A new game whose hardware finds collisions
 while it draws could differ: check it the same way.
 MAME's CPU time per frame, median of 160 turns of 100 frames, falls by 23% on Frogger, 16% on
 Donkey Kong and Donkey Kong Jr. and 3 to 6% on Pac-Man, Ms. Pac-Man, Q*bert and BurgerTime;
