@@ -520,6 +520,7 @@ def test_the_life_after_a_practice_start_is_not_one():
     assert screen.reset()[1]["practice_start"] == 1
     assert screen.step(0)[2]
     assert screen.reset()[1]["practice_start"] == 0 and env.last_state is life
+    assert screen.group == ("arrival", (1, 1))
 
 
 def test_starts_near_deaths_leave_the_partly_cleared_their_share_of_the_rest():
