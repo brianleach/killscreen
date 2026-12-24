@@ -318,6 +318,15 @@ Verified API details (0.289):
   level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
   lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
   actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
+- `eval_policy.py --mark COUNT GAMES` starts no more games once the mark is out of reach and ends
+  with `STOPPED EARLY`: never quote such a result. A mark takes the counts of `eval.game_counts`,
+  to which each game adds 0 or 1. Workers keep their own seeds in the same order, so the games
+  played are those of a run without it.
+- `train_ppo.py --gate-mark COUNT GAMES STEP` ends a run at the first gate from STEP on below the
+  mark, with exit code 3. The gate hook tells `ppo.train` by returning True.
+- Run `check_reward.py` with a new run's options before training. It builds its env through
+  `train_ppo.training_env`: put new env options there, not in `main`. It says only that the reward
+  pays the plain way more than standing still or random moves, not that PPO will learn it.
 - Heavy jobs (training, recording planner games, long evaluations) go through
   `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
   in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
@@ -1111,7 +1120,7 @@ Verified API details (0.289):
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
   maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
-- `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
+- `scripts/` - CLI entrypoints (smoke, bench, reward check, train, eval, gate, export,
   gameplay eval, Flywheel scorer, job list)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus the results site (see above)

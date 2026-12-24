@@ -417,6 +417,20 @@ def test_critic_warmup_leaves_the_actor_alone():
     assert not torch.equal(after[8], after[4])
 
 
+def test_a_checkpoint_hook_that_returns_true_ends_the_run():
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=12, num_steps=4, num_minibatches=1, device="cpu")
+    envs, steps = gym.vector.SyncVectorEnv([_VectorEnv]), []
+
+    def hook(step, model, _):
+        steps.append(step)
+        return step == 8
+
+    train(lambda: envs, config, on_checkpoint=hook, checkpoint_every=4)
+    assert steps == [4, 8]
+    assert envs.closed
+
+
 class _ClearedEnv(_VectorEnv):
     def step(self, action):
         obs, info = self._result()

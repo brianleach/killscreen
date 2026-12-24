@@ -1,4 +1,5 @@
 import os
+from multiprocessing import Value
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,12 +8,15 @@ from frogger_board import board
 
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.eval import (
+    Mark,
     compare_summaries,
     env_settings,
     evaluate_policy,
     gate_report,
     headline_metrics,
+    mark_games,
     parse_seeds,
+    play_games,
     random_policy,
     run_episode,
     summarize,
@@ -482,6 +486,54 @@ def test_evaluate_policy_records_one_episode(monkeypatch, video_seed, recorded):
         "pacman", lambda seed: None, [3, 4, 5], video_path="out.mp4", video_seed=video_seed
     )
     assert [seed for seed, path in videos.items() if path] == [recorded]
+
+
+def _play_with_a_mark(monkeypatch, clears, needed, **options):
+    """Play games of which `clears` says which clear level 1. Returns the envs made and the
+    seeds played."""
+    made = []
+
+    class FakeEnv:
+        def __init__(self, *args, **kwargs):
+            made.append(self)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    def fake_run_episode(env, policy, seed, **kwargs):
+        lives = {1: 3, 2: 3} if clears[seed] else {1: 3}
+        lost = dict.fromkeys(lives, 0)
+        return {"seed": seed, "lives_by_level": lives, "lives_lost_by_level": lost}
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", FakeEnv)
+    monkeypatch.setattr("killscreen.eval.run_episode", fake_run_episode)
+    mark = Mark("level1_clears", needed, len(clears), Value("i", 0))
+    seeds = range(len(clears))
+    games = play_games("pacman", lambda seed: None, seeds, mark=mark, **options)
+    assert all(env.closed for env in made)
+    return len(made), [game["seed"] for game in games]
+
+
+def test_no_game_starts_once_the_mark_is_out_of_reach(monkeypatch, tmp_path):
+    clears = [1, 0, 1, 0, 1, 1]
+    assert _play_with_a_mark(monkeypatch, clears, 5) == (1, [0, 1, 2, 3])
+    # Each recorded game has its own MAME process.
+    assert _play_with_a_mark(monkeypatch, clears, 5, record_dir=tmp_path) == (4, [0, 1, 2, 3])
+
+
+def test_a_mark_that_is_met_or_still_in_reach_stops_nothing(monkeypatch):
+    assert _play_with_a_mark(monkeypatch, [1, 1, 1, 0, 0, 1], 1)[1] == [0, 1, 2, 3, 4, 5]
+    assert _play_with_a_mark(monkeypatch, [0, 1, 0, 1, 1, 1], 4)[1] == [0, 1, 2, 3, 4, 5]
+
+
+def test_a_mark_needs_a_known_count_and_a_number_of_games_that_can_be_reached():
+    assert mark_games("level2_clears", "20", 20) == 20
+    with pytest.raises(ValueError, match="use one of level1_clears, "):
+        mark_games("level_clears", "2", 20)
+    for games in ("0", "21"):
+        with pytest.raises(ValueError, match="cannot be asked of 20"):
+            mark_games("level1_clears", games, 20)
 
 
 def test_a_checkpoint_is_played_with_the_steps_it_was_trained_on(monkeypatch):

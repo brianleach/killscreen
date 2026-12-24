@@ -7,6 +7,8 @@ Usage:
       --policy checkpoints/pacman_champion.pt --seeds 10000-10019 --video runs/champion.mp4
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
       --policy checkpoints/pacman_champion.pt --seeds 10000-10019 --record data/inputs
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
+      --policy checkpoints/pacman_champion.pt --seeds 10000-10099 --mark level1_clears 60
 """
 
 from __future__ import annotations
@@ -19,10 +21,13 @@ from pathlib import Path
 
 from killscreen.env import resolve_game, view_timing
 from killscreen.eval import (
+    Mark,
     checkpoint_policy,
     env_settings,
-    evaluate_policy,
+    game_counts,
+    mark_games,
     parse_seeds,
+    play_games,
     random_policy,
     recording_file,
     summarize,
@@ -32,6 +37,15 @@ from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.ppo import auto_device, load_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+_mark: Mark | None = None
+
+
+def _share_mark(mark: Mark | None) -> None:
+    # A shared Value can be handed to a worker only as it starts, not with a job.
+    global _mark
+    _mark = mark
 
 
 def _eval_seeds(job: tuple) -> list[dict]:
@@ -46,7 +60,18 @@ def _eval_seeds(job: tuple) -> list[dict]:
         torch.set_num_threads(1)
         model, _ = load_checkpoint(policy, device="cpu")
         policy_factory = lambda seed: checkpoint_policy(model, device="cpu")  # noqa: E731
-    return evaluate_policy(game, policy_factory, seeds, **options, **env_kwargs)["episodes"]
+    return play_games(game, policy_factory, seeds, mark=_mark, **options, **env_kwargs)
+
+
+def _mark_line(count: str, needed: int, summary: dict, asked: int) -> str:
+    played = len(summary["episodes"])
+    if played < asked:
+        return (
+            f"STOPPED EARLY after {played} of {asked} games, NOT a full result: {count} in "
+            f"{summary[count]}, so {needed} of {asked} was out of reach"
+        )
+    verdict = "reached" if summary[count] >= needed else "missed"
+    return f"mark {verdict}: {count} in {summary[count]} of {asked} games, {needed} asked"
 
 
 def main() -> None:
@@ -58,6 +83,13 @@ def main() -> None:
     parser.add_argument("--start-delay-max-frames", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10_000)
     parser.add_argument("--stop-after-level", type=int, help="end a game once this is cleared")
+    parser.add_argument(
+        "--mark",
+        nargs=2,
+        metavar=("COUNT", "GAMES"),
+        help="start no more games once fewer than GAMES of them can still reach COUNT, one of "
+        + ", ".join(game_counts([])),
+    )
     parser.add_argument("--workers", type=int, default=1, help="parallel envs (no video)")
     parser.add_argument(
         "--video", default=None, help="mp4 output path (first seed or --video-seed)"
@@ -91,6 +123,17 @@ def main() -> None:
     args = parser.parse_args()
 
     seeds = parse_seeds(args.seeds)
+    context = get_context("spawn")
+    mark = None
+    if args.mark:
+        if args.video:
+            parser.error("--mark may stop before the game that --video is to show")
+        count = args.mark[0]
+        try:
+            needed = mark_games(*args.mark, len(seeds))
+        except ValueError as error:
+            parser.error(f"--mark: {error}")
+        mark = Mark(count, needed, len(seeds), context.Value("i", 0))
     if args.record:
         if len(set(seeds)) < len(seeds):
             raise SystemExit("--record needs every seed only once")
@@ -132,24 +175,32 @@ def main() -> None:
             raise SystemExit("--video needs --workers 1")
         chunks = [seeds[i :: args.workers] for i in range(args.workers)]
         jobs = [(args.policy, chunk, args.game, env_kwargs, options) for chunk in chunks if chunk]
-        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+        with ProcessPoolExecutor(
+            max_workers=args.workers,
+            mp_context=context,
+            initializer=_share_mark,
+            initargs=(mark,),
+        ) as pool:
             episodes = [episode for group in pool.map(_eval_seeds, jobs) for episode in group]
         episodes.sort(key=lambda e: e["seed"])
-        summary = summarize(episodes)
-        summary["label"] = label
     else:
-        summary = evaluate_policy(
+        episodes = play_games(
             args.game,
             policy_factory,
             seeds,
             **options,
             video_path=args.video,
             video_seed=args.video_seed,
+            mark=mark,
             **env_kwargs,
         )
-        summary["label"] = label
+    summary = summarize(episodes)
+    summary["label"] = label
+    if mark:
+        summary["mark"] = _mark_line(count, needed, summary, len(seeds))
 
-    print(f"policy: {label}  seeds: {len(seeds)}  game: {args.game}")
+    played = len(episodes)
+    print(f"policy: {label}  seeds: {played}  game: {args.game}")
     unit = "level" if summary["rounds_per_level"] == 1 else "round"
     print(
         f"highest {unit}  mean {summary['mean_highest_level']:.2f}  "
@@ -166,7 +217,7 @@ def main() -> None:
         f"steps mean {summary['mean_steps']:.0f}"
     )
     print(
-        f"level 1 cleared {summary['level1_clears']}/{len(seeds)}  "
+        f"level 1 cleared {summary['level1_clears']}/{played}  "
         f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
         f"clean level 1 {summary['clean_level1']}  "
         f"level 2 cleared {summary['level2_clears']}"
@@ -187,11 +238,11 @@ def main() -> None:
         print(
             f"true height mean {summary['mean_max_height']:.1f}  "
             f"ladder steps mean {summary['mean_ladder_steps']:.1f}  "
-            f"games with ladder {summary['episodes_with_ladder']}/{len(seeds)}  "
+            f"games with ladder {summary['episodes_with_ladder']}/{played}  "
             f"screens cleared mean {summary['mean_screens_cleared']:.2f}"
         )
         print(
-            f"first screen cleared {summary['first_screen_clears']}/{len(seeds)}  "
+            f"first screen cleared {summary['first_screen_clears']}/{played}  "
             f"with 2+ lives {summary['first_screen_two_plus_lives']}  "
             f"clean {summary['first_screen_clean']}"
         )
@@ -204,6 +255,8 @@ def main() -> None:
     )
     if args.video:
         print(f"video: {args.video}")
+    if mark:
+        print(summary["mark"])
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(summary, indent=2))
