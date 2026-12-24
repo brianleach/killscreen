@@ -946,7 +946,10 @@ Verified API details (0.289):
   clocks, a log snake's turn (by rule, with a margin) and a bay crocodile left unseen after a death.
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
-  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
+  next 160 frames. A new frog whose clock is fuller than the table's gets a new table (commit 81603ad,
+  Dec 23 07:09). The first agent's games, the 48 planner games to level 15 and round 1 for level 15 were
+  recorded before that commit; how many of their scores it would change was not looked at. A game to the end
+  of level 5 takes 59 to 92 s of CPU without MAME's.
 - `plan_games.py --game frogger` stops at the end of level 4 (`--stop-after-level`) and writes
   `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
   choice, `held` the action the env really played before it, and `scores` the chance of getting
@@ -1003,7 +1006,8 @@ Verified API details (0.289):
   noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
   off the best, in tenths of a chance and at most 1. It is the planner's table with a short look and the same
   rules, so no luck to come is in it. In 1,497 rows of 2 recorded games it was within 0.02 of
-  `Table(state, 0.25, 100)` in all but 1. A row of recorded games takes about 7.8 ms of
+  `Table(state, 0.25, 100)` in all but 1. Like the table it counts a quarter of the actions as stuck, whatever
+  the env is given. A row of recorded games takes about 7.8 ms of
   CPU on a busy machine, 5.9 in the median, 27 at the 99th percentile.
 - `Ahead` keeps where hops end from one state to the next while `_found` says the lanes run as forecast. That
   must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. What it keeps
