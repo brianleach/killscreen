@@ -1,7 +1,8 @@
 """Join a barrel-screen and a rivet-screen checkpoint into one that plays Donkey Kong's level 1.
 With --later-barrels, a third net plays the barrel screens from level 2 up. Its view must be
 wider than that of --barrels. With --elevators, a net plays the elevator screens, and with
---conveyors as well, another the conveyor screens.
+--conveyors as well, another the conveyor screens. With --later-rivets, a net of their own plays
+the rivets from level 2 up.
 
 load_checkpoint, eval_policy.py, gate.py, save_arrivals.py and `plan_games.py --policy` take
 the result. It cannot be trained on, resumed or joined again, so keep the two nets it came from.
@@ -23,6 +24,7 @@ def main() -> None:
     parser.add_argument("--elevators", help="net for the elevator screens")
     parser.add_argument("--conveyors", help="net for the conveyor screens; needs --elevators")
     parser.add_argument("--rivets", required=True)
+    parser.add_argument("--later-rivets", help="net for the rivets from level 2 up")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     nets, views = {}, list(BARREL_VIEWS)
@@ -41,7 +43,10 @@ def main() -> None:
         nets["conveyors"] = args.conveyors
     if args.elevators:
         nets["elevators"] = args.elevators
-    join_checkpoints(nets | {"rivets": args.rivets}, args.out)
+    nets["rivets"] = args.rivets
+    if args.later_rivets:
+        nets["later_rivets"] = args.later_rivets
+    join_checkpoints(nets, args.out)
 
 
 if __name__ == "__main__":

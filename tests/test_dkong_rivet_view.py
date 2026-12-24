@@ -35,8 +35,8 @@ def _near(values):
 
 def test_each_part_is_as_wide_as_it_says():
     # The nets trained so far read the first 214 or 322 values.
-    assert {214, 322} < set(rivet_feature_counts())
-    assert rivet_feature_count() == 377
+    assert {214, 322, 377} < set(rivet_feature_counts())
+    assert rivet_feature_count() == 431
     fires = [(120, 158), (80, 158)]
     for state in (
         _state(100, 160, fires=fires),
@@ -45,7 +45,7 @@ def test_each_part_is_as_wide_as_it_says():
         _state(60, 80, [0]),
     ):
         view = RivetView()
-        assert view.observe(state, "noop").shape == (377,)
+        assert view.observe(state, "noop").shape == (431,)
         for name, width in PARTS:
             assert len(getattr(view, f"_{name}")()) == width
 
@@ -287,6 +287,29 @@ def test_the_env_gives_both_views_and_whose_turn_it_is(view):
 
 
 @needs_rom
+def test_a_later_rivet_net_has_its_turn_from_level_2_and_leaves_the_rest_alone():
+    old = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+elevators+rivets")
+    new = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+elevators+rivets+later_rivets")
+    try:
+        obs, before = new.reset(seed=4)[0], old.reset(seed=4)[0]
+        assert new.observation_space.contains(obs)
+        places = [(1, 1), (1, 2), (3, 2), (4, 1), (4, 1), (4, 2), (4, 3)]
+        for screen, level in places:
+            state = _state(100, 160, [(120, 160)], screen=screen, level=level)
+            obs, before = new._see_dkong(state), old._see_dkong(state)
+            for name in before.keys() - {"turn"}:
+                assert np.array_equal(obs[name], before[name])
+            assert np.array_equal(obs["later_rivets"], obs["rivets"])
+            later = screen == 4 and level > 1
+            assert obs["turn"].tolist() == ([5] if later else before["turn"].tolist())
+        gone = _state(100, 160, level=2, mario_alive=0)
+        assert new._see_dkong(gone)["turn"].tolist() == [0]
+    finally:
+        old.close()
+        new.close()
+
+
+@needs_rom
 def test_three_nets_share_a_game_by_screen_and_level():
     three = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+rivets")
     two = KillscreenEnv("dkong", obs_mode="dkong_wide+rivets")
@@ -344,3 +367,28 @@ def test_a_game_starts_from_a_state_another_env_kept(tmp_path):
     finally:
         first.close()
         second.close()
+
+
+def test_the_view_gives_the_odds_at_the_real_speed_beside_the_slow_ones():
+    fires = {"fires": [(174, 160)], "fireball_0_base": 160, "fireball_0_way": 2}
+    slow = _see(_state(110, 160, difficulty=1, fireball_0_wait=43, **fires))
+    fast = _see(_state(110, 160, difficulty=3, fireball_0_wait=43, **fires))
+    assert slow["paced_plans"].tolist() == slow["plans"].tolist()
+    assert fast["plans"].tolist() == slow["plans"].tolist()
+    stand = PLANS.index("stand") * 3
+    assert slow["paced_plans"][stand + 1] == 0
+    assert fast["paced_plans"][stand + 1] > 0
+    assert fast["paced_ways"][:2].tolist() == _near(
+        [fast["paced_plans"][stand + 1], fast["paced_plans"][stand + 2]]
+    )
+    assert (slow["pace"][0], fast["pace"][0]) == (0, 0.5)
+
+
+def test_the_view_shows_a_fireball_standing_at_a_ladder_top():
+    fires = {"fires": [(110, 160)], "fireball_0_base": 160, "fireball_0_wait": 20}
+    stands = _see(_state(90, 160, difficulty=3, fireball_0_frozen=51, **fires))
+    assert stands["pace"].tolist() == _near([0.5, 1, 0.2] + [0] * 8)
+    walks = _see(_state(90, 160, difficulty=3, fireball_0_frozen=0, **fires))
+    stand = PLANS.index("stand") * 3
+    assert walks["paced_plans"][stand] > stands["paced_plans"][stand]
+    assert stands["plans"].tolist() == walks["plans"].tolist()

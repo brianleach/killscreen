@@ -139,8 +139,9 @@ base = 0x6400
 count = 5
 stride = 0x20
 # way: 0 left, slowly, 1 right, 2 left, 4 down and 8 up a ladder. base: y without the bobbing.
-# wait: half the frames until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
-fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, end = { offset = 0x1F } }
+# wait: its own moves until it picks way 0 or 1 again. end: the y where its ladder ends, + 8.
+# frozen: its own moves for which it still stands at the top of a ladder (difficulty 3 and up).
+fields = { status = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0D }, base = { offset = 0x0F }, wait = { offset = 0x16 }, frozen = { offset = 0x1C }, end = { offset = 0x1F } }
 
 # The elevator screen's springs. arc: low byte of the address in the game's table of bounces
 # (at $39AA) that the next frame's rise or fall is read from.

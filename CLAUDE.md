@@ -353,20 +353,28 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
-- Best player (Dec 23, 2026): `checkpoints/dkong_level2_best.pt`, four nets joined
-  (`dkong_wide+dkong_levels+elevators+rivets`: `dkong_barrels_best.pt`, `dkong_later_barrels_best.pt`,
-  `dkong_nets/dkong_elevators.pt`, `dkong_rivets/rivets3_best.pt`). Final test, run once on
-  155000-155199, full games: level 2 cleared in 145 of 200 (mark 130), level 1 in 187. Reached and
-  cleared: 1-1 200/197, 1-4 197/187, 2-1 187/180, 2-3 180/170, 2-4 170/145, 3-1 145/115, 3-2
-  115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
-  Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
-- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
-  quote the 95 alone.
-- With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
-  (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
-  cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
-  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/5, 4-3 3/0
-  (5 reached level 4's second barrel screen and 3 cleared it).
+- Best player (Dec 24, 2026): `checkpoints/dkong_level3_best.pt` (sha256 30befb9e...), six nets joined
+  (`dkong_wide+dkong_levels+conveyors+elevators+rivets+later_rivets`: `dkong_barrels_best.pt`,
+  `dkong_later_barrels_best.pt`, `dkong_nets/dkong_conveyors.pt`, `dkong_nets/dkong_elevators_crossing.pt`,
+  `dkong_rivets/rivets3_best.pt`, `dkong_rivets/dkong_later_rivets.pt`). Final test, run once on
+  183000-183199, full games: level 3 cleared in 61 of 200 (mark 30), level 4 in 5. Reached and cleared: 1-1
+  200/190, 1-4 190/178, 2-1 178/172, 2-3 172/170, 2-4 170/154, 3-1 154/123, 3-2 123/102, 3-3 102/90, 3-4
+  90/61, 4-1 61/47, 4-2 47/31, 4-1 again 31/14, 4-3 14/14, 4-4 14/5, 5-1 5/2, 5-2 2/1. Do not use
+  those seeds again.
+- Practice 410000-410199 gave 42 on level 3 and 5 on level 4. Quote it with the 61, or 103 of 400: the two
+  differ by about 2.2 standard errors. The mark was the practice count less two standard errors, rounded
+  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt` of the
+  `killscreen-dkrivets4` worktree, with both result files). Script: `data/tools/dkconvey/full.py`.
+- Level 3 is not shown to be better than before: the five nets of `dkong_level3_candidate.pt` (older
+  elevator net, one rivet net) cleared it in 15 of 100 (164000-164099) and 49 of 200 (406100-406299), and 53
+  of 200 with the later rivet net. Level 4's elevators went from 1 of 24 arrivals in those 500 games to 23 of 23.
+- `screen_metrics` counts a screen once a level. For the second barrel screen of level 4 count "4-1" in
+  `screens_played`; `lost` does not say which visit a life was lost on.
+- The four-net player before it, `checkpoints/dkong_level2_best.pt`: final test on 155000-155199 (used up),
+  level 2 cleared in 145 of 200 (mark 130), level 1 in 187, none past the conveyors. Practice
+  159000-159199: 153 and 178. Script and games: `data/tools/dklevel2_joined/`.
+- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, then 187, 178, 188 and 178 of
+  200): do not quote the 95 alone.
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -566,12 +574,62 @@ Verified API details (0.289):
   frames, and no fireball is straight above or below Mario. Its `scores` are in frames left
   (a death below -4000, a clear up to 4000), not the barrel planner's pixels. The prototype with the same moves cleared the screen in 42 of the 43 games that
   reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
-  sees the game's random number.
+  sees the game's random number unless `sees_luck=False` (`plan_games.py --hide-luck`). Its tries
+  run in MAME, so fireballs have their real speed; the distances in `STYLES` date from level 1.
 - `killscreen.dkong_rivet_forecast` plays the measured fireball rules 96 frames ahead with odds
   and gives the chance that each plan in `PLANS` meets one. Over 2,011 recorded sideways jumps
   it expected 113 deaths and 114 came (every fourth of 1,192 recorded games; over all of them, 8,388
   jumps, 446 expected and 432 came). It does not see how jumps straight up go wrong.
-- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 377 values) is zeros whenever Mario is not
+- Fireballs get faster with `difficulty` (`$6380`; code at `$30FA`): they move on 4, 5, 6, 6 and 7
+  of 8 frames at 1 to 5. The forecast took every one to be at difficulty 1 until Dec 23, 2026. Over
+  the sideways jumps of 150 games from `start_at` (`rivets3_best.pt`) it expected 19 deaths on level
+  2 and 50 on level 3, at the real speed 28 and 87, and 34 and 98 came. The last 54 values of the
+  view (377 to 431) hold the odds at the real speed; the older ones keep the slow odds, as nets were
+  trained on them. From difficulty 3 on, the second and the fourth fireball (slots 1 and 3) are at
+  times marked (`+$19` = 2) to take every ladder and stand 255 moves at the top; the view shows the
+  standing, not the mark. Two kinds of the new values are not on the screen: the difficulty, and how
+  many moves each standing fireball still stands (`frozen`).
+- Checked in review on real states (the six nets from `start_at` on the rivets of levels 1 to 5,
+  seeds 420000-420004): the first 377 values were master's in all 6,903 rows in play, 708 of them
+  with a fireball standing. While one stood its x and `wait` did not change and `frozen` fell by 3
+  a step, in all 892 steps (difficulty 3 and 4). `dkong_level1_best.pt`, `dkong_level2_best.pt` and
+  `dkong_level3_candidate.pt` played one full game each move for move as on master (420010-420012).
+  420020-420021 seeded a two-env `RivetScreen` run. Those seeds are played. In those games the
+  fireballs' steps fitted the forecast's pace at every difficulty (ways 1 and 2, `wait`, up a ladder)
+  but for two: way 0 went 2.0 and 1.8 px a step at difficulty 3 and 4 where the forecast has 2.25,
+  and down a ladder 2.5 at difficulty 4 where it has 3. Not looked into; a mend would change the view.
+- `rivets3_best.pt` alone from `start_at`, three lives, 150 games a level (seeds 190000-190149,
+  290000-290149, 390000-390149): 149, 142 and 108 cleared on levels 1 to 3, with 36, 77 and 209 lives
+  lost. PPO on levels 2, 1 and 3 at 2:1:1 (`rivets4_full`, lr 5e-5, from that net with its weights
+  moved to the odds at the real speed) failed its stop check: at 1.0M steps 74, 95 and 208 lives
+  lost, at 0.5M 63, 92 and 220. Level 1 got worse beyond chance and nothing got better, so
+  it was stopped at about 1.3M steps. Rules and results: `data/tools/dkrivets4/`.
+- A net of its own for the rivets from level 2 up (Dec 24, 2026): `checkpoints/dkong_rivets/dkong_later_rivets.pt`
+  (sha256 28f1f82a...), step 5,995,520 of `later_rivets`: PPO on levels
+  2 and 3 alone, from `rivets3_best.pt` widened to 431, lr 3e-5 falling to 0. One life from `start_at` on
+  404000-404399, which chose nothing: 270 and 176 of 400 cleared on levels 2 and 3 against 251 and
+  149 for `rivets3_best.pt`. Together that is 5.8 points more (standard error 2.3, p 0.015); level 2 alone (4.8,
+  3.3) is within chance. At 1M steps it had 203 of 400 against 183 (402000-402199; 12 more asked).
+  Checkpoints from 1M to 5M were level (208 to 219 of 400 on 403000-403199), the last had 229.
+- In 200 full games (406100-406299, practice) it made every screen up to level 2's rivets the same
+  as without it. There 164 of 174 cleared against 162, with 64 lives lost against 92 (0.14 fewer a game, se
+  0.065). Level 3's rivets: 53 of 89 against 49 of 80, lives lost 78 and 79. So level 3 is cleared in 53
+  games against 49, which is within chance (39 games against 35 went only one way).
+- The rivet planner without the luck is no teacher there: with one life on 400100-400199 it cleared 62
+  and 30 of 100 on levels 2 and 3, `rivets3_best.pt` 68 and 37 on the same starts. Nothing was copied.
+- The rivets begin the same in full games and from `start_at`: difficulty 1, 2 and 3 and bonus 50, 60
+  and 70 on levels 1 to 3, no fireball out (40, 35 and 19 arrivals in games 400000-400039).
+- Seeds of that work, all played: 400000-400039, 400100-400299, 402000-402199, 403000-403399,
+  404000-404399 (the report, used up), 406000-406005, 406010-406019, 406100-406299, and single tries 407000, 407001,
+  407100, 407201-407203 and 407210. It trained from machines of 282000-282299 and 283000-283149.
+- `+later_rivets` at the end of a joined mode (`join_nets.py --later-rivets`) gives the rivets from level
+  2 up to a second rivet net, with the last turn. It gets the array the first one gets:
+  `RivetView` counts the steps it sees, so do not call it twice.
+- `RivetScreen` draws its starts (not the env's own near deaths) by level and rivets left, in
+  proportion to the share of recent episodes from that group that lost the life, at least `FLOOR`.
+  What this did for the later net was not measured apart.
+- `train_ppo.py` on a crowded CPU: a minibatch took 134 ms with `OMP_NUM_THREADS=4` and 12 with 1.
+- `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 431 values) is zeros whenever Mario is not
   in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
   checkpoint reads the first values its net was trained with, so older nets still play. New
   RAM fields for it go into `games/dkong.toml`; recorded games hold only the fields that
@@ -600,8 +658,8 @@ Verified API details (0.289):
 - The lower hammer (x 27, y 140) is taken by a jump on the spot from x 31 or less on the third
   floor. From 48 saved moments near it, the planner without the game's luck cleared the screen
   in 34 lives when left alone and 36 when told to fetch it, so no net is taught to.
-- Donkey Kong games recorded before the fireball's `way`, `base`, `wait` and `end` were in
-  `games/dkong.toml` cannot be used by `pretrain.py --rivet-screen`.
+- Donkey Kong games recorded before the fireball's `way`, `base`, `wait`, `end` and `frozen` (the
+  last since Dec 24, 2026) were in `games/dkong.toml` cannot be used by `pretrain.py --rivet-screen`.
 - The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
   changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
   The `dkong` view, saved games (they carry their keys) and the other games are not affected.
@@ -673,8 +731,7 @@ Verified API details (0.289):
   `pretrain.py --resume` widens an older elevator net for it.
 - The net that copied this planner (Dec 24, 2026), `checkpoints/dkong_nets/dkong_elevators_crossing.pt`: final
   test, run once on 196000-196199, level 4 with one life, direct starts: 182 of 200 (mark 160). Do not use those
-  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. `checkpoints/dkong_level4_candidate.pt` joins it with
-  the other four nets of `dkong_level3_candidate.pt`; it has played no full games.
+  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. It plays level 4's elevators in the best player.
 - Practice before it: level 4 in 176 of 200 with one life (195000-195199) and in 100 of
   100 with three (195200-195299, 15 lives lost); the kept net 2 and 5, `plain_walk` 1 and 2. Three
   lives on level 2 (195300-195399): 100, 99 and 100 of 100; on level 3 (195400-195499): 93, 93 and 66,
