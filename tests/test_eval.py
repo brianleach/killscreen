@@ -1,17 +1,22 @@
 import os
+from multiprocessing import Value
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from frogger_board import board
 
-from killscreen.env import KillscreenEnv
+from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.eval import (
+    Mark,
     compare_summaries,
     env_settings,
     evaluate_policy,
     gate_report,
     headline_metrics,
+    mark_games,
     parse_seeds,
+    play_games,
     random_policy,
     run_episode,
     summarize,
@@ -109,6 +114,8 @@ def test_an_extra_life_does_not_hide_a_lost_one(lost, level2, two_plus, clean):
 class _LevelEnv:
     """One step takes a life while entering level 2, then ends."""
 
+    game = SimpleNamespace(rounds_per_level=1)
+
     def reset(self, *, seed=None):
         self.t = 0
         return 0, {
@@ -183,6 +190,8 @@ def test_run_episode_counts_every_lost_life_and_no_extra_one():
 class _DKEnv:
     """Jump, climb, clear the screen, then die; only the climb counts as height."""
 
+    game = SimpleNamespace(rounds_per_level=1)
+
     def __init__(self):
         self.state = {
             "step": 0x0C,
@@ -253,8 +262,40 @@ def test_run_episode_records_dk_height_ladders_and_screens():
     assert summary["mean_screens_cleared"] == 2.0
 
 
+def test_a_screen_counts_as_played_only_once_mario_can_be_moved():
+    env = _DKEnv()
+    step = env.step
+
+    def end_on_a_screen_not_yet_in_play(action):
+        out = step(action)
+        if env.t == 4:
+            env.state = env.last_state = env.state | {"screen": 3}
+        return out
+
+    env.step = end_on_a_screen_not_yet_in_play
+    result = run_episode(env, lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["screens_played"] == ["1-1", "1-2"]
+
+
+def test_a_screen_that_comes_again_in_its_level_is_played_again():
+    env = _DKEnv()
+    step = env.step
+
+    def back_on_the_first_screen(action):
+        out = step(action)
+        if env.t == 4:
+            env.state = env.last_state = env.state | {"mario_alive": 1}
+        return out
+
+    env.step = back_on_the_first_screen
+    result = run_episode(env, lambda obs, info: 0, seed=1, max_steps=5)
+    assert result["screens_played"] == ["1-1", "1-2", "1-1"]
+
+
 class _FroggerEnv:
     """A step per entry, each with the states seen on the way: `dying` and the level."""
+
+    game = SimpleNamespace(rounds_per_level=1)
 
     def __init__(self, *steps):
         self.steps = [[board(dying=d, level=n) for d, n in step] for step in steps]
@@ -291,6 +332,63 @@ def test_run_episode_stops_once_the_level_is_cleared():
     assert (result["steps"], result["highest_level"], result["terminated"]) == (2, 3, False)
 
 
+class _QbertEnv:
+    """A step per entry, each with the (round from 0, lives, enemy kind) seen on the way."""
+
+    game = resolve_game("qbert")
+
+    def __init__(self, *steps):
+        self.steps = [[self._state(*seen) for seen in step] for step in steps]
+
+    def _state(self, level, lives, kind):
+        state = dict.fromkeys(self.game.state_keys(), 0)
+        state |= {"qbert_row": 5, "qbert_col": 3, "level": level, "lives": lives}
+        return state | {"enemy_0_active": 1, "enemy_0_kind": kind}
+
+    def _seen(self):
+        self.step_states = self.steps[self.t]
+        self.last_state = self.step_states[-1]
+        info = {"score": 0, "dots_eaten": 0, "ghosts_eaten": 0, "lives": self.last_state["lives"]}
+        return info | {"level_display": self.last_state["level"] + 1}
+
+    def reset(self, *, seed=None):
+        self.t = 0
+        return 0, self._seen()
+
+    def step(self, action):
+        self.t += 1
+        info = self._seen()
+        return 0, 0.0, self.t == len(self.steps) - 1, False, info
+
+
+def test_qbert_levels_are_four_rounds_and_lost_lives_have_a_cause():
+    coily, ball = 49, 17
+    start = [(0, 3, coily)]
+    on = [[(n, 2, 0)] for n in range(1, 9)]
+    # The state before the lost life says what took it, also when that is the last step's.
+    first = [(0, 3, ball), (0, 3, coily), (0, 2, ball)]
+    second = [[(1, 2, ball)], [(1, 1, coily)]]
+    games = [
+        _QbertEnv(start, first, *on),
+        _QbertEnv(start, first, *second, *([(n, 1, 0)] for n in range(2, 5))),
+        _QbertEnv(start, first, [(1, 2, 0)], [(2, 2, 0)]),
+    ]
+    results = [run_episode(env, lambda obs, info: 0, seed=1) for env in games]
+    assert results[1]["lives_lost"] == [[1, "coily", 1], [2, "red ball", 3]]
+    summary = summarize(results)
+    assert (summary["level1_clears"], summary["two_plus_lives"]) == (2, 1)
+    assert (summary["clean_level1"], summary["level2_clears"]) == (0, 1)
+    assert summary["level_clears"] == {1: 2, 2: 1}
+    assert summary["round_clears"] == {1: 3, 2: 3, 3: 2, 4: 2, 5: 1, 6: 1, 7: 1, 8: 1}
+    assert summary["lives_lost"] == {"coily": 3, "red ball": 1}
+
+
+def test_a_qbert_game_stops_after_the_level_not_the_round():
+    env = _QbertEnv(*([(n, 3, 0)] for n in range(7)))
+    result = run_episode(env, lambda obs, info: 0, seed=1, stop_after_level=1)
+    assert (result["highest_level"], result["steps"]) == (5, 4)
+
+
 def test_summarize_counts_first_screen_clears_by_the_lives_left():
     episode = dict.fromkeys(("return", "score", "highest_level", "levels_cleared"), 0)
     episode |= dict.fromkeys(("dots_eaten", "ghosts_eaten", "steps"), 0)
@@ -306,10 +404,24 @@ def test_summarize_counts_first_screen_clears_by_the_lives_left():
 def test_summarize_counts_the_games_that_reached_and_cleared_each_screen():
     episode = dict.fromkeys(("return", "score", "highest_level", "levels_cleared"), 0)
     episode |= dict.fromkeys(("dots_eaten", "ghosts_eaten", "steps"), 0)
-    played = [["1-1", "1-4", "2-1", "2-3"], ["1-1", "1-4"], ["1-1"]]
+    played = [["1-1", "1-4", "2-1", "2-3"], ["1-1", "1-4"], ["1-1"], ["4-1", "4-2", "4-1"]]
     summary = summarize([episode | {"screens_played": screens} for screens in played])
-    assert summary["reached_by_screen"] == {"1-1": 3, "1-4": 2, "2-1": 1, "2-3": 1}
-    assert summary["cleared_by_screen"] == {"1-1": 2, "1-4": 1, "2-1": 1, "2-3": 0}
+    assert summary["reached_by_screen"] == {
+        "1-1": 3,
+        "1-4": 2,
+        "2-1": 1,
+        "2-3": 1,
+        "4-1": 1,
+        "4-2": 1,
+    }
+    assert summary["cleared_by_screen"] == {
+        "1-1": 2,
+        "1-4": 1,
+        "2-1": 1,
+        "2-3": 0,
+        "4-1": 1,
+        "4-2": 1,
+    }
 
 
 def test_summarize_aggregates():
@@ -374,6 +486,75 @@ def test_evaluate_policy_records_one_episode(monkeypatch, video_seed, recorded):
         "pacman", lambda seed: None, [3, 4, 5], video_path="out.mp4", video_seed=video_seed
     )
     assert [seed for seed, path in videos.items() if path] == [recorded]
+
+
+def _play_with_a_mark(monkeypatch, clears, needed, **options):
+    """Play games of which `clears` says which clear level 1. Returns the envs made and the
+    seeds played."""
+    made = []
+
+    class FakeEnv:
+        def __init__(self, *args, **kwargs):
+            made.append(self)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    def fake_run_episode(env, policy, seed, **kwargs):
+        lives = {1: 3, 2: 3} if clears[seed] else {1: 3}
+        lost = dict.fromkeys(lives, 0)
+        return {"seed": seed, "lives_by_level": lives, "lives_lost_by_level": lost}
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", FakeEnv)
+    monkeypatch.setattr("killscreen.eval.run_episode", fake_run_episode)
+    mark = Mark("level1_clears", needed, len(clears), Value("i", 0))
+    seeds = range(len(clears))
+    games = play_games("pacman", lambda seed: None, seeds, mark=mark, **options)
+    assert all(env.closed for env in made)
+    return len(made), [game["seed"] for game in games]
+
+
+def test_no_game_starts_once_the_mark_is_out_of_reach(monkeypatch, tmp_path):
+    clears = [1, 0, 1, 0, 1, 1]
+    assert _play_with_a_mark(monkeypatch, clears, 5) == (1, [0, 1, 2, 3])
+    # Each recorded game has its own MAME process.
+    assert _play_with_a_mark(monkeypatch, clears, 5, record_dir=tmp_path) == (4, [0, 1, 2, 3])
+
+
+def test_a_recorded_game_is_played_once_its_machine_has_started(monkeypatch, tmp_path):
+    mark = Mark("level1_clears", 2, 2, Value("i", 0))
+    made = []
+
+    class SlowEnv:
+        def __init__(self, *args, **kwargs):
+            # Another worker's game misses while this MAME starts.
+            mark.add({})
+            made.append(self)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", SlowEnv)
+    monkeypatch.setattr(
+        "killscreen.eval.run_episode", lambda env, policy, seed, **kw: {"seed": seed}
+    )
+    games = play_games("pacman", lambda seed: None, [0, 1], mark=mark, record_dir=tmp_path)
+    assert (len(made), [game["seed"] for game in games]) == (1, [0])
+
+
+def test_a_mark_that_is_met_or_still_in_reach_stops_nothing(monkeypatch):
+    assert _play_with_a_mark(monkeypatch, [1, 1, 1, 0, 0, 1], 1)[1] == [0, 1, 2, 3, 4, 5]
+    assert _play_with_a_mark(monkeypatch, [0, 1, 0, 1, 1, 1], 4)[1] == [0, 1, 2, 3, 4, 5]
+
+
+def test_a_mark_needs_a_known_count_and_a_number_of_games_that_can_be_reached():
+    assert mark_games("level2_clears", "20", 20) == 20
+    with pytest.raises(ValueError, match="use one of level1_clears, "):
+        mark_games("level_clears", "2", 20)
+    for games in ("0", "21"):
+        with pytest.raises(ValueError, match="cannot be asked of 20"):
+            mark_games("level1_clears", games, 20)
 
 
 def test_a_checkpoint_is_played_with_the_steps_it_was_trained_on(monkeypatch):

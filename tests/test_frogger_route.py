@@ -13,6 +13,8 @@ from killscreen.frogger_route import (
     Forecast,
     Frogs,
     bay_at,
+    bay_open,
+    bays_open,
     cause_of_death,
     objects,
     shifts,
@@ -118,6 +120,14 @@ def test_the_bay_crocodile_bites_from_80_to_176():
     assert chance(100, home_1_filled=1) == [0, 0]
     odd = board(level=3, bay_visitor=3, bay_clock=100)
     assert Forecast(odd, 1).bay_open(0, 2) == 1
+
+
+@pytest.mark.parametrize("level", [2, 3])
+@pytest.mark.parametrize("clock", [1, 100, 200])
+def test_the_chances_for_all_bays_are_those_for_each(level, clock):
+    state = board(level=level, bay_crocodile=3, bay_clock=clock, home_1_filled=1)
+    alone = [[bay_open(state, frame, bay) for frame in range(500)] for bay in range(5)]
+    assert bays_open(state, 500).tolist() == alone
 
 
 def test_the_first_top_log_can_have_a_mouth():

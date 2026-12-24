@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from killscreen.features import (  # noqa: E402
     dkong_wide_feature_count,
 )
 from killscreen.frogger_view import frogger_feature_count  # noqa: E402
+from killscreen.pacman_lives import PacmanLives  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -176,6 +178,15 @@ def test_barrel_screen_is_refused_for_other_games(run):
         run("--barrel-screen")
 
 
+def test_qbert_is_trained_on_its_view_a_choice_for_each_hop(run, tmp_path):
+    argv = ("--game", "qbert", "--obs-mode", "qbert")
+    env = run(*argv)["env"]
+    assert (env["obs_mode"], env["frame_skip"], env["until_ready"]) == ("qbert", 4, True)
+    _checkpoint(tmp_path / "start.pt", 209, "qbert")
+    with pytest.raises(SystemExit, match=r"until_ready=False, args give True"):
+        run(*argv, "--resume", str(tmp_path / "start.pt"))
+
+
 def test_frogger_is_trained_with_the_steps_of_its_view(run, tmp_path):
     argv = ("--game", "frogger", "--obs-mode", "frogger")
     env = run(*argv)["env"]
@@ -277,9 +288,61 @@ def test_starts_wrap_the_barrel_screen_only(run):
         run(*DKONG, "--barrel-screen", "--starts", "x")
 
 
+def test_near_deaths_wraps_pacman_only(run):
+    wrapper = run("--near-deaths", "0.8")["env"]["wrapper"]
+    assert wrapper.func is PacmanLives
+    assert wrapper.keywords == {"start_prob": 0.8}
+    assert run()["env"]["wrapper"] is None
+    with pytest.raises(SystemExit, match="for Pac-Man, not dkong"):
+        run(*DKONG, "--near-deaths", "0.8")
+
+
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
     saved = []
     monkeypatch.setattr(train_ppo, "save_checkpoint", lambda path, *a, **kw: saved.append(path))
     monkeypatch.setattr(train_ppo, "evaluate_policy", lambda *a, **kw: pytest.fail("played"))
     run(*DKONG, "--no-gate")["on_checkpoint"](5, None, None)
     assert len(saved) == 1
+
+
+def test_a_gate_below_the_mark_ends_the_run(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
+    clears = iter([0, 2, 1])
+    metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
+    metrics = {f"mean_{name}": 1.0 for name in metrics}
+
+    def evaluate(*args, **kw):
+        return metrics | {"level1_clears": next(clears)}
+
+    monkeypatch.setattr(train_ppo, "evaluate_policy", evaluate)
+    # Only the candidate plays.
+    monkeypatch.setattr(train_ppo, "compare_summaries", lambda *a: (False, "kept"))
+    ended = []
+
+    def reach_checkpoints(on_checkpoint, **kw):
+        net = ActorCritic(_space_from_meta({"obs_mode": "dkong", "obs_shape": [111]}), 8)
+        ended.extend(on_checkpoint(step, net, PPOConfig()) for step in (500, 1000, 1500))
+
+    argv = (*DKONG, "--run-name", "r", "--gate-mark", "level1_clears", "2", "1000")
+    with pytest.raises(SystemExit) as stop:
+        run(*argv, during=reach_checkpoints)
+    assert stop.value.code == train_ppo.MARK_MISSED
+    assert ended == [False, False, True]
+    assert (tmp_path / "CHECKPOINT_DIR" / "r" / "step_0001500.pt").exists()
+    records = (tmp_path / "RUN_DIR" / "r" / "train.jsonl").read_text().splitlines()
+    assert json.loads(records[-1]) == {
+        "type": "mark_missed",
+        "step": 1500,
+        "reason": "level1_clears in 1 of 20 gate games, 2 asked from step 1000 on",
+    }
+
+
+def test_a_gate_mark_needs_gates_and_a_mark_they_can_reach(run, capsys):
+    mark = ("--gate-mark", "level1_clears")
+    for words, message in (
+        ((*mark, "2", "1000", "--no-gate"), "gate games that --no-gate leaves out"),
+        ((*mark, "21", "1000"), "21 games cannot be asked of 20"),
+    ):
+        with pytest.raises(SystemExit):
+            run(*words)
+        assert message in capsys.readouterr().err

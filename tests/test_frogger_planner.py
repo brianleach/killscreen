@@ -15,6 +15,17 @@ needs_roms = pytest.mark.skipif(
     not os.environ.get("KILLSCREEN_ROM_PATH"),
     reason="KILLSCREEN_ROM_PATH not set",
 )
+PLAY = {
+    "policy": None,
+    "policy_share": 0.5,
+    "stop_after_level": 4,
+    "keep_lives": False,
+    "hide_luck": False,
+    "barrel_level": None,
+    "elevator_level": None,
+    "conveyor_level": None,
+    "maze_view": "maze",
+}
 RAFTS = {
     "log_top": [60, 145, 230],
     "pairs": [20, 60, 100, 140, 180],
@@ -149,6 +160,18 @@ def test_the_planner_keeps_its_table_until_the_board_changes():
     assert planner.table is not table
 
 
+def test_a_new_frog_with_a_full_clock_gets_a_new_table():
+    env = FakeEnv(board((120, 14), RAFTS, time_left=1))
+    planner = FroggerPlanner(env)
+    planner.choose(0)
+    assert planner.scores["up"] == 0
+    # An otter alone would have only the near future worked out, over a table that ends sooner.
+    otter = {"otter_state": 1, "otter_x": 5, "otter_y": 0x60}
+    env.last_state = env.last_state | otter | {"time_left": 60}
+    planner.choose(0)
+    assert planner.table.steps == 128 and planner.scores["up"] > 0.7
+
+
 def test_the_planner_needs_its_timing():
     env = FakeEnv(board())
     env.until_ready = False
@@ -167,9 +190,10 @@ def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
 
 @needs_roms
 def test_a_recorded_game_gets_a_frog_home(tmp_path):
-    settings = {"policy": None, "policy_share": 0.5, "hide_luck": False}
-    settings |= {"barrel_level": None, "elevator_level": None, "maze_view": "maze"}
-    result = play(1, game="frogger", out=tmp_path, max_steps=40, **settings)
+    # A game starts on level 1, so one stopped after level 0 is over at once.
+    settings = PLAY | {"game": "frogger", "out": tmp_path, "max_steps": 40}
+    assert play(1, **settings | {"stop_after_level": 0})["steps"] == 1
+    result = play(1, **settings)
     assert result["steps"] == 40 and result["score"] > 600
     folder = tmp_path / "1"
     rows = {name: np.load(folder / f"{name}.npy") for name in ("actions", "held", "scores")}
@@ -179,3 +203,14 @@ def test_a_recorded_game_gets_a_frog_home(tmp_path):
     states, keys = np.load(folder / "states.npy"), np.load(folder / "keys.npy").tolist()
     assert keys == GAME.state_keys() and states.shape == (41, len(keys))
     assert states[-1, keys.index("homes_filled")] >= 1
+
+
+@needs_roms
+def test_lost_frogs_are_given_back(tmp_path, monkeypatch):
+    up = lambda obs: GAME.action_names().index("up")  # noqa: E731
+    monkeypatch.setattr("plan_games.load_policy", lambda path, views: (up, "frogger"))
+    own = {"game": "frogger", "out": tmp_path, "max_steps": 120}
+    own |= {"policy": "a.pt", "policy_share": 1.0, "keep_lives": True}
+    result = play(1, **PLAY | own)
+    assert [event[0] for event in result["events"]].count("died") > 3
+    assert result["steps"] == 120 and result["lives"] == 3

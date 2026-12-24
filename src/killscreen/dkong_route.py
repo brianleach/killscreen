@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-from collections import deque
 from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
@@ -11,6 +9,8 @@ from typing import Any
 
 import gymnasium as gym
 import numpy as np
+
+from killscreen.near_death import NearDeathStarts
 
 State = dict[str, int]
 
@@ -199,7 +199,7 @@ class BarrelScreen(gym.Wrapper):
         return obs, screen_reward(before, state), over, truncated, info
 
 
-class BarrelStarts(gym.Wrapper):
+class BarrelStarts(NearDeathStarts):
     """The barrel screen, with part of the episodes starting just before a life was lost.
 
     `start_prob` of the episodes start from a saved machine and end with the life: half of
@@ -213,8 +213,6 @@ class BarrelStarts(gym.Wrapper):
     the next life, where no move counts."""
 
     LEADS = (15, 45)
-    KEPT = 40
-    SAVE_EVERY = 5
     BEGINNINGS = 8
 
     def __init__(
@@ -226,19 +224,17 @@ class BarrelStarts(gym.Wrapper):
         if not self.files:
             raise FileNotFoundError(f"no .sta files in {starts}")
         self.start_prob = start_prob
-        self.own = self.begun = 0
+        self.begun = 0
 
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[Any, dict]:
-        # Steps and slots of the states saved in this life.
-        self.saved: deque[tuple[int, int]] = deque(maxlen=self.LEADS[1] // self.SAVE_EVERY + 1)
-        self.steps = 0
         from killscreen.dkong_start import BARRELS, start_at  # it imports this module
 
+        self._begin()
         env, rng = self.env, self.env.np_random
         self.practice = seed is None and rng.random() < self.start_prob
         if self.practice:
             if self.own and rng.random() < 0.5:
-                name = f"own{rng.integers(min(self.own, self.KEPT))}"
+                name = self._own_start()
             else:
                 chosen = int(rng.integers(len(self.files)))
                 name = f"file{chosen}"
@@ -273,11 +269,7 @@ class BarrelStarts(gym.Wrapper):
 
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
         env, before = self.env, self.env.last_state
-        if not (self.practice or self.idle) and self.steps % self.SAVE_EVERY == 0:
-            slot = self.steps // self.SAVE_EVERY % self.saved.maxlen
-            env._bridge.save_state(f"ring{slot}")
-            self.saved.append((self.steps, slot))
-        self.steps += 1
+        self._save(wanted=not (self.practice or self.idle))
         obs, _, over, truncated, info = env.step(action)
         state = env.last_state
         reward, cleared = 0.0, False
@@ -297,14 +289,3 @@ class BarrelStarts(gym.Wrapper):
         else:
             reward, cleared, over = CLEARED, True, True
         return obs, reward, over, truncated, info | self._info(cleared=cleared)
-
-    def _keep(self) -> None:
-        """Copy one of the states saved LEADS steps before the life was lost."""
-        near, far = self.LEADS
-        slots = [slot for step, slot in self.saved if near <= self.steps - 1 - step <= far]
-        self.saved.clear()
-        if slots:
-            path = self.env._bridge._state_path
-            slot = slots[self.env.np_random.integers(len(slots))]
-            shutil.copyfile(path(f"ring{slot}"), path(f"own{self.own % self.KEPT}"))
-            self.own += 1
