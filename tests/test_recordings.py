@@ -139,14 +139,46 @@ def test_what_a_recording_cannot_hold_is_refused(tmp_path):
         MameBridge("centiped", rom_path="roms", axes=resolve_game("centiped").axes, record=path)
 
 
-def _evaluate(monkeypatch, folder, *more):
+def test_close_waits_for_mame_to_write_the_recording(tmp_path):
+    waits = []
+
+    class Running:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            waits.append(timeout)
+
+    for record, wait in ((None, 5), (tmp_path / "game.inp", 60.0)):
+        bridge = MameBridge("pacman", rom_path="roms", record=record)
+        bridge._proc = Running()
+        bridge.close()
+        assert waits.pop() == wait
+
+
+def _run_eval_policy(monkeypatch, *words):
     pytest.importorskip("torch")
     monkeypatch.syspath_prepend(IMPORTER.parent)
     import eval_policy
 
-    words = ["eval_policy.py", "--policy", "random", "--max-steps", "40", "--record", str(folder)]
-    monkeypatch.setattr(sys, "argv", [*words, *more])
+    monkeypatch.setattr(sys, "argv", ["eval_policy.py", "--policy", "random", *words])
     eval_policy.main()
+
+
+def _evaluate(monkeypatch, folder, *more):
+    _run_eval_policy(monkeypatch, "--max-steps", "40", "--record", str(folder), *more)
+
+
+@needs_roms
+def test_workers_play_the_games_one_env_plays(tmp_path, monkeypatch):
+    episodes = []
+    for workers in ("1", "2"):
+        out = tmp_path / f"{workers}.json"
+        words = ["--seeds", "3-6", "--max-steps", "40", "--sticky-action-prob", "0.25"]
+        _run_eval_policy(monkeypatch, *words, "--workers", workers, "--out", str(out))
+        episodes.append(json.loads(out.read_text())["episodes"])
+    assert episodes[0] == episodes[1]
+    assert "recording" not in episodes[0][0]
 
 
 @needs_roms
@@ -162,6 +194,7 @@ def test_eval_policy_records_every_game(tmp_path, monkeypatch, workers):
         rows = read_recording("pacman", episode["recording"])
         score = rows["keys"].tolist().index("score")
         assert rows["states"][-1][score] == episode["score"] > 0
+        assert len(rows["actions"]) == episode["steps"] == 40
 
 
 def test_eval_policy_does_not_overwrite_a_recording(tmp_path, monkeypatch):

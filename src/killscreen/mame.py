@@ -204,7 +204,8 @@ class MameBridge:
             except Exception:
                 pass
             try:
-                self._proc.wait(timeout=5)
+                # A killed MAME leaves only the header of a recording.
+                self._proc.wait(timeout=5 if self.record is None else self.timeout)
             except subprocess.TimeoutExpired:
                 self._kill()
         self._proc = None
