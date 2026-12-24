@@ -1,3 +1,4 @@
+import os
 import random
 
 import numpy as np
@@ -21,6 +22,8 @@ from killscreen.dkong_elevator_crossing import (
     spring_clock,
 )
 from killscreen.dkong_elevator_route import SPRING_TOP, TABLE_LOW, spring_path
+from killscreen.dkong_start import ELEVATORS, start_at
+from killscreen.env import KillscreenEnv
 
 PATHS = [spring_path((248 + entry) % 256, SPRING_TOP, TABLE_LOW) for entry in range(16)]
 
@@ -126,3 +129,22 @@ def test_the_best_moves_cross_the_ledge_on_paper():
                         assert not (apart[0] <= 5 and apart[1] <= 7)
             place, now = way, now + 4
             assert place != DEAD and now < 1600
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_the_games_springs_keep_to_the_clock_from_level_4_on():
+    env = KillscreenEnv("dkong", frame_skip=1, sticky_action_prob=0.0)
+    try:
+        env.reset(seed=1)
+        start_at(env, 4, ELEVATORS)
+        clocks = []
+        for _ in range(500):
+            env.step(0)
+            clocks.append(spring_clock(env.last_state))
+        first = next(i for i, clock in enumerate(clocks) if clock)
+        since = clocks[first][0]
+        assert [clock[0] for clock in clocks[first:]] == [
+            (since + i) % 60 for i in range(500 - first)
+        ]
+    finally:
+        env.close()
