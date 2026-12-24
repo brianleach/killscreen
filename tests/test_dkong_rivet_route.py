@@ -3,7 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import gymnasium as gym
-import numpy as np
 import pytest
 
 from killscreen.dkong_rivet_route import (
@@ -336,7 +335,9 @@ class _Env(gym.Env):
 def _screen(*states, partly=0.0, starts=(), start_prob=0.0, terminated=False):
     env = _Env(*states, terminated=terminated)
     kw = {"partly": partly, "starts": starts, "start_prob": start_prob}
-    return RivetScreen(env, arrivals=["a.sta", "b.sta"], **kw), env
+    screen = RivetScreen(env, arrivals=["a.sta", "b.sta"], **kw)
+    env.resets.clear()  # it looked at every file once
+    return screen, env
 
 
 def test_an_episode_starts_at_an_arrival_after_up_to_30_frames():
@@ -426,7 +427,7 @@ def test_states_with_some_rivets_taken_are_kept_and_started_from():
         screen.step(0)
         screen.step(0)
     slots = [*range(PARTLY_SLOTS), 0]
-    assert env.saved == [f"partly{left}_{slot}" for slot in slots for left in (7, 6)]
+    assert env.saved == [f"partly1_{left}_{slot}" for slot in slots for left in (7, 6)]
     for _ in range(200):
         screen.reset()
     started = env.resets[1:]
@@ -578,7 +579,50 @@ def test_no_state_is_kept_of_a_clear():
     screen, env = _screen(START | {"rivets_left": 0})
     screen.reset(seed=1)
     screen.step(0)
-    assert env.saved == [] and np.sum(list(screen.saved.values())) == 0
+    assert env.saved == [] and not screen.saved
+
+
+def _two_levels(partly=0.0):
+    """Arrivals of levels 2 and 3, each start in play on its own level."""
+    env = _Env()
+    reset, levels = env.reset, {"arrival0": 2, "arrival1": 3}
+
+    def start(**kw):
+        got = reset(**kw)
+        env.last_state = START | {"level": levels[env.resets[-1]["state"]]}
+        return got
+
+    env.reset = start
+    screen = RivetScreen(env, arrivals=["a", "b"], partly=partly, starts=[], start_prob=0.0)
+    env.resets.clear()
+    return screen, env
+
+
+def test_starts_are_drawn_more_from_the_group_that_loses_more_lives():
+    screen, env = _two_levels()
+    screen.reset(seed=1)
+    screen.failing = {("arrival", (2, 1)): 0.0, ("arrival", (3, 1)): 0.9}
+    env.resets.clear()
+    for _ in range(1000):
+        screen.reset()
+    seen = [start["state"] for start in env.resets]
+    # The floor keeps the group that loses none: 0.1 against 0.9.
+    assert 70 < seen.count("arrival0") < 130
+
+
+def test_a_group_counts_the_lives_lost_from_it():
+    screen, env = _two_levels()
+    screen.reset(seed=1)
+    level = env.last_state["level"]
+    group = ("arrival", (level, 1))
+    env.states = [env.last_state | {"mario_alive": 0, "lives": 0}]
+    screen.step(0)
+    assert screen.failing == {group: pytest.approx(0.55)}
+    env.last_state = START | {"level": level}
+    screen.group = group
+    env.states = [env.last_state | {"rivets_left": 0}]
+    screen.step(0)
+    assert screen.failing == {group: pytest.approx(0.495)}
 
 
 def _save_arrivals(monkeypatch, states, view):
