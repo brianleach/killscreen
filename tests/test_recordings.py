@@ -118,6 +118,27 @@ def test_a_recorded_game_starts_at_power_on(tmp_path):
 
 
 @needs_roms
+def test_a_game_recorded_without_drawing_replays_the_same(tmp_path):
+    env = KillscreenEnv("pacman", obs_mode="maze", record=tmp_path / "game.inp")
+    assert not env._bridge.draw
+    states = []
+    try:
+        env.reset(seed=0)
+        for action in np.random.default_rng(0).integers(5, size=200):
+            env.step(int(action))
+            states.append(env.last_state)
+    finally:
+        env.close()
+    reads, seen = env._reads, []
+    playback = ["-input_directory", str(tmp_path), "-playback", "game.inp"]
+    with MameBridge("pacman", inputs=env.game.inputs, mame_args=playback) as bridge:
+        while states[0] not in seen:
+            seen.append(env.game.decode_state(bridge.step("noop", 1, reads=reads)[0]))
+        for state in states[1:]:
+            assert env.game.decode_state(bridge.step("noop", 4, reads=reads)[0]) == state
+
+
+@needs_roms
 def test_a_second_game_on_the_same_process_is_refused(tmp_path):
     env = KillscreenEnv("pacman", record=tmp_path / "game.inp")
     try:
