@@ -278,9 +278,12 @@ class Crossing:
         if self.place is None:
             return None
         since, (entry, older) = clock
+        if entry is None and not _hidden(since).any():
+            return None  # no spring came when one was due: there is no place it can be in
         phase, offset = divmod(since, STEP)
         last_one = _hidden(since) if entry is None else np.array([entry])
-        # The one before has dropped out of the picture only where it can no longer touch him.
+        # A life's first spring has none before it, and one is counted at the first place.
+        # That lasts a second, long before Mario gets here.
         older = older or 0
         after = _after(crossing_table(offset), phase)
         ways = WAYS[:, before, :, self.place]
