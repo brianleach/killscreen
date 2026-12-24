@@ -189,7 +189,8 @@ next ladder, `obs_mode="dkong_levels"` adds what changes on later levels,
 barrels, later barrels and rivets. `obs_mode="elevators"` is for the elevator screen, and with
 `"+elevators+rivets"` at the end that net has its turn there too, as in the four-net player
 (`"dkong_wide+dkong_levels+elevators+rivets"`). `obs_mode="conveyors"` and
-`"+conveyors+elevators+rivets"` do the same for the conveyor screen.
+`"+conveyors+elevators+rivets"` do the same for the conveyor screen. `"+later_rivets"` after any of
+these gives the rivets from level 2 up to a net of their own.
 
 ### Heavy jobs take turns
 
@@ -995,6 +996,61 @@ show the best being kept, and so do those of two `dkong_levels` copies made ten 
 one behind the later barrel net, whose own log was not kept. A merge had since narrowed this to the
 first barrel view and the rivets, so for a few hours the elevator and `--barrel-view` commands
 above saved the last update.
+
+### The net for later rivets (Dec 24, 2026)
+
+Fireballs get faster with the game's difficulty: they move on 4 of 8 frames on level 1, 5 on level 2
+and 6 on level 3. The rivet net learned on level 1 only. A second net now plays the rivets from
+level 2 up, and level 1 is played move for move as before.
+
+**Practice, not a final test.** One life, started straight at the rivets, the same starts for both
+nets, on seeds 404000-404399, which chose nothing:
+
+| rivets cleared with one life | net trained on level 1 | new net | difference (standard error) |
+|---|---:|---:|---:|
+| level 2 | 251/400 | 270/400 | +4.8 points (3.3) |
+| level 3 | 149/400 | 176/400 | +6.8 points (3.3) |
+| both | 400/800 | **446/800** | +5.8 points (2.3) |
+
+**The gain is small.** Over both levels it is beyond chance (p = 0.015), on level 2 alone it is not. The new net
+still loses more than half its lives on level 3: 198 to fireballs and 26 in gaps or off a floor end.
+
+In 200 full games (seeds 406100-406299, practice) with the other nets unchanged:
+
+| | without it | with it |
+|---|---:|---:|
+| level 2 rivets, cleared of reached | 162/174 | 164/174 |
+| lives lost there | 92 | 64 |
+| level 3 rivets, cleared of reached | 49/80 | 53/89 |
+| lives lost there | 79 | 78 |
+
+It loses fewer lives on level 2 (0.14 a game, standard error 0.065). Four more games clear level 3, which is
+within chance: 39 games went only its way and 35 only the other.
+
+**Why not copy the planner.** Kept from seeing the game's random number, the look-ahead planner cleared
+62 and 30 of 100 on levels 2 and 3 with one life, and the old net 68 and 37 from the same starts
+(seeds 400100-400199). So the new net was trained with PPO from the old one, on levels 2 and 3 alone:
+
+```sh
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game dkong --obs-mode rivets \
+    --rivet-screen data/r4_arrivals --barrel-net checkpoints/dkong_barrels_best.pt \
+    --starts data/r4_starts --start-prob 0.5 --partly-cleared 0.5 \
+    --resume checkpoints/dkong_rivets/rivets3_best.pt --critic-warmup 10 \
+    --num-envs 10 --num-steps 512 --num-minibatches 8 --update-epochs 4 \
+    --total-timesteps 6000000 --learning-rate 3e-5 --gamma 0.997 --ent-coef 0.001 \
+    --clip-coef 0.1 --checkpoint-every 500000 --no-gate --run-name later_rivets
+```
+
+A scratch script made the starts with `start_at`: 300 arrivals on level 2 and 150 on level 3, and 202
+machines from 15 to 60 steps before the old net lost a life. Training draws them by level and rivets
+left, more often where lives were lately lost. An earlier try with one net for levels 1 to 3 got
+worse on level 1 and no better on the others, and was stopped after 1.3M steps.
+
+A check set beforehand asked for 12 more clears of 400 at 1M steps, and the net had 20 more. From 1M
+to 5M steps the checkpoints were level (208 to 219 of 400 on seeds 403000-403199). The last one, at 6.0M,
+had 229 there and the most over 403000-403399 (468 of 800, the next 456), so it was chosen.
+
+To add it to the five nets, give `join_nets.py` `--later-rivets` with its checkpoint.
 
 ### The rivet net (Dec 23, 2026)
 
