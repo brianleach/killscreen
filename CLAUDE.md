@@ -637,8 +637,8 @@ Verified API details (0.289):
   try; the load at the end of the plan restores the live one. `pretrain.py --barrel-view` works
   the wider views out from `states.npy` and `held.npy`, and widens a narrower `--resume` net.
 - Elevators (screen 3): `dkong_elevator_route` (map, lifts, springs, `plain_walk`, `guard`),
-  `dkong_elevator_view` (`obs_mode="elevators"`, 223 values, the kept net reads the first 208; add new ones only as a part at the
-  end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
+  `dkong_elevator_view` (`obs_mode="elevators"`, 223 values, of which `dkong_elevators.pt` reads the first 208; add new ones
+  only as a part at the end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
   it net 1 still plays that screen. Lifts and springs follow a fixed course and are predicted
   exactly but for lifts turning at their ends. A new spring's x comes from `$6018`.
 - RAM knows two things early there, and the view leaves both out: a new spring for up to 11
@@ -667,12 +667,14 @@ Verified API details (0.289):
 - The view's last part, `crossing` (15 values, zeros below level 4), holds those worths and how far each
   is off the best. Live and worked out from recorded states it was the same in 4,712 rows.
   `pretrain.py --resume` widens an older elevator net for it.
-- The net that copied this planner (Dec 24, 2026; `data/ck/` of the `dkong-ledge` worktree, sha256
-  697a491f..., not in `checkpoints/`) cleared level 4 in 176 of 200 with one life (195000-195199) and in 100 of
+- The net that copied this planner (Dec 24, 2026), `checkpoints/dkong_nets/dkong_elevators_crossing.pt`: final
+  test, run once on 196000-196199, level 4 with one life, direct starts: 182 of 200 (mark 160). Do not use those
+  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. `checkpoints/dkong_level4_candidate.pt` joins it with
+  the other four nets of `dkong_level3_candidate.pt`; it has played no full games.
+- Practice before it: level 4 in 176 of 200 with one life (195000-195199) and in 100 of
   100 with three (195200-195299, 15 lives lost); the kept net 2 and 5, `plain_walk` 1 and 2. Three
   lives on level 2 (195300-195399): 100, 99 and 100 of 100; on level 3 (195400-195499): 93, 93 and 66,
-  with 50, 79 and 151 lives lost. No final test yet: 196000-196199 are kept for it.
-- It was made from the kept net with 260 planner games (192000-192199 level 4, 192200-192259 level 5), 180
+  with 50, 79 and 151 lives lost.- It was made from the kept net with 260 planner games (192000-192199 level 4, 192200-192259 level 5), 180
   of round 1 (193000-193334) and the kept net's 400 games of levels 2 and 3. On 194000-194099, which chose
   it, the copies cleared 85, 91 and 81 after 0, 1 and 2 rounds: within chance or nearly. The
   same games without the new part gave 34, 35 and 41, dying to springs on the top ledge.

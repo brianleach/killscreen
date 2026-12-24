@@ -739,7 +739,7 @@ error of either count is about 6 games.
   alone they cleared 198 of 200 direct starts against its 200 (see
   [The elevator screen](#the-elevator-screen)).
 - **These nets do not get past level 4's elevators.** A newer elevator net does in direct starts, but
-  has had no final test and no full games (see [Level 4's elevators](#level-4s-elevators)).
+  has played no full games (see [Level 4's elevators](#level-4s-elevators)).
 
 What each view knows before a player can:
 
@@ -925,7 +925,10 @@ same path from one of 16 places. `killscreen.dkong_elevator_crossing` works out 
 gets Mario to the top, from what is on the screen alone. The look-ahead planner follows it there,
 and the elevators view shows it to the net as 15 new values at its end.
 
-Direct starts, played by a scratch script. The rows with one seed range were each played once:
+**Final test, run once on Dec 24, 2026:** started directly on level 4's elevators with one life, the new
+net cleared 182 of 200 (seeds 196000-196199). The mark set beforehand was 160.
+
+Before it came these practice runs, also direct starts played by a scratch script:
 
 | level 4 elevators | seeds | cleared | lives lost |
 |---|---|---:|---:|
@@ -948,9 +951,9 @@ and clears as many.
 
 **The way over the ledge is worked out, not learned.** The net reads what each move is worth and had to
 learn to use it. Copies of the same games without those values cleared 34 of 100 where this one's first
-copy cleared 85 (seeds 194000-194099, which chose the net). This is practice, not a final test, and
-the net is not one of the published checkpoints. It loses most of its lives before the ledge: jumping
-off the second lift, to the fireball beside it, and waiting on a safe ledge until the time is up.
+copy cleared 85 (seeds 194000-194099, which chose the net). In the final test it lost 8 lives to falls,
+7 to fireballs and 3 to the clock, none of them on the top ledge. It has not played full games, and few of
+those reach level 4's elevators yet: 3 of 100 with [the conveyor net](#the-conveyor-screen) in the team.
 
 ```sh
 # The first games. Then one round with --policy and --policy-share 0.8, levels 2 to 5.
