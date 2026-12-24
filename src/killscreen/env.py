@@ -240,6 +240,7 @@ class KillscreenEnv(gym.Env):
 
         self._bridge = MameBridge(
             self.game.mame_set,
+            draw=self._reads_screen or obs_mode == "text",
             inputs=self.game.inputs,
             axes=self.game.axes,
             blank_roms=self.game.blank_roms,
@@ -501,12 +502,12 @@ class KillscreenEnv(gym.Env):
         else:
             self._bridge.reset()
             s = self.game.start
-            self._bridge.step("noop", s.boot_frames)
-            self._bridge.step("coin", s.coin_frames)
+            self._bridge.step("noop", s.boot_frames, pixels=False)
+            self._bridge.step("coin", s.coin_frames, pixels=False)
             delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
             before, after = (delay, 0) if s.delay_before_start else (0, delay)
-            self._bridge.step("noop", s.coin_gap_frames + before)
-            self._bridge.step("start", s.start_frames)
+            self._bridge.step("noop", s.coin_gap_frames + before, pixels=False)
+            self._bridge.step("start", s.start_frames, pixels=False)
             values, pixels, vram = self._bridge_step("noop", s.ready_frames + after)
         return self._begin(values, pixels, vram, counts)
 

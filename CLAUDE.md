@@ -65,6 +65,23 @@ match the default rate over 1,011 Donkey Kong and 1,646 Pac-Man steps. With the
 `dkong` view also no longer fetching the screen, a Donkey Kong env step went from about
 3.8 to 1.7 ms; a Pac-Man `maze` step barely changed (1.20 to 1.16 ms).
 
+`MameBridge(draw=False)` starts MAME with `-frameskip 10` (2 pictures drawn in 12) and refuses a
+pixel read. `KillscreenEnv` asks for it when the view is made from RAM and `render_mode` is not
+set; `text` still draws. The game is the same: with and without drawing, all work RAM, sprite RAM
+and tilemap bytes were equal after each of 31,911 steps on all eight games (random play, sticky
+actions, save, load, soft reset), and so were the state, view and tilemap in 10 games of trained
+nets on Pac-Man, Ms. Pac-Man, Donkey Kong, Frogger and Q*bert. For Q*bert those bytes were
+0x0000-0x0FFF and 0x3000-0x3FFF. Its 0x1000-0x1FBF and 0x2000-0x2FFF were equal over 1,511
+steps. Six bytes at 0x1FD8-0x1FE6 differ from one process to the next with the same setting
+too (3 of 6 pairs of 605 steps). States saved with
+drawing play on the same without it, and the other way round (300 steps from each of six states a
+game, all eight games). A game recorded without drawing replays the same with it (one each of
+Pac-Man, Donkey Kong, Frogger and Q*bert). A new game whose hardware finds collisions
+while it draws could differ: check it the same way.
+MAME's CPU time per frame, median of 160 turns of 100 frames, falls by 23% on Frogger, 16% on
+Donkey Kong and Donkey Kong Jr. and 3 to 6% on Pac-Man, Ms. Pac-Man, Q*bert and BurgerTime;
+Centipede gains nothing.
+
 The bridge sets `OSDPROCESSORS=1` for MAME unless it is already set. Without it Donkey Kong
 gets three worker threads that make it no faster: 2,000 steps of 4 frames took 5.7 CPU
 seconds without and 3.0 with it, at 525 and 616 steps/s (mean of 4 runs each on a busy
@@ -744,7 +761,9 @@ Verified API details (0.289):
   by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
   the bottom row were followed as well (after: 3 of 832 in the air, 9 of 491 standing), but 154 of 773 side walkers in the
   air were: their two hops start alike and they turn back at the edges. A view takes about
-  10 ms of CPU.
+  3.5 ms of CPU (10.9 before December 23, over the same 102,096 recorded states, all with the same
+  values). The paths' chances must be added one after the other: rounding depends on the order.
+  `tests/fixtures/qbert_view.npz` pins the values to the last bit on made-up states.
 - `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
   have shown of the other enemies, Coily by his rule), weighs the chance of living when
   actions stick, and plays only the best plan in MAME, without sticky actions. A landing must

@@ -79,8 +79,14 @@ FLOOR, STEP_ACROSS, STEP_UP = 34, 32.5, (16.5, 24.5)
 Path = np.ndarray
 
 
+@lru_cache(maxsize=1024)
+def _hop(start: Cube, end: Cube, air: int) -> Path:
+    """A hop frame by frame, under 1 KB each."""
+    return np.array([in_air(start, end, n, air) for n in range(air + 1)])
+
+
 def _in_air(start: Cube, end: Cube, frames: np.ndarray, air: int) -> Path:
-    return np.array([in_air(start, end, int(n), air) for n in frames]).reshape(-1, 2)
+    return _hop(start, end, air)[np.minimum(frames, air)]
 
 
 def air_frames(level: int, kind: int) -> int:
@@ -278,29 +284,37 @@ _WAYS = [(i, to) for i in range(len(CUBES)) for to in (i, *HOPS[i].values(), *_O
 _WAY = {way: i for i, way in enumerate(_WAYS)}
 _PLACES = np.array(
     [
-        [in_air(CUBES[a], _place(a, b), max(0, n * EVERY - REACTS)) for n in range(MOVE_SAMPLES)]
-        for a, b in _WAYS
+        [in_air(CUBES[a], _place(a, b), max(0, n * EVERY - REACTS)) for a, b in _WAYS]
+        for n in range(MOVE_SAMPLES)
     ]
 )
+# A wait ends long before a hop does, and nothing can touch him after it.
+_PLACES[WAIT_FRAMES // EVERY + 1 :, [a == b for a, b in _WAYS]] = np.inf
+# How many hops from each cube a way begins.
+_AFTER = np.array([[DISTANCE[here][a] for a, _ in _WAYS] for here in range(len(CUBES))])
 
 
-def _meetings(state: State, here: int) -> dict[int, np.ndarray]:
-    """By the frame a move begins, the chance that nothing meets Q*bert up to each sample of
-    each of _WAYS."""
-    near = np.array([DISTANCE[here][a] <= HORIZON // HOP_FRAMES for a, _ in _WAYS])
-    begins = range(0, HORIZON, WAIT_FRAMES)
-    clear = {begin: np.ones((len(_WAYS), MOVE_SAMPLES)) for begin in begins}
-    for (touch_x, touch_y), ways in enemy_paths(state):
-        if not ways:
-            continue
-        chances = np.array([chance for chance, _ in ways])
-        paths = np.stack([way for _, way in ways])
-        for begin in begins:
-            there = paths[:, begin // EVERY : begin // EVERY + MOVE_SAMPLES]
-            off = np.abs(_PLACES[near][:, None] - there[None])
-            met = (off[..., 0] <= touch_x) & (off[..., 1] <= touch_y)
-            met = np.logical_or.accumulate(met, axis=2)
-            clear[begin][near] *= 1 - np.einsum("wls,l->ws", met, chances)
+def _meetings(state: State, here: int) -> np.ndarray:
+    """The chance that nothing meets Q*bert, by the wait he begins a move at and which of _WAYS
+    it is. Those he cannot have got to by then are left at 1."""
+    clear = np.ones((HORIZON // WAIT_FRAMES, len(_WAYS)))
+    enemies = [
+        (touch, [chance for chance, _ in ways], np.stack([way for _, way in ways], axis=1))
+        for touch, ways in enemy_paths(state)
+    ]
+    for hops in range(HORIZON // HOP_FRAMES):
+        near = np.flatnonzero(_AFTER[here] <= hops)
+        begins = np.arange(hops * HOP_FRAMES, (hops + 1) * HOP_FRAMES, WAIT_FRAMES)
+        samples = np.arange(MOVE_SAMPLES)[:, None] + begins // EVERY
+        # By sample, begin, way of his and path of the enemy.
+        x, y = np.moveaxis(_PLACES[:, None, near, None], -1, 0)
+        for (touch_x, touch_y), chances, paths in enemies:
+            there_x, there_y = np.moveaxis(paths[samples][:, :, None], -1, 0)
+            met = (abs(x - there_x) <= touch_x) & (abs(y - there_y) <= touch_y)
+            met = met.any(axis=0)
+            # One path after the other: rounding depends on the order, and trained nets on it.
+            hit = sum(chance * met[..., i] for i, chance in enumerate(chances))
+            clear[begins[0] // WAIT_FRAMES : begins[-1] // WAIT_FRAMES + 1, near] *= 1 - hit
     return clear
 
 
@@ -316,7 +330,7 @@ def chances(state: State) -> list[tuple[float, float]]:
     known: dict[tuple[int, int, Snake | None], float] = {}
 
     def move(at: int, to: int, begin: int, snake: Snake | None, frames: int) -> tuple[float, float]:
-        chance = float(clear[begin][_WAY[at, to], frames // EVERY])
+        chance = float(clear[begin // WAIT_FRAMES, _WAY[at, to]])
         if snake is not None and chance:
             snake = _chase(snake, at, to, frames, air)
             if snake is None:
