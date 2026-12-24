@@ -190,6 +190,16 @@ def test_a_try_follows_the_crossing_too_and_leaves_no_trace_of_it():
     assert planner.crossing.place is None
 
 
+def test_a_try_plays_a_plans_set_move_on_the_crossing_too():
+    start, top = _state(210, 104, level=4), _on_top(4)
+    worths = Crossing().worths(top, "noop")
+    worst = min(worths, key=worths.get)
+    assert worths[worst] < max(worths.values())
+    env = _Scripted(start, [top])
+    ElevatorPlanner(env, seed=0, plans=0)._play((PASS, 0, ["noop", worst]), "noop", start, 2)
+    assert env.held[-1] == GAME.action_input_string(worst)
+
+
 def test_a_try_does_not_know_where_a_spring_came_in_that_does_not_show():
     _, x, _, _ = SPRINGS[0]
     address = GAME.ram[x].address

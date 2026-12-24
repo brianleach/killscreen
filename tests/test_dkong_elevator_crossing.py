@@ -77,6 +77,11 @@ def test_without_a_spring_there_is_nothing_to_go_by():
     assert _worths(_at(179, 112, [])) is None
 
 
+def test_a_spring_missing_when_one_was_due_leaves_nothing_to_go_by():
+    # The last one came 70 frames ago, and the next would show by now.
+    assert _worths(_at(179, 112, [_spring(70, 4)])) is None
+
+
 def test_a_move_into_a_spring_or_off_an_end_is_worth_nothing():
     # A spring comes down on Mario in the next step.
     since = 75 - 2 - 60  # a bounce ends 75 frames after it came in, at x 142 to 157

@@ -946,8 +946,8 @@ Before it came these practice runs, also direct starts played by a scratch scrip
 | level 2 cleared (lives lost) | 195300-195399 | 100 (12) | 99 (18) | 100 (19) |
 | level 3 cleared (lives lost) | 195400-195499 | 93 (50) | 93 (79) | 66 (151) |
 
-Level 2 is within chance. On level 3 the new net loses 0.29 fewer lives a game (standard error 0.11)
-and clears as many.
+Level 2 is within chance. On level 3 the new net loses 0.29 fewer lives a game than the net above
+(standard error 0.11) and clears as many.
 
 **The way over the ledge is worked out, not learned.** The net reads what each move is worth and had to
 learn to use it. Copies of the same games without those values cleared 34 of 100 where this one's first
