@@ -205,6 +205,13 @@ def test_later_rounds_keep_the_last_time_in_the_air():
     assert air_frames(30, 16) == 23 and len(CUBES) == 28
 
 
+def test_a_ball_on_its_landing_spot_has_landed():
+    x, y = spot((5, 3))
+    ball = _enemy(2, 17, (5, 3), timer=0, x=round(x + BALL_X), y=round(y + BALL_Y))
+    ((_, ways),) = enemy_paths(_state(1, 1, **ball))
+    assert {tuple(way[0]) for _, way in ways} == {(x + BALL_X, y + BALL_Y)}
+
+
 def test_the_values_are_the_same_to_the_last_bit():
     """240 made-up boards of all rounds and enemies. The values are those of the plain loop over
     every frame that came first (commit 85ee727). Trained nets depend on them, so a change here
