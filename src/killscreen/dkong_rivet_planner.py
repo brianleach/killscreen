@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 
+from killscreen.dkong_planner import RANDOM
 from killscreen.dkong_rivet_route import (
     FIREBALLS,
     FLOOR_Y,
@@ -58,12 +59,17 @@ def plan_move(move: str, plan: Plan, state: State, before: State | None, last: s
 
 
 class RivetPlanner:
-    """Plans for one env. Call `choose` before each step, while Mario is in play."""
+    """Plans for one env. Call `choose` before each step, while Mario is in play. With
+    `sees_luck` off each try writes a random number of its own, where the game's would tell it
+    which way the fireballs will go."""
 
-    def __init__(self, env: KillscreenEnv, *, seed: int, plans: int = 14) -> None:
+    def __init__(
+        self, env: KillscreenEnv, *, seed: int, plans: int = 14, sees_luck: bool = True
+    ) -> None:
         self.env, self.game = env, env.game
         self.rng = random.Random(seed)
         self.plans = plans
+        self.sees_luck = sees_luck
         self.index = {a.name: i for i, a in enumerate(self.game.actions)}
         self.reads = [spec for key in FIELDS for spec in self.game.ram[key].read_specs()]
         self.forget()
@@ -155,6 +161,8 @@ class RivetPlanner:
         without a hammer, and alive."""
         env, moves = self.env, plan[2]
         self._rewind(last)
+        if not self.sees_luck:
+            env._bridge.write({RANDOM: self.rng.randrange(256)})
         state, before = start, None
         for step in range(HORIZON + SETTLE):
             on_floor = state["mario_y"] in FLOOR_Y and not state["mario_jumping"]

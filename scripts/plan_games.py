@@ -99,7 +99,7 @@ def play(
     if dkong:
         planner = DkongPlanner(env, seed=seed, sees_luck=not hide_luck)
         others = {
-            RIVET_SCREEN: (RivetPlanner(env, seed=seed), on_rivets),
+            RIVET_SCREEN: (RivetPlanner(env, seed=seed, sees_luck=not hide_luck), on_rivets),
             ELEVATOR_SCREEN: (
                 ElevatorPlanner(env, seed=seed, sees_luck=not hide_luck),
                 on_elevators,
@@ -249,7 +249,7 @@ def main() -> None:
     parser.add_argument(
         "--hide-luck",
         action="store_true",
-        help="Donkey Kong, all but the rivets: plan without the game's next random number",
+        help="Donkey Kong: plan without the game's next random number",
     )
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))

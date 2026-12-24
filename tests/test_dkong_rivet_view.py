@@ -287,6 +287,29 @@ def test_the_env_gives_both_views_and_whose_turn_it_is(view):
 
 
 @needs_rom
+def test_a_later_rivet_net_has_its_turn_from_level_2_and_leaves_the_rest_alone():
+    old = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+elevators+rivets")
+    new = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+elevators+rivets+later_rivets")
+    try:
+        obs, before = new.reset(seed=4)[0], old.reset(seed=4)[0]
+        assert new.observation_space.contains(obs)
+        places = [(1, 1), (1, 2), (3, 2), (4, 1), (4, 1), (4, 2), (4, 3)]
+        for screen, level in places:
+            state = _state(100, 160, [(120, 160)], screen=screen, level=level)
+            obs, before = new._see_dkong(state), old._see_dkong(state)
+            for name in before.keys() - {"turn"}:
+                assert np.array_equal(obs[name], before[name])
+            assert np.array_equal(obs["later_rivets"], obs["rivets"])
+            later = screen == 4 and level > 1
+            assert obs["turn"].tolist() == ([5] if later else before["turn"].tolist())
+        gone = _state(100, 160, level=2, mario_alive=0)
+        assert new._see_dkong(gone)["turn"].tolist() == [0]
+    finally:
+        old.close()
+        new.close()
+
+
+@needs_rom
 def test_three_nets_share_a_game_by_screen_and_level():
     three = KillscreenEnv("dkong", obs_mode="dkong_wide+dkong_levels+rivets")
     two = KillscreenEnv("dkong", obs_mode="dkong_wide+rivets")
