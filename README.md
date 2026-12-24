@@ -701,7 +701,8 @@ error of either count is about 6 games.
 - **On the elevators, hand-written rules do most of the work.** The net is given their move, and
   alone they cleared 198 of 200 direct starts against its 200 (see
   [The elevator screen](#the-elevator-screen)).
-- **Level 4's elevators are not solved,** not even by the look-ahead planner.
+- **These nets do not get past level 4's elevators.** A newer elevator net does in direct starts, but
+  has had no final test and no full games (see [Level 4's elevators](#level-4s-elevators)).
 
 What each view knows before a player can:
 
@@ -851,7 +852,7 @@ That player cleared level 2 in 24 of 100 full games (seeds 154000-154099, played
 | level 3 conveyors, which none of these nets knows | 9 | 0 |
 
 On later levels springs come more often. The same net cleared 35 of 40 elevator screens on level 3
-and 1 of 40 on level 4, where neither it nor the planner gets past the springs on the top ledge.
+and 1 of 40 on level 4, where it does not get past the springs on the top ledge.
 
 ```sh
 # The first games, 120 on level 2 and 56 on level 3.
@@ -878,6 +879,57 @@ uv run python scripts/pretrain.py --game dkong --elevator-screen \
 On the seeds that picked it, the first copy and the ones after each of three rounds all cleared 100
 of 100 and lost 23, 20, 16 and 19 lives. The 16 was kept by a rule written beforehand, but these are
 too close to say that any round helped. The kept net is `copy2.pt`, after round 2.
+
+### Level 4's elevators
+
+From level 4 on a spring comes every second, and hand-written rules almost never get over the top ledge.
+The way over it can be worked out ahead, though: when springs come is fixed, and each flies the
+same path from one of 16 places. `killscreen.dkong_elevator_crossing` works out the chance that each move
+gets Mario to the top, from what is on the screen alone. The look-ahead planner follows it there,
+and the elevators view shows it to the net as 15 new values at its end.
+
+Direct starts, played by a scratch script. The rows with one seed range were each played once:
+
+| level 4 elevators | seeds | cleared | lives lost |
+|---|---|---:|---:|
+| planner before, one life | 191000-191049 | 2/50 | 48 |
+| planner now, one life | 191000-191099 | **83/100** | 17 |
+| planner now, three lives | 191100-191149 | 50/50 | 6 |
+| the new net, one life | 195000-195199 | **176/200** | 24 |
+| the net above, one life | 195000-195199 | 2/200 | 198 |
+| hand-written rules, one life | 195000-195199 | 1/200 | 199 |
+| the new net, three lives | 195200-195299 | **100/100** | 15 |
+| the net above, three lives | 195200-195299 | 5/100 | 292 |
+
+| three lives | seeds | new net | the net above | rules |
+|---|---|---:|---:|---:|
+| level 2 cleared (lives lost) | 195300-195399 | 100 (12) | 99 (18) | 100 (19) |
+| level 3 cleared (lives lost) | 195400-195499 | 93 (50) | 93 (79) | 66 (151) |
+
+Level 2 is within chance. On level 3 the new net loses 0.29 fewer lives a game (standard error 0.11)
+and clears as many.
+
+**The way over the ledge is worked out, not learned.** The net reads what each move is worth and had to
+learn to use it. Copies of the same games without those values cleared 34 of 100 where this one's first
+copy cleared 85 (seeds 194000-194099, which chose the net). This is practice, not a final test, and
+the net is not one of the published checkpoints. It loses most of its lives before the ledge: jumping
+off the second lift, to the fireball beside it, and waiting on a safe ledge until the time is up.
+
+```sh
+# The first games. Then one round with --policy and --policy-share 0.8, levels 2 to 5.
+uv run python scripts/plan_games.py --game dkong --elevator-level 4 --hide-luck \
+    --seeds 192000-192199 --out data/elev/games/first4 --max-steps 6000 --workers 10
+uv run python scripts/plan_games.py --game dkong --elevator-level 5 --hide-luck \
+    --seeds 192200-192259 --out data/elev/games/first5 --max-steps 6000 --workers 10
+
+# From the net above, with its own games as 40% of each batch.
+uv run python scripts/pretrain.py --game dkong --elevator-screen \
+    --examples data/elev/games/first4 data/elev/games/first5 data/elev/games/level4_round1 \
+    data/elev/games/first data/elev/games/round1 data/elev/games/round2 \
+    --shares 200 60 180 129 82 82 --holdout GAMES --resume checkpoints/dkong_nets/dkong_elevators.pt \
+    --out data/elev/nets/level4.pt --updates 20000 --batch 1024 --learning-rate 1e-3 \
+    --weight-decay 0.01
+```
 
 ### The conveyor screen
 
