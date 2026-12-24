@@ -947,7 +947,7 @@ Verified API details (0.289):
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
   next 160 frames. A new frog whose clock is fuller than the table's gets a new table (commit 81603ad,
-  Dec 23 07:09). The first agent's games, the 48 planner games to level 15 and round 1 for level 15 were
+  Dec 23 07:09). The first agent's games, the 48 planner games to level 15 and rounds 1 and 2 for level 15 were
   recorded before that commit; how many of their scores it would change was not looked at. A game to the end
   of level 5 takes 59 to 92 s of CPU without MAME's.
 - `plan_games.py --game frogger` stops at the end of level 4 (`--stop-after-level`) and writes
@@ -1016,7 +1016,7 @@ Verified API details (0.289):
   compares the lanes, speeds, clocks, filled bays and river crocodile, so anything new that `Forecast` depends on must go
   in there too. Bites are worked out anew for every state.
 - On recorded games of older copies, at 2% false alarms, the new values flagged a bad move two or more decisions
-  before the loss for 54 of 58 lost frogs, the old view for 38 (seeds that chose nothing). The planner's scores
+  before the loss for 81 of 89 lost frogs, the old view for 61 (seeds that chose nothing). The planner's scores
   picked those frogs, and the values are a short planner, so only play shows what they are worth.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
