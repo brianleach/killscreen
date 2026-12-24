@@ -71,6 +71,21 @@ level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
 --max-steps 30000 --workers 26`.
 
+`--mark COUNT GAMES` saves the rest of a test that can no longer pass: no new game starts once fewer
+than GAMES of the seeds can still reach COUNT. It never stops because the mark is already met.
+
+```sh
+uv run python scripts/eval_policy.py --policy checkpoints/pacman_ahead_best.pt --seeds 330000-330011 \
+    --sticky-action-prob 0.25 --start-delay-max-frames 30 --max-steps 30000 --workers 3 \
+    --mark clean_level1 11
+```
+
+COUNT is `level1_clears`, `two_plus_lives`, `clean_level1`, `level2_clears`, `first_screen_clears`,
+`first_screen_two_plus_lives` or `first_screen_clean`. The last line then says
+`STOPPED EARLY after 4 of 12 games, NOT a full result` (also under `mark` in the `--out` file), and
+the numbers above it are of those games alone. Do not quote them: with `--workers`, which games were
+played depends on timing. Games already being played are finished first.
+
 `--record DIR` writes every game to `DIR/<game>_<seed>.inp`, a MAME input recording: the inputs of
 the game from power-on, 55 to 115 KB for the games of about two to four minutes tried. Stock MAME
 plays it back:
@@ -112,6 +127,27 @@ seeds (primary metric: highest level reached, then mean score, then dots
 eaten; for Donkey Kong, screens cleared come before the score). Every comparison
 writes a side-by-side report to `reports/`.
 `scripts/gate.py` runs the same comparison by hand.
+
+`--gate-mark level1_clears 5 1000000` ends a run that is not getting there: from step 1,000,000 on,
+the first gate with fewer than 5 candidate games that reach the count is the last. The checkpoint and
+the gate report are saved before, `runs/<run>/train.jsonl` gets a `mark_missed` record with the reason,
+and the exit code is 3. The counts are those of `eval_policy.py --mark`.
+
+Before a run, `scripts/check_reward.py` takes the same options as `train_ppo.py` and plays the same
+envs with a player that stands still, one that acts at random and one that heads for the goal:
+
+```sh
+uv run python scripts/check_reward.py --game dkong --obs-mode dkong --barrel-screen --games 10
+```
+
+It prints each one's mean return and mean return at the training `--gamma`, and fails if one of the
+first two earns at least as much as the third by the second number. The third follows the shortest
+way on Donkey Kong, goes to the nearest dot on Pac-Man and Ms. Pac-Man, and is the planner on Frogger
+and Q*bert (with their own views). The other games have none, so there it only prints. It only prints
+with `--near-deaths` too: that reward pays mostly for staying alive, and going to the nearest dot earned
+-2.23 ± 0.29 over 40 episodes at 0.5 against -2.00 ± 0.21 for standing still. A verdict from few
+episodes can turn with the seed, so give `--games` more when the numbers are close. `--max-steps`
+(3,000) cuts long episodes; Q*bert's planner is slow, so give it fewer.
 
 `--practice-prob 0.75` starts most training episodes from a state saved late in an
 earlier game, so the agent gets more practice at finishing a board. The `[practice]`
@@ -205,6 +241,7 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/check_reward.py          scripted players under a training reward, before training
 scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
 scripts/jobs.py                  heavy jobs one at a time, and a list of them
@@ -1689,8 +1726,8 @@ first wave in 4 of them.
    `killscreen.game.load_game` validates it.
 5. Add tests: loader validation, a live integration test that decodes the start
    state (see `tests/test_pacman_def.py`), and a text render test.
-6. Run `scripts/smoke_random.py`-style checks, then `scripts/train_ppo.py
-   --game <name>`.
+6. Run `scripts/smoke_random.py`-style checks, `scripts/check_reward.py --game <name>`, then
+   `scripts/train_ppo.py --game <name>`.
 7. Add the game to the results site: a page in `docs/`, a card on `docs/index.html` and a
    link in the navigation of every page (see "Results site" in `CLAUDE.md`).
 
