@@ -14,6 +14,7 @@ from killscreen.features import (  # noqa: E402
     dkong_wide_feature_count,
 )
 from killscreen.frogger_view import frogger_feature_count  # noqa: E402
+from killscreen.pacman_lives import PacmanLives  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -176,6 +177,15 @@ def test_barrel_screen_is_refused_for_other_games(run):
         run("--barrel-screen")
 
 
+def test_qbert_is_trained_on_its_view_a_choice_for_each_hop(run, tmp_path):
+    argv = ("--game", "qbert", "--obs-mode", "qbert")
+    env = run(*argv)["env"]
+    assert (env["obs_mode"], env["frame_skip"], env["until_ready"]) == ("qbert", 4, True)
+    _checkpoint(tmp_path / "start.pt", 209, "qbert")
+    with pytest.raises(SystemExit, match=r"until_ready=False, args give True"):
+        run(*argv, "--resume", str(tmp_path / "start.pt"))
+
+
 def test_frogger_is_trained_with_the_steps_of_its_view(run, tmp_path):
     argv = ("--game", "frogger", "--obs-mode", "frogger")
     env = run(*argv)["env"]
@@ -275,6 +285,15 @@ def test_starts_wrap_the_barrel_screen_only(run):
         run(*DKONG, "--starts", "x", "--start-prob", "0.3")
     with pytest.raises(SystemExit, match="needs --start-prob"):
         run(*DKONG, "--barrel-screen", "--starts", "x")
+
+
+def test_near_deaths_wraps_pacman_only(run):
+    wrapper = run("--near-deaths", "0.8")["env"]["wrapper"]
+    assert wrapper.func is PacmanLives
+    assert wrapper.keywords == {"start_prob": 0.8}
+    assert run()["env"]["wrapper"] is None
+    with pytest.raises(SystemExit, match="for Pac-Man, not dkong"):
+        run(*DKONG, "--near-deaths", "0.8")
 
 
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):

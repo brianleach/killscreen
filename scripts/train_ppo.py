@@ -30,10 +30,12 @@ from killscreen.features import (
     BARREL_VIEWS,
     barrel_feature_count,
     feature_count,
+    qbert_feature_count,
     widens_to,
 )
 from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.pacman_ahead import ahead_feature_count
+from killscreen.pacman_lives import PacmanLives
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -72,6 +74,7 @@ def main() -> None:
             *BARREL_VIEWS,
             "rivets",
             *FROGGER_VIEWS,
+            "qbert",
         ],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
@@ -133,6 +136,13 @@ def main() -> None:
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
+        "--near-deaths",
+        type=float,
+        metavar="SHARE",
+        help="Pac-Man: pay for dots, clears and lost lives alone, and start this share of the "
+        "episodes just before lives the env lost",
+    )
+    parser.add_argument(
         "--levels",
         default="1",
         help="with --starts: levels whose barrel screens the whole games play, by turns: 1,1,2,3",
@@ -166,7 +176,11 @@ def main() -> None:
         raise SystemExit("--obs-mode rivets, --rivet-screen and --barrel-net go together")
     if args.rivet_screen and args.barrel_screen:
         raise SystemExit("train on --barrel-screen or --rivet-screen, not both")
+    if args.near_deaths is not None and "level_substate" not in game_def.ram:
+        raise SystemExit(f"--near-deaths is for Pac-Man, not {game_def.name}")
     wrapper = BarrelScreen if args.barrel_screen else None
+    if args.near_deaths is not None:
+        wrapper = partial(PacmanLives, start_prob=args.near_deaths)
     champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
     if args.rivet_screen:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
@@ -251,6 +265,8 @@ def main() -> None:
         if args.obs_mode == "rivets"
         else [frogger_view_size(args.obs_mode)]
         if args.obs_mode in FROGGER_VIEWS
+        else [qbert_feature_count()]
+        if args.obs_mode == "qbert"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [ahead_feature_count(game_def)]

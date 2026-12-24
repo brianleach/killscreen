@@ -432,6 +432,29 @@ def test_episode_records_carry_the_envs_clears_and_lives():
     assert [(episode["cleared"], episode["lives"]) for episode in episodes] == [(1, 2)]
 
 
+@pytest.mark.parametrize(("terminated", "last"), [(False, 1 + 0.9 * 10), (True, 1)])
+def test_an_episode_cut_short_is_credited_with_what_was_still_expected(
+    monkeypatch, terminated, last
+):
+    class Cut(_VectorEnv):
+        def step(self, action):
+            obs, info = self._result()
+            return obs, 1.0, terminated and self.t == 3, self.t == 3, info
+
+    given = []
+
+    def spy(rewards, *args):
+        given.extend(rewards[:, 0].tolist())
+        return compute_gae(rewards, *args)
+
+    monkeypatch.setattr("killscreen.ppo.compute_gae", spy)
+    monkeypatch.setattr(ActorCritic, "get_value", lambda self, obs: torch.full((len(obs),), 10.0))
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=3, num_steps=3, num_minibatches=1, gamma=0.9, device="cpu")
+    train(lambda: gym.vector.SyncVectorEnv([Cut]), config)
+    assert given == pytest.approx([1, last, 0])
+
+
 class _IdleEnv(_VectorEnv):
     """After the third step of an episode no move counts for two steps."""
 

@@ -207,7 +207,7 @@ BASE = FIXTURE.read_text()
         ("time_penalty = -0.001", "bogus = 1.0", "unknown keys"),
         ('field = "lives"', 'field = "nope"', "not a RAM field"),
         ('op = "=="', 'op = "=>"', "op must be"),
-        ('value = 0', 'value = "zero"', "value must be"),
+        ("value = 0", 'value = "zero"', "value must be"),
         ('encoding = "bcd"', 'encoding = "bcd", mask = 1', "mask does not work with bcd"),
         ("address = 0x110 }", "address = 0x110, mask = 0 }", "mask must be a positive"),
         ("address = 0x110 }", "address = 0x110, mask = 256 }", "mask must be a positive"),
@@ -404,3 +404,12 @@ def test_a_game_is_ready_when_every_condition_holds(tmp_path):
 def test_rejects_invalid_ready_conditions(tmp_path, old, new, match):
     with pytest.raises(GameDefError, match=match):
         load_game(_write(tmp_path, BASE + READY.replace(old, new)))
+
+
+def test_a_level_can_have_several_rounds(tmp_path):
+    assert load_game(FIXTURE).rounds_per_level == 1
+    more = BASE.replace("[game]\n", "[game]\nrounds_per_level = 4\n")
+    assert load_game(_write(tmp_path, more)).rounds_per_level == 4
+    for bad in ("0", "true", '"4"'):
+        with pytest.raises(GameDefError, match="rounds_per_level"):
+            load_game(_write(tmp_path, more.replace("= 4", f"= {bad}")))
