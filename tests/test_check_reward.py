@@ -115,6 +115,17 @@ def test_without_a_plain_way_nothing_is_judged(monkeypatch, capsys, played):
     assert "no plain way to the goal exists" in out
 
 
+def test_near_death_starts_are_not_judged(monkeypatch, capsys):
+    monkeypatch.setattr(
+        check_reward, "play", lambda *_: {"return": 0.0, "discounted": 0.0, "steps": 1.0, "cut": 0}
+    )
+    monkeypatch.setattr("sys.argv", ["check_reward.py", "--near-deaths", "0.5"])
+    check_reward.main()
+    out = capsys.readouterr().out
+    assert "heads for the goal" not in out
+    assert "nothing was checked" in out
+
+
 def _game_env(name, **kwargs):
     env = {"game": resolve_game(name), "frame_skip": 4, "until_ready": False, "_last_action": 0}
     return SimpleNamespace(**(env | kwargs))

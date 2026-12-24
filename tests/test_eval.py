@@ -522,6 +522,27 @@ def test_no_game_starts_once_the_mark_is_out_of_reach(monkeypatch, tmp_path):
     assert _play_with_a_mark(monkeypatch, clears, 5, record_dir=tmp_path) == (4, [0, 1, 2, 3])
 
 
+def test_a_recorded_game_is_played_once_its_machine_has_started(monkeypatch, tmp_path):
+    mark = Mark("level1_clears", 2, 2, Value("i", 0))
+    made = []
+
+    class SlowEnv:
+        def __init__(self, *args, **kwargs):
+            # Another worker's game misses while this MAME starts.
+            mark.add({})
+            made.append(self)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", SlowEnv)
+    monkeypatch.setattr(
+        "killscreen.eval.run_episode", lambda env, policy, seed, **kw: {"seed": seed}
+    )
+    games = play_games("pacman", lambda seed: None, [0, 1], mark=mark, record_dir=tmp_path)
+    assert (len(made), [game["seed"] for game in games]) == (1, [0])
+
+
 def test_a_mark_that_is_met_or_still_in_reach_stops_nothing(monkeypatch):
     assert _play_with_a_mark(monkeypatch, [1, 1, 1, 0, 0, 1], 1)[1] == [0, 1, 2, 3, 4, 5]
     assert _play_with_a_mark(monkeypatch, [0, 1, 0, 1, 1, 1], 4)[1] == [0, 1, 2, 3, 4, 5]

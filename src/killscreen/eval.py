@@ -399,7 +399,8 @@ def play_games(
             record=recording,
         )
         try:
-            for seed in in_reach(group):
+            # A recording's MAME has started and is writing the file, so its game is played.
+            for seed in group if recording else in_reach(group):
                 episode = run_episode(
                     env,
                     policy_factory(seed),
