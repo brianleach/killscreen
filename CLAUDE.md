@@ -587,14 +587,17 @@ Verified API details (0.289):
   view (377 to 431) hold the odds at the real speed; the older ones keep the slow odds, as nets were
   trained on them. From difficulty 3 on, the second and the fourth fireball (slots 1 and 3) are at
   times marked (`+$19` = 2) to take every ladder and stand 255 moves at the top; the view shows the
-  standing, not the mark. Two of the new values are not on the screen: the difficulty, and how many
-  moves a standing fireball still stands (`frozen`).
+  standing, not the mark. Two kinds of the new values are not on the screen: the difficulty, and how
+  many moves each standing fireball still stands (`frozen`).
 - Checked in review on real states (the six nets from `start_at` on the rivets of levels 1 to 5,
   seeds 420000-420004): the first 377 values were master's in all 6,903 rows in play, 708 of them
   with a fireball standing. While one stood its x and `wait` did not change and `frozen` fell by 3
   a step, in all 892 steps (difficulty 3 and 4). `dkong_level1_best.pt`, `dkong_level2_best.pt` and
   `dkong_level3_candidate.pt` played one full game each move for move as on master (420010-420012).
-  420020-420021 seeded a two-env `RivetScreen` run. Those seeds are played.
+  420020-420021 seeded a two-env `RivetScreen` run. Those seeds are played. In those games the
+  fireballs' steps fitted the forecast's pace at every difficulty (ways 1 and 2, `wait`, up a ladder)
+  but for two: way 0 went 2.0 and 1.8 px a step at difficulty 3 and 4 where the forecast has 2.25,
+  and down a ladder 2.5 at difficulty 4 where it has 3. Not looked into; a mend would change the view.
 - `rivets3_best.pt` alone from `start_at`, three lives, 150 games a level (seeds 190000-190149,
   290000-290149, 390000-390149): 149, 142 and 108 cleared on levels 1 to 3, with 36, 77 and 209 lives
   lost. PPO on levels 2, 1 and 3 at 2:1:1 (`rivets4_full`, lr 5e-5, from that net with its weights
