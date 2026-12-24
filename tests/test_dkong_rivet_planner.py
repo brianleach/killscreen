@@ -105,6 +105,19 @@ def test_a_try_plays_its_set_moves_then_walks_unless_the_last_action_sticks(
     assert env.held == _inputs(*held)
 
 
+def test_only_a_planner_kept_from_the_luck_draws_a_random_number_for_each_try(monkeypatch):
+    monkeypatch.setattr(dkong_rivet_planner, "HORIZON", 1)
+    for sees_luck in (True, False):
+        env, written = _Scripted(START, [START] * 20), []
+        env._bridge.write = written.append
+        planner = RivetPlanner(env, seed=0, sees_luck=sees_luck)
+        for _ in range(5):
+            planner._play((PLAIN, None, []), "noop", START)
+        assert len(written) == (0 if sees_luck else 5)
+        assert all(list(draw) == [0x6018] for draw in written)
+    assert len({draw[0x6018] for draw in written}) > 1
+
+
 def _planner(state, plain, other):
     """A planner whose tries are worth `other` for the drawn plans and `plain` for the rest."""
     planner = RivetPlanner(_Scripted(state), seed=0)
@@ -186,7 +199,8 @@ ARRIVAL = os.environ.get("KILLSCREEN_DKONG_ARRIVAL")
     not (os.environ.get("KILLSCREEN_ROM_PATH") and ARRIVAL),
     reason="needs KILLSCREEN_ROM_PATH, and KILLSCREEN_DKONG_ARRIVAL from save_arrivals.py",
 )
-def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be():
+@pytest.mark.parametrize("sees_luck", [True, False])
+def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be(sees_luck):
     planned = KillscreenEnv("dkong", obs_mode="rivets")
     plain = KillscreenEnv("dkong", obs_mode="rivets", sticky_action_prob=0.0)
     ram = (0x6000, 0xC00)
@@ -195,7 +209,7 @@ def test_planning_leaves_the_live_game_where_an_unplanned_one_would_be():
             env._bridge.add_state("arrival", Path(ARRIVAL))
             env.reset(seed=1, options={"state": "arrival", "frames": 1})
         assert on_rivets(planned.last_state) and planned.last_state == plain.last_state
-        planner = RivetPlanner(planned, seed=1, plans=2)
+        planner = RivetPlanner(planned, seed=1, plans=2, sees_luck=sees_luck)
         for step in range(12):
             held = planned.game.actions[planned._last_action].name
             wanted = planner.choose(planned._last_action)

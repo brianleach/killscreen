@@ -190,6 +190,29 @@ def test_a_third_net_plays_the_later_barrel_screens(tmp_path, monkeypatch):
             )
 
 
+def test_a_second_rivet_net_is_joined_beside_the_first(tmp_path, monkeypatch):
+    nets = {
+        "dkong_wide": _vector_checkpoint(tmp_path / "barrels.pt", "dkong_wide", 6),
+        "rivets": _vector_checkpoint(tmp_path / "rivets.pt", "rivets", 9),
+        "later_rivets": _vector_checkpoint(tmp_path / "later.pt", "rivets", 11),
+    }
+    files = {"barrels": "barrels.pt", "rivets": "rivets.pt", "later_rivets": "later.pt"}
+    _join_nets(monkeypatch, tmp_path, **files)
+    joined, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+rivets+later_rivets"
+    assert meta["obs_shape"] == {"dkong_wide": [6], "rivets": [9], "later_rivets": [11]}
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        rivets = rng.normal(size=11).astype(np.float32)
+        obs = {"dkong_wide": rng.normal(size=6).astype(np.float32)}
+        obs |= {"rivets": rivets, "later_rivets": rivets}
+        for turn, (name, net) in enumerate(nets.items(), start=1):
+            alone = greedy_action(net, obs[name][: meta["obs_shape"][name][0]])
+            assert alone == greedy_action(joined, obs | {"turn": np.array([turn], np.float32)})
+    with pytest.raises(ValueError, match="barrels.pt plays from dkong_wide, not rivets"):
+        _join_nets(monkeypatch, tmp_path, **files | {"later_rivets": "barrels.pt"})
+
+
 def test_nets_that_do_not_fit_together_are_not_joined(tmp_path):
     _vector_checkpoint(tmp_path / "one.pt", "dkong", 6)
     _vector_checkpoint(tmp_path / "two.pt", "rivets", 9, frame_skip=2)

@@ -469,13 +469,15 @@ class NetsByTurn(nn.Module):
 
 def join_checkpoints(paths: dict[str, str], out: str) -> None:
     """Save checkpoints of plain-vector nets as one that plays them by turn, in the order
-    given. `paths` maps each one's obs_mode to its file; the first gives the env settings."""
+    given. `paths` maps each one's obs_mode to its file; the first gives the env settings. A
+    second net for the same view goes under that obs_mode with "later_" before it."""
     parts = {n: torch.load(p, map_location="cpu", weights_only=True) for n, p in paths.items()}
     first = next(iter(parts.values()))["meta"]
     for name, part in parts.items():
         meta = part["meta"]
-        if meta["obs_mode"] != name:
-            raise ValueError(f"{paths[name]} plays from {meta['obs_mode']}, not {name}")
+        view = name.removeprefix("later_")
+        if meta["obs_mode"] != view:
+            raise ValueError(f"{paths[name]} plays from {meta['obs_mode']}, not {view}")
         for key in ("game", "frame_skip", "n_actions"):
             if meta[key] != first[key]:
                 raise ValueError(f"{paths[name]} has {key}={meta[key]}, the first {first[key]}")
