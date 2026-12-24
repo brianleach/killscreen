@@ -3,26 +3,31 @@
 Like killscreen.dkong_rivet_planner. A plan is a way to treat fireballs, how low to jump to the
 down lift from, and a few set moves, after which the plain way of killscreen.dkong_elevator_route
 is walked. The two ledges in GATES are out of every enemy's reach: Mario waits there until the
-way beyond comes out well in enough of the tries.
+way beyond comes out well in enough of the tries. From level 4 on he is taken over the top ledge
+by killscreen.dkong_elevator_crossing, in the game and in the tries.
 """
 
 from __future__ import annotations
 
 import random
 
+from killscreen.dkong_elevator_crossing import ENTRIES, FIRST_X, FROM_LEVEL, SHOWS_AT, Crossing
 from killscreen.dkong_elevator_route import (
     CLEARED_STEP,
+    ELEVATOR_SCREEN,
     FIREBALLS,
     JUMP,
     LEDGES,
     LIFTS,
     SPRINGS,
+    TABLE_LOW,
     fireballs,
     frames_left,
     guard,
     ledge_at,
     next_move,
     on_elevators,
+    springs,
 )
 from killscreen.dkong_planner import RANDOM
 from killscreen.dkong_route import PLAYING, State
@@ -65,7 +70,7 @@ LEAVE_FOR = 6  # steps before the next plan, so that he is off the ledge
 
 # The one-byte fields a try needs. Reading the whole state every step is slower.
 FIELDS = ("mario_alive", "mario_x", "mario_y", "mario_on_ladder", "mario_jumping")
-FIELDS += ("mario_on_lift", "step", "lives", "screen")
+FIELDS += ("mario_on_lift", "step", "lives", "screen", "level")
 FIELDS += tuple(key for things in (FIREBALLS, SPRINGS, LIFTS) for thing in things for key in thing)
 
 
@@ -118,14 +123,14 @@ def plan_move(move: str, plan: Plan, state: State, before: State | None, last: s
 class ElevatorPlanner:
     """Plans for one env. Call `choose` before each step, while Mario is in play. With
     `sees_luck` off each try writes a random number of its own, where the game's would tell it
-    how the fireballs turn and where the next spring comes in."""
+    how the fireballs turn and where the next spring comes in. From level 4 on it also draws anew
+    where a spring that does not show yet came in."""
 
     # What killscreen.dkong_conveyor_planner has its own of.
     fields, gates, quick = FIELDS, GATES, QUICK
     in_play = staticmethod(on_elevators)
     floor_at = staticmethod(ledge_at)
     frames_left = staticmethod(frames_left)
-    plan_move = staticmethod(plan_move)
 
     def __init__(
         self, env: KillscreenEnv, *, seed: int, plans: int = 9, sees_luck: bool = True
@@ -149,6 +154,7 @@ class ElevatorPlanner:
         self.expected = {"noop"}
         # What each first move was worth, for the choice just made; None between plans.
         self.scores: dict[str, float] | None = None
+        self.crossing = Crossing()
 
     def choose(self, last_action: int) -> int:
         """Action to hold next; `last_action` is the one the env last ran."""
@@ -156,7 +162,11 @@ class ElevatorPlanner:
         if not self.in_play(state):
             raise ValueError("the planner only knows its own screen, with Mario in play")
         last = self.game.actions[last_action].name
-        self.scores = None
+        self.scores = self.crossing.worths(state, last)
+        if self.scores:
+            move = max(self.scores, key=self.scores.__getitem__)
+            self.due, self.before, self.expected = 0, state, {last, move}
+            return self.index[move]
         # A move that was neither the plan's nor a repeat was somebody else's: plan again.
         if self.due <= 0 or last not in self.expected:
             self.plan = self._plan(state, last)
@@ -167,6 +177,14 @@ class ElevatorPlanner:
         self.before = state
         self.expected = {last, move}
         return self.index[move]
+
+    def plan_move(
+        self, move: str, plan: Plan, state: State, before: State | None, last: str
+    ) -> str:
+        worths = self.crossing.worths(state, last)
+        if worths and move == WALK:
+            return max(worths, key=worths.__getitem__)
+        return plan_move(move, plan, state, before, last)
 
     def _first_move(self, plan: Plan, state: State, last: str) -> str:
         return self.plan_move(plan[2][0] if plan[2] else WALK, plan, state, self.before, last)
@@ -182,6 +200,7 @@ class ElevatorPlanner:
             self.waited = 0
             worth = self._search(name, state, last)
         self._rewind(last)
+        self.crossing.forget()  # it followed the last try
         self.scores = {}
         for value, plan in worth:
             move = self._first_move(plan, state, last)
@@ -270,13 +289,28 @@ class ElevatorPlanner:
         bridge.step(self.inputs[last], 1, pixels=False)
         bridge.load_state(ROOT)
 
+    def _hidden_springs(self, start: State) -> dict[int, int]:
+        """Writes that move each spring not to be seen yet to another place it can be in."""
+        writes = {}
+        if start["screen"] != ELEVATOR_SCREEN or start["level"] < FROM_LEVEL:
+            return writes
+        shown = springs(start)
+        for slot, (on, x, _, arc) in enumerate(SPRINGS):
+            age = start[arc] - TABLE_LOW
+            if start[on] and slot not in shown and 2 * age < SHOWS_AT:
+                entry = self.rng.randrange(min(ENTRIES, SHOWS_AT - 2 * age))
+                # The load ran a frame.
+                writes[self.game.ram[x].address] = (FIRST_X + entry + 2 * (age + 1)) % 256
+        return writes
+
     def _play(self, plan: Plan, last: str, start: State, horizon: int) -> tuple[float, bool, State]:
         """Play a plan from the saved state: its worth, which is less the more frames are left,
         whether Mario lived, and the state it ended in."""
         env, moves = self.env, plan[2]
         self._rewind(last)
         if not self.sees_luck:
-            env._bridge.write({RANDOM: self.rng.randrange(256)})
+            env._bridge.write({RANDOM: self.rng.randrange(256)} | self._hidden_springs(start))
+        self.crossing.forget()
         state, before = start, self.before
         for step in range(horizon + SETTLE):
             if step >= horizon and not state["mario_jumping"]:

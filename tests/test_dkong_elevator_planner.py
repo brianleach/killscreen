@@ -5,6 +5,7 @@ import pytest
 from test_dkong_elevator_route import _ride, _state
 
 from killscreen import dkong_elevator_planner
+from killscreen.dkong_elevator_crossing import Crossing
 from killscreen.dkong_elevator_planner import (
     DEATH,
     FIELDS,
@@ -14,7 +15,7 @@ from killscreen.dkong_elevator_planner import (
     plan_move,
     walk,
 )
-from killscreen.dkong_elevator_route import CLEARED_STEP, ELEVATOR_SCREEN, frames_left
+from killscreen.dkong_elevator_route import CLEARED_STEP, ELEVATOR_SCREEN, SPRINGS, frames_left
 from killscreen.dkong_planner import RANDOM
 from killscreen.dkong_start import start_at
 from killscreen.env import KillscreenEnv, resolve_game
@@ -158,6 +159,66 @@ def test_mario_leaves_a_safe_ledge_only_when_the_way_beyond_comes_out_well():
     late.waited = 10
     late.choose(0)
     assert late.waited == 0 and len(late.tried) == 3 * 8
+
+
+def _on_top(level, **fields):
+    """The plain way goes on to the left here, into the spring."""
+    springs = [(60, 74, 2), (180, 74, 2)]
+    return _state(179, 112, springs=springs, level=level, **fields)
+
+
+def test_from_level_4_on_the_crossing_is_followed_without_a_search():
+    top = _on_top(4)
+    worths = Crossing().worths(top, "noop")
+    planner = _planner(top, None)
+    assert planner.choose(0) == NAMES.index(max(worths, key=worths.get))
+    assert planner.scores == worths and not planner.tried
+    below = _planner(_on_top(3), lambda plan: (0.0, True, START))
+    below.choose(0)
+    assert below.tried
+
+
+def test_a_try_follows_the_crossing_too_and_leaves_no_trace_of_it():
+    start, top = _state(210, 104, level=4), _on_top(4)
+    worths = Crossing().worths(top, "noop")
+    env = _Scripted(start, [top])
+    planner = ElevatorPlanner(env, seed=0, plans=0)
+    planner._play((PASS, 0, ["noop"]), "noop", start, 2)
+    assert env.held[-1] == GAME.action_input_string(max(worths, key=worths.get))
+    assert planner.crossing.place is not None
+    planner._plan(start, "noop")
+    assert planner.crossing.place is None
+
+
+def test_a_try_plays_a_plans_set_move_on_the_crossing_too():
+    start, top = _state(210, 104, level=4), _on_top(4)
+    worths = Crossing().worths(top, "noop")
+    worst = min(worths, key=worths.get)
+    assert worths[worst] < max(worths.values())
+    env = _Scripted(start, [top])
+    ElevatorPlanner(env, seed=0, plans=0)._play((PASS, 0, ["noop", worst]), "noop", start, 2)
+    assert env.held[-1] == GAME.action_input_string(worst)
+
+
+def test_a_try_does_not_know_where_a_spring_came_in_that_does_not_show():
+    _, x, _, _ = SPRINGS[0]
+    address = GAME.ram[x].address
+
+    def moved(state, **options):
+        env = _Scripted(state)
+        planner = ElevatorPlanner(env, seed=0, **options)
+        for _ in range(200):
+            planner._play((PASS, 0, []), "noop", state, 1)
+        return {values[address] for values in env.written if address in values}
+
+    start = {"level": 4, "springs": [(4, 65, 5)]}
+    # 5 frames after it came in, and one more for the load. It shows from x 12 on.
+    assert moved(_state(82, 128, **start), sees_luck=False) == {
+        (248 + entry + 12) % 256 for entry in range(10)
+    }
+    assert not moved(_state(82, 128, **start), sees_luck=True)
+    assert not moved(_state(82, 128, **start | {"level": 3}), sees_luck=False)
+    assert not moved(_state(82, 128, level=4, springs=[(12, 65, 5)]), sees_luck=False)
 
 
 def test_a_plan_is_kept_until_it_is_due_or_somebody_else_moves():
