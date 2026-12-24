@@ -143,7 +143,10 @@ uv run python scripts/check_reward.py --game dkong --obs-mode dkong --barrel-scr
 It prints each one's mean return and mean return at the training `--gamma`, and fails if one of the
 first two earns at least as much as the third by the second number. The third follows the shortest
 way on Donkey Kong, goes to the nearest dot on Pac-Man and Ms. Pac-Man, and is the planner on Frogger
-and Q*bert (with their own views). The other games have none, so there it only prints. `--max-steps`
+and Q*bert (with their own views). The other games have none, so there it only prints. It only prints
+with `--near-deaths` too: that reward pays mostly for staying alive, and going to the nearest dot earned
+-2.23 ± 0.29 over 40 episodes at 0.5 against -2.00 ± 0.21 for standing still. A verdict from few
+episodes can turn with the seed, so give `--games` more when the numbers are close. `--max-steps`
 (3,000) cuts long episodes; Q*bert's planner is slow, so give it fewer.
 
 `--practice-prob 0.75` starts most training episodes from a state saved late in an

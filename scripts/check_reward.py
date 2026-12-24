@@ -10,7 +10,8 @@ Usage:
 
 With --life-loss-ends-return the discounted return ends at the first lost life, as in the
 learner. For an episode that --near-deaths cuts short the learner adds what its critic expects
-of the rest, and this does not.
+of the rest, and this does not. With --near-deaths nothing is judged: no player here heads for
+staying alive.
 """
 
 from __future__ import annotations
@@ -147,6 +148,10 @@ def main() -> None:
         "acts at random": lambda env: lambda: int(rng.integers(actions)),
         "heads for the goal": way_to_goal,
     }
+    if args.near_deaths is not None:
+        # That reward pays mostly for staying alive, and the way to the nearest dot runs into the
+        # ghosts: at 0.5 it earned -2.23 over 40 episodes, standing still -2.00.
+        del players["heads for the goal"]
     print(f"{args.games} episodes each, gamma {args.gamma}")
     print(f"{'player':<20}{'return':>10}{'discounted':>12}{'steps':>8}{'cut short':>11}")
     found = {}

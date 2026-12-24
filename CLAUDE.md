@@ -326,7 +326,8 @@ Verified API details (0.289):
   mark, with exit code 3. The gate hook tells `ppo.train` by returning True.
 - Run `check_reward.py` with a new run's options before training. It builds its env through
   `train_ppo.training_env`: put new env options there, not in `main`. It says only that the reward
-  pays the plain way more than standing still or random moves, not that PPO will learn it.
+  pays the plain way more than standing still or random moves, not that PPO will learn it. With
+  `--near-deaths` it judges nothing: the nearest-dot player runs into the ghosts.
 - Heavy jobs (training, recording planner games, long evaluations) go through
   `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
   in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
