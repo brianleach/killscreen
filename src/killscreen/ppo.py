@@ -166,7 +166,7 @@ def train(
     config: PPOConfig,
     *,
     on_update: Callable[[int, dict[str, Any]], None] | None = None,
-    on_checkpoint: Callable[[int, ActorCritic, PPOConfig], None] | None = None,
+    on_checkpoint: Callable[[int, ActorCritic, PPOConfig], bool | None] | None = None,
     checkpoint_every: int = 250_000,
     log_fn: Callable[[dict[str, Any]], None] | None = None,
     init_state_dict: dict[str, Any] | None = None,
@@ -178,8 +178,8 @@ def train(
     Episode metrics are read from the env's info dicts: score, level,
     dots_eaten, ghosts_eaten, dots_remaining. Episode return is the sum of
     env rewards. Calls on_checkpoint(global_step, model, config) every
-    checkpoint_every timesteps; on_update(global_step, stats) per update;
-    log_fn(record) for JSONL logging.
+    checkpoint_every timesteps, and ends the run early if that returns True;
+    on_update(global_step, stats) per update; log_fn(record) for JSONL logging.
     """
     torch.manual_seed(config.seed)
     np.random.seed(config.seed)
@@ -429,7 +429,8 @@ def train(
             on_update(global_step, stats)
         if on_checkpoint is not None and global_step - last_checkpoint >= checkpoint_every:
             last_checkpoint = global_step
-            on_checkpoint(global_step, model, config)
+            if on_checkpoint(global_step, model, config) is True:
+                break
 
     if on_checkpoint is not None and global_step > last_checkpoint:
         on_checkpoint(global_step, model, config)
