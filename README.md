@@ -158,7 +158,8 @@ killscreen.game.load_game -> GameDef
         v
 killscreen.env.KillscreenEnv  (Gymnasium API)
    |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
-   |            "elevators" | "conveyors" | "frogger" | "text"
+   |            "elevators" | "conveyors" | "frogger" |
+   |            "frogger_ahead" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -1248,8 +1249,9 @@ agent has been trained on it. A random policy scored 0 in all 20 games.
 its own, `obs_mode="frogger"`. In a final test on 100 games it had never played (Dec 23, 2026,
 seeds 66000-66099), the agent cleared levels 1, 2 and 3 in all 100 and level 4 in 99. The marks
 set beforehand were 60 for level 1 and 30 for level 2. Those games stopped after level 4. Played
-to game over, it usually ended on level 5 (below). A newer copy, trained on games up to level 15,
-cleared level 15 in 46 of 100 games on seeds 77000-77099 ("On to level 15" below).
+to game over, it usually ended on level 5 (below). A newer copy, which also sees what each hop
+leads to, cleared level 15 in 145 of 200 practice games. It has had no final test ("Seeing what a hop
+leads to" below).
 
 The agent copied a planner that reads the game's memory. It also plays from a view made from that
 memory, which says what each hop would do, and not from the screen. The view works out the next
@@ -1322,22 +1324,46 @@ the road.
   | + round 3 | 98 | 71 | 42 | 300 |
 
   On 100 games it was not chosen on (seeds 77000-77099) the last copy cleared level 4 in 100, level 5 in
-  97, level 10 in 64 and level 15 in 46, and scored 52,445 ± 1,194. No game was cut short. The mark set
-  beforehand is 50 of 100 for level 15, on seeds 78000-78099, which have not been played yet.
+  97, level 10 in 64 and level 15 in 46, and scored 52,445 ± 1,194. No game was cut short.
 
-  Levels 5, 10 and 15 share the fifth lane layout and cost it 190 of the 286 frogs it lost there (level 5:
-  32, level 10: 114, level 15: 44), most of them to the water (96) and traffic (42). In round 3, 219
-  moves on those levels threw away more than a tenth of the chance to get home. 142 were hops the
-  view rightly called safe to land, but with a much worse way on from there. The view shows where a
-  hop lands and how long the frog can stay, not which hops are left after it. Showing that is
-  the next thing to try; it has not been tried.
+  Levels 5, 10 and 15 share the fifth lane layout and cost it 190 of the 286 frogs it lost there. In
+  round 3, 219 moves on those levels threw away more than a tenth of the chance to get home. 142 were
+  hops the view rightly called safe to land, but with a much worse way on from there. The view shows
+  where a hop lands and how long the frog can stay, not which hops are left after it.
+- **Seeing what a hop leads to** (Dec 23, 2026). `obs_mode="frogger_ahead"` adds ten values to that
+  view: what waiting and each hop are worth 100 frames on, and how far each is off the best. They come
+  from a short version of the planner's own table and the same fixed rules, so the agent leans on
+  look-ahead, and none of the luck still to come is in them. A view step takes 7.4 ms on average
+  instead of 1.9.
+
+  Two copies were trained from scratch with these values on the games already recorded. Both beat the
+  old copy on the same 50 games (seeds 74000-74049), which also chose the second:
+
+  | copy | level 5 | level 10 | level 15 | frogs lost |
+  |---|---:|---:|---:|---:|
+  | without the new values | 48 | 35 | 24 | 148 |
+  | with them, first | 49 | 42 | 38 | 93 |
+  | with them, second | 50 | 45 | 39 | 92 |
+
+  On 200 more games that chose nothing (seeds 75000-75199) the second cleared level 4 in 200, level 5
+  in 199, level 10 in 167 and level 15 in 145 (72.5%, standard error 3.2), and scored 57,701 ± 629. Of the
+  406 frogs it lost there, 290 fell on levels 5, 10 and 15 (49, 160 and 81): 145 to the water, 83 to
+  traffic and 62 in other ways. Level 10 is still the hardest: 31 of the 198 games that reached it ended there.
+
+  **These are practice results.** The final test (seeds 78000-78099, mark set beforehand: 50 of 100 for
+  level 15) has not been run. Work on Frogger was stopped to save time, so these were left out too: the
+  old copy on the 200 games, the check of level 4 on seeds 68000-68099, and a correction round.
 
   ```sh
   uv run python scripts/plan_games.py --game frogger --seeds 257000-257035 --out data/frogger_r3 \
     --policy checkpoints/frogger/copy2.pt --policy-share 0.8 --keep-lives --stop-after-level 15 \
     --max-steps 20000 --workers 6
-  uv run python scripts/eval_policy.py --game frogger --policy checkpoints/frogger/level15.pt \
-    --seeds 77000-77099 --stop-after-level 15 --max-steps 30000 --sticky-action-prob 0.25 \
+  uv run python scripts/pretrain.py --game frogger --frogger-view frogger_ahead \
+    --examples data/frogger_plans data/frogger_r1 data/frogger_r2 data/frogger_r3 \
+    --holdout 65000 251000 256000 257000 --updates 20000 --batch 1024 --learning-rate 1e-3 \
+    --weight-decay 0.01 --seed 2 --out checkpoints/frogger/ahead.pt
+  uv run python scripts/eval_policy.py --game frogger --policy checkpoints/frogger/ahead.pt \
+    --seeds 75000-75199 --stop-after-level 15 --max-steps 30000 --sticky-action-prob 0.25 \
     --start-delay-max-frames 30 --workers 6
   ```
 - **The final test.** On seeds 66000-66099, stopped after level 4 with sticky actions 0.25 and start

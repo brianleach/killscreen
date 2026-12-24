@@ -64,8 +64,20 @@
   <p class="note">Games that cleared each level. In a correction round the copy played about 80% of 100 games while the planner said what it should have done. A fault in the planner was mended before round 1 was learned, so not all of that step is the round's.</p>
   <h3>Played to game over</h3>
   <p>In 40 games with no level limit, 35 ended on level 5. The median is 5, the best 10 (two games) and the lowest 4. The average score was 19,265 and the best 36,800. Of the 124 frogs lost, 98 were lost on level 5: 45 to traffic, 27 out of time, 22 to the water and 4 in other ways.</p>
-  <p>The agent learned from games that stop after level 4, so it had never seen the fifth lane layout. That layout is the trouble, together with the lane speeds most games have by then. With the level and the speeds written into memory, it cleared level 5 in 0 of 10 games at those speeds and in 8 of 10 at the speeds a game starts with. At those same later speeds it cleared level 6 in 10 of 10 and level 9 in 9 of 10. The next step is to record and correct games past level 4. That has not been tried.</p>
-  <h3>One of the two games that reached level 10</h3>
+  <p>The agent learned from games that stop after level 4, so it had never seen the fifth lane layout. That layout is the trouble, together with the lane speeds most games have by then. With the level and the speeds written into memory, it cleared level 5 in 0 of 10 games at those speeds and in 8 of 10 at the speeds a game starts with. At those same later speeds it cleared level 6 in 10 of 10 and level 9 in 9 of 10. </p>
+  <h3>On to level 15, in practice games</h3>
+  <p>Snakes and the otter are most frequent on level 15, so that is where Frogger stops here. A second agent also learned from games up to level 15. Most of its big mistakes on the hardest layout were hops that were safe to land but left a worse way on, which its view did not show. A third agent sees that too: what waiting and each hop are worth 100 frames later. Those values are a short version of the planner's own look-ahead by the same fixed rules, with none of the luck still to come.</p>
+  <table>
+    <thead><tr><th>agent</th><th>games</th><th>level 5</th><th>level 10</th><th>level 15</th><th>frogs lost</th></tr></thead>
+    <tbody>
+      <tr><td>Second agent</td><td data-l="games">50</td><td data-l="level 5">48</td><td data-l="level 10">35</td><td data-l="level 15">24</td><td data-l="frogs lost">148</td></tr>
+      <tr><td>Third agent, the same games</td><td data-l="games">50</td><td data-l="level 5">50</td><td data-l="level 10">45</td><td data-l="level 15">39</td><td data-l="frogs lost">92</td></tr>
+      <tr><td>Third agent, more practice games</td><td data-l="games">200</td><td data-l="level 5">199</td><td data-l="level 10">167</td><td data-l="level 15">145</td><td data-l="frogs lost">406</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Games from level 1 that cleared each level, stopped after level 15. The 50 games also chose the third agent over a sister that cleared level 15 in 38. The third agent has had no final test.</p>
+  <p>Levels 5, 10 and 15 share the fifth lane layout and still cost the most: 290 of the 406 frogs lost in the 200 games. Level 10 is the hardest.</p>
+  <h3>One of the first agent's two games that reached level 10</h3>
   <ul class="shots">
     <li><img width="224" height="256" alt="Frogger screenshot: level 3, with the frog on a log and an otter in the water right behind it, a crocodile in the top row and a snake on the middle strip" src="img/frogger-agent-otter.png"><b>Level 3, an otter</b><span>The otter is right behind the log. The frog got away.</span></li>
     <li><img width="224" height="256" alt="Frogger screenshot: level 5, with the frog on a pair of turtles, an otter just to the right, a snake on the log below and no spare frogs left" src="img/frogger-agent-level-5.png"><b>Level 5, the last frog</b><span>Two frogs are lost, and an otter and a snake are close. It cleared the level.</span></li>
@@ -91,7 +103,7 @@
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/frogger.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and time, the frog and its hops, every car, log and turtle with its lane's speed, the crocodiles, snakes, otter, fly and lady frog, and the five bays.</p>
     <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 19.5 ± 2.1 over 20 games and never leaves the road.</p>
-    <p>There is also a view made for Frogger, like the ones for Pac-Man and Donkey Kong: the frog, what each hop would do, the lanes around it and the home bays. A step can last until the frog can hop again, so an agent decides once per hop.</p>
+    <p>There is also a view made for Frogger, like the ones for Pac-Man and Donkey Kong: the frog, what each hop would do, the lanes around it and the home bays. A second one adds what waiting and each hop lead to. A step can last until the frog can hop again, so an agent decides once per hop.</p>
     <p>A planner works out where every lane will be and the chance to get home from every place and time. On 100 games played to the end of level 4, with repeated moves and a random start delay, it cleared all four levels in every game and lost 7 frogs for 2,000 brought home. It reads the game's memory, so this is a teacher's result, not an agent's.</p>
     <h3>Known gaps</h3>
     <p>The game does not read the stick while the frog is under a filled bay. The planner first counted such a press as waiting, and the first copy learned to press there. That is mended.</p>
