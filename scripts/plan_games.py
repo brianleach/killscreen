@@ -5,9 +5,9 @@ Pac-Man; pretrain.py works the other views out from the saved states and the act
 at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
 the rivets. --barrel-level, --elevator-level and --conveyor-level play that one screen of another
 level instead and stop when it is over. Frogger has one row for each
-time the frog can hop, also without its view, and stops when level 4 is cleared. Q*bert has one
-row for each time he can hop and stops when level 4 starts; rows without any score are the pause
-after a death, or have no way out.
+time the frog can hop, also without its view, and stops when --stop-after-level is cleared. Q*bert
+has one row for each time he can hop and stops when level 4 starts; rows without any score are the
+pause after a death, or have no way out.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
@@ -39,6 +39,7 @@ from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
 from killscreen.env import DKONG_JOINED, MAZE_MODES, KillscreenEnv, resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS
+from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
@@ -46,7 +47,7 @@ from killscreen.qbert_planner import QbertPlanner
 from killscreen.qbert_route import lives_lost_to
 
 TURN = 40
-FROGGER_LEVELS = 4
+SPARE_FROGS = 2  # as many as a game starts with
 QBERT_LEVELS = 3
 
 
@@ -73,6 +74,8 @@ def play(
     max_steps: int,
     policy: Path | None,
     policy_share: float,
+    stop_after_level: int,
+    keep_lives: bool,
     barrel_level: int | None,
     elevator_level: int | None,
     conveyor_level: int | None,
@@ -90,7 +93,7 @@ def play(
     if dkong:
         views = (*barrels, *DKONG_JOINED)
     elif frogger or qbert:
-        views = ("frogger",) if frogger else ("qbert",)
+        views = tuple(FROGGER_VIEWS) if frogger else ("qbert",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     if dkong:
@@ -154,6 +157,9 @@ def play(
         frames += len(env.step_states) * env.frame_skip
         level_cleared = info["level"] > state["level"]
         if frogger:
+            if keep_lives:
+                spare = env.game.ram["lives"].read_specs()[0][0]
+                env._bridge.write({spare: SPARE_FROGS})
             dying = next((s for s in env.step_states if s["dying"]), None)
             if dying:
                 events.append(["died", state["level"], cause_of_death(dying), step])
@@ -172,7 +178,7 @@ def play(
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        done = (frogger and info["level"] > FROGGER_LEVELS) or (
+        done = (frogger and info["level"] > stop_after_level) or (
             qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
         )
         if over or done or (dkong and level_cleared):
@@ -221,6 +227,14 @@ def main() -> None:
     )
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--policy-share", type=float, default=0.5)
+    parser.add_argument(
+        "--stop-after-level", type=int, default=4, help="Frogger: end a game once this is cleared"
+    )
+    parser.add_argument(
+        "--keep-lives",
+        action="store_true",
+        help="Frogger: give lost frogs back, so that a policy's mistakes do not end the game",
+    )
     parser.add_argument("--workers", type=int, default=8)
     alone = parser.add_mutually_exclusive_group()
     alone.add_argument(
@@ -246,6 +260,8 @@ def main() -> None:
         max_steps=args.max_steps,
         policy=args.policy,
         policy_share=args.policy_share,
+        stop_after_level=args.stop_after_level,
+        keep_lives=args.keep_lives,
         barrel_level=args.barrel_level,
         elevator_level=args.elevator_level,
         conveyor_level=args.conveyor_level,

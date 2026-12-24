@@ -73,6 +73,7 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
         elevator_screen=False,
         conveyor_screen=False,
         barrel_view="dkong",
+        frogger_view="frogger",
     )
     reward = game.reward
     rewards = [
@@ -252,6 +253,7 @@ def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
         elevator_screen=False,
         conveyor_screen=False,
         barrel_view="dkong",
+        frogger_view="frogger",
     )
     view = DkongView()
     assert np.array_equal(rows["dkong"], [view.observe(s) for s in states[:-1]])
@@ -273,10 +275,14 @@ def test_a_wider_barrel_view_is_worked_out_with_the_held_actions(tmp_path, mode)
         "conveyor_screen": False,
     }
     with pytest.raises(SystemExit, match="without the held actions"):
-        pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view=mode)
+        pretrain.load_game_rows(
+            tmp_path / "a", DKONG, **options, barrel_view=mode, frogger_view="frogger"
+        )
     held = [0, 0, 7, 0, 0, 2, 2]
     np.save(tmp_path / "a" / "held.npy", np.array(held))
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view=mode)
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, **options, barrel_view=mode, frogger_view="frogger"
+    )
     view = BARREL_VIEWS[mode](8)
     seen = [view.observe(s, a) for s, a in zip(states[:-1], held, strict=True)]
     assert np.array_equal(rows[mode], seen)
@@ -311,6 +317,7 @@ def test_dkong_recordings_with_frames_keep_the_game_reward(tmp_path):
         elevator_screen=False,
         conveyor_screen=False,
         barrel_view="dkong",
+        frogger_view="frogger",
     )
     assert rows["returns"].tolist() == [100 * DKONG.reward.score_scale]
 
@@ -353,6 +360,7 @@ def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
         elevator_screen=False,
         conveyor_screen=False,
         barrel_view="dkong",
+        frogger_view="frogger",
     )
     view = RivetView()
     seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
@@ -384,10 +392,14 @@ def test_elevator_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_p
         "conveyor_screen": False,
     }
     with pytest.raises(SystemExit, match="without the held actions the elevator view"):
-        pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view="dkong")
+        pretrain.load_game_rows(
+            tmp_path / "a", DKONG, **options, barrel_view="dkong", frogger_view="frogger"
+        )
     held = [0, 0, 7, 0, 0, 2, 2]
     np.save(tmp_path / "a" / "held.npy", np.array(held))
-    rows = pretrain.load_game_rows(tmp_path / "a", DKONG, **options, barrel_view="dkong")
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", DKONG, **options, barrel_view="dkong", frogger_view="frogger"
+    )
     view = ElevatorView()
     seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
     assert np.array_equal(rows["elevators"], seen)
@@ -404,7 +416,12 @@ def test_conveyor_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_p
     np.save(tmp_path / "a" / "held.npy", np.array(held))
     options = {"gamma": 0.5, "rivet_screen": False, "elevator_screen": False}
     rows = pretrain.load_game_rows(
-        tmp_path / "a", DKONG, **options, conveyor_screen=True, barrel_view="dkong"
+        tmp_path / "a",
+        DKONG,
+        **options,
+        conveyor_screen=True,
+        barrel_view="dkong",
+        frogger_view="frogger",
     )
     view = ConveyorView()
     seen = [view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)]
@@ -421,7 +438,12 @@ def test_moves_that_do_nothing_on_a_ladder_are_one_label(tmp_path):
     np.save(tmp_path / "a" / "held.npy", np.zeros(8, dtype=np.int64))
     options = {"gamma": 0.5, "rivet_screen": False, "elevator_screen": False}
     rows = pretrain.load_game_rows(
-        tmp_path / "a", DKONG, **options, conveyor_screen=True, barrel_view="dkong"
+        tmp_path / "a",
+        DKONG,
+        **options,
+        conveyor_screen=True,
+        barrel_view="dkong",
+        frogger_view="frogger",
     )
     assert [MOVES[a] for a in rows["actions"]] == ["noop"] * 3 + ["up", "down"] + ["noop"] * 3
 
@@ -437,6 +459,7 @@ def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_pat
             elevator_screen=False,
             conveyor_screen=False,
             barrel_view="dkong",
+            frogger_view="frogger",
         )
 
 
@@ -574,7 +597,9 @@ def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp
         "elevator_screen": False,
         "conveyor_screen": False,
     }
-    rows = pretrain.load_game_rows(tmp_path / "a", FROGGER, **options, barrel_view="dkong")
+    rows = pretrain.load_game_rows(
+        tmp_path / "a", FROGGER, **options, barrel_view="dkong", frogger_view="frogger"
+    )
     view = FroggerView()
     seen = [view.observe(s, h) for s, h in zip(states[:-1], ("noop", "up", "noop"), strict=True)]
     assert np.array_equal(rows["frogger"], seen)
@@ -648,6 +673,7 @@ def test_qbert_rows_skip_steps_without_scores_and_count_a_long_round_for_less(
         elevator_screen=False,
         conveyor_screen=False,
         barrel_view="dkong",
+        frogger_view="frogger",
     )
     assert np.array_equal(rows["qbert"], [QbertView().observe(s) for s in states[:-1]])
     assert rows["live"].tolist() == [True, True, False]

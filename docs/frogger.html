@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frogger - Killscreen</title>
-<meta name="claude:search" content="Frogger results for Killscreen. The agent, copied from a planner, clears levels 1 to 4 and usually ends on level 5. Test tables, screenshots and how the game behaves. Blue arcade styling.">
-<meta name="description" content="Frogger in Killscreen: an agent that copied a planner clears the first three levels in 100 of 100 test games. How far it gets, and why Frogger has no kill screen.">
+<meta name="claude:search" content="Frogger results for Killscreen. The agent, copied from a planner, clears level 15 in 70 of 100 test games, which stop there. Table by level, screenshots, what its view looks ahead at, what still goes wrong and how the game behaves. Blue arcade styling.">
+<meta name="description" content="Frogger in Killscreen: an agent that copied a planner clears level 15 in 70 of 100 test games. What it sees, where it loses frogs, and why Frogger has no kill screen.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -40,39 +40,54 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Frogger</h1>
-    <p>Five frogs must cross a road and a river to reach their home bays. In a final test on 100 games, our agent cleared levels 1, 2 and 3 in all of them and level 4 in 99. Played to game over, it usually ends on level 5. We found no kill screen.</p>
+    <p>Five frogs must cross a road and a river to reach their home bays. In a final test on 100 games, our agent cleared level 15 in 70 of them. The games stop there, so the test does not say how far it can get. We found no kill screen.</p>
     <p class="note">Results as of Dec 23, 2026.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>Four levels clear, then level 5</h2>
-  <p>The agent copied a planner that reads the game's memory. It also plays from a view made from that memory, which says what each hop would do, and not from the screen. The view works out the next second and a half by the game's fixed rules. It holds no luck still to come: not when a snake or the otter will appear, nor which bay the next crocodile or fly will take. It does hold things the screen does not show exactly, such as when the turtles will dive and where a snake on a log will turn. No reinforcement learning was used.</p>
-  <p>The final test was 100 games it had never played, stopped after level 4. The marks set beforehand were 60 games for level 1 and 30 for level 2. It scored 16,864 on average and lost 36 frogs: 10 to the water, 10 to snakes, 7 to traffic, 5 carried off the screen, 3 to the otter and 1 to a river crocodile.</p>
+  <h2>Level 15 in 70 of 100 games</h2>
+  <p>The final test was 100 games it had never played, run once. The mark set beforehand was level 15 in 50 of them. All 100 games cleared levels 1 to 9. The average score was 58,631, and 26 games lost no frog at all.</p>
+  <p>Level 15 is the goal because snakes and the otter are most frequent there. One practice game was played to game over. It ended on level 15 with 61,030 points.</p>
   <table>
-    <thead><tr><th>player</th><th>games</th><th>level 1</th><th>level 2</th><th>level 3</th><th>level 4</th><th>frogs lost</th></tr></thead>
+    <thead><tr><th>level</th><th>games that reached it</th><th>games that cleared it</th><th>frogs lost</th></tr></thead>
     <tbody>
-      <tr><td>Planner (the teacher)</td><td data-l="games">100</td><td data-l="level 1">100</td><td data-l="level 2">100</td><td data-l="level 3">100</td><td data-l="level 4">100</td><td data-l="frogs lost">7</td></tr>
-      <tr><td>Copy of the planner's games only</td><td data-l="games">100</td><td data-l="level 1">94</td><td data-l="level 2">64</td><td data-l="level 3">16</td><td data-l="level 4">0</td><td data-l="frogs lost">300</td></tr>
-      <tr><td>After correction round 1</td><td data-l="games">100</td><td data-l="level 1">100</td><td data-l="level 2">100</td><td data-l="level 3">100</td><td data-l="level 4">93</td><td data-l="frogs lost">79</td></tr>
-      <tr><td>After round 2</td><td data-l="games">100</td><td data-l="level 1">100</td><td data-l="level 2">100</td><td data-l="level 3">100</td><td data-l="level 4">96</td><td data-l="frogs lost">48</td></tr>
-      <tr><td>After round 3</td><td data-l="games">100</td><td data-l="level 1">100</td><td data-l="level 2">100</td><td data-l="level 3">100</td><td data-l="level 4">99</td><td data-l="frogs lost">31</td></tr>
-      <tr><td>The same agent, more practice games</td><td data-l="games">200</td><td data-l="level 1">200</td><td data-l="level 2">200</td><td data-l="level 3">200</td><td data-l="level 4">199</td><td data-l="frogs lost">58</td></tr>
-      <tr><td><b>The same agent, final test</b></td><td data-l="games">100</td><td data-l="level 1"><b>100</b></td><td data-l="level 2"><b>100</b></td><td data-l="level 3"><b>100</b></td><td data-l="level 4"><b>99</b></td><td data-l="frogs lost">36</td></tr>
+      <tr><td>1 to 4</td><td data-l="games that reached it">100</td><td data-l="games that cleared it">100</td><td data-l="frogs lost">10</td></tr>
+      <tr><td>5</td><td data-l="games that reached it">100</td><td data-l="games that cleared it">100</td><td data-l="frogs lost">21</td></tr>
+      <tr><td>6 to 9</td><td data-l="games that reached it">100</td><td data-l="games that cleared it">100</td><td data-l="frogs lost">11</td></tr>
+      <tr><td>10</td><td data-l="games that reached it">100</td><td data-l="games that cleared it">88</td><td data-l="frogs lost">92</td></tr>
+      <tr><td>11 to 14</td><td data-l="games that reached it">88</td><td data-l="games that cleared it">86</td><td data-l="frogs lost">16</td></tr>
+      <tr><td><b>15</b></td><td data-l="games that reached it">86</td><td data-l="games that cleared it"><b>70</b></td><td data-l="frogs lost">53</td></tr>
     </tbody>
   </table>
-  <p class="note">Games that cleared each level. In a correction round the copy played about 80% of 100 games while the planner said what it should have done. A fault in the planner was mended before round 1 was learned, so not all of that step is the round's.</p>
-  <h3>Played to game over</h3>
-  <p>In 40 games with no level limit, 35 ended on level 5. The median is 5, the best 10 (two games) and the lowest 4. The average score was 19,265 and the best 36,800. Of the 124 frogs lost, 98 were lost on level 5: 45 to traffic, 27 out of time, 22 to the water and 4 in other ways.</p>
-  <p>The agent learned from games that stop after level 4, so it had never seen the fifth lane layout. That layout is the trouble, together with the lane speeds most games have by then. With the level and the speeds written into memory, it cleared level 5 in 0 of 10 games at those speeds and in 8 of 10 at the speeds a game starts with. At those same later speeds it cleared level 6 in 10 of 10 and level 9 in 9 of 10. The next step is to record and correct games past level 4. That has not been tried.</p>
-  <h3>One of the two games that reached level 10</h3>
+  <p class="note">The final test, by level. Where a row holds several levels, it counts games that reached the first and cleared the last.</p>
+  <h3>What the agent sees</h3>
+  <p>The agent copied a planner that reads the game's memory. It plays from a view made from that memory, not from the screen. No reinforcement learning was used.</p>
+  <p>The view looks ahead by the game's fixed rules, as a planner does. It says where each hop lands and how long the frog can stay there. New in this agent, it also says how good things look 1.7 seconds after waiting or after each hop. Before, a hop could be safe to land and still leave no good way on, and the view did not show it.</p>
+  <p>It holds no luck still to come: not when a snake or the otter will appear, nor which bay the next crocodile or fly will take. It does know things a player cannot see exactly: when the turtles will dive, when each lane moves next and where a snake on a log will turn. It also knows of a crocodile in a bay that is no longer drawn after a frog dies.</p>
+  <h3>What still goes wrong</h3>
+  <p>Levels 5, 10 and 15 share the same lane layout, and they cost 166 of the 203 frogs lost. Level 10 costs the most, 92. On those three levels 82 frogs were lost to the water and 46 to traffic.</p>
+  <p>Of the 30 games that did not clear level 15, 16 ended on level 15, 12 on level 10 and one each on levels 12 and 13.</p>
+  <h3>One game from the final test</h3>
   <ul class="shots">
-    <li><img width="224" height="256" alt="Frogger screenshot: level 3, with the frog on a log and an otter in the water right behind it, a crocodile in the top row and a snake on the middle strip" src="img/frogger-agent-otter.png"><b>Level 3, an otter</b><span>The otter is right behind the log. The frog got away.</span></li>
-    <li><img width="224" height="256" alt="Frogger screenshot: level 5, with the frog on a pair of turtles, an otter just to the right, a snake on the log below and no spare frogs left" src="img/frogger-agent-level-5.png"><b>Level 5, the last frog</b><span>Two frogs are lost, and an otter and a snake are close. It cleared the level.</span></li>
-    <li><img width="224" height="256" alt="Frogger screenshot: level 8, with the frog on the middle strip just behind two snakes, and the pink lady frog on a log" src="img/frogger-agent-level-8.png"><b>Level 8, two snakes</b><span>They move away to the right while the frog waits behind them.</span></li>
-    <li><img width="224" height="256" alt="Frogger screenshot: level 10, with the frog carrying the lady frog on the crocodile's back, no time left and a crocodile in the second bay" src="img/frogger-agent-level-10.png"><b>Level 10, out of time</b><span>The last frog, one row from home on a crocodile's back.</span></li>
+    <li><img width="224" height="256" alt="Frogger screenshot: level 10, with the frog on a crocodile's back, another crocodile in the first bay, a snake on a log, one on the middle strip and an otter" src="img/frogger-ahead-level-10.png"><b>Level 10, a ride</b><span>The frog rides on the crocodile's back, away from its mouth.</span></li>
+    <li><img width="224" height="256" alt="Frogger screenshot: level 10, with a skull and crossbones on the road at the left edge, where a car hit the frog, and three frogs home" src="img/frogger-ahead-lost-frog.png"><b>Level 10, a lost frog</b><span>A car hit it at the left edge. From here on the game was played with the last frog.</span></li>
+    <li><img width="224" height="256" alt="Frogger screenshot: level 15, with the frog on a long log behind a snake, a fly in the second bay, one frog home, the pink lady frog on the log below and an otter at the left edge" src="img/frogger-ahead-level-15.png"><b>Level 15, the last frog</b><span>A snake is ahead on the same log. The fly in the second bay pays extra.</span></li>
+    <li><img width="224" height="256" alt="Frogger screenshot: level 15, with four frogs home and the last one on a crocodile's back, just left of the open second bay" src="img/frogger-ahead-last-bay.png"><b>Level 15, one bay left</b><span>The frog got home from here, and the level was clear.</span></li>
   </ul>
-  <p class="note">The agent on practice seed 68327, with 36,800 points.</p>
+  <p class="note">The agent on test seed 78003, replayed from its recording. It lost frogs on levels 5, 6 and 10 and cleared level 15 with 62,550 points.</p>
+  <h3>How much the new view helped</h3>
+  <table>
+    <thead><tr><th>agent</th><th>games</th><th>level 5</th><th>level 10</th><th>level 15</th><th>frogs lost</th></tr></thead>
+    <tbody>
+      <tr><td>The agent before it</td><td data-l="games">50</td><td data-l="level 5">48</td><td data-l="level 10">35</td><td data-l="level 15">24</td><td data-l="frogs lost">148</td></tr>
+      <tr><td>This agent, the same games</td><td data-l="games">50</td><td data-l="level 5">50</td><td data-l="level 10">45</td><td data-l="level 15">39</td><td data-l="frogs lost">92</td></tr>
+      <tr><td>This agent, more practice games</td><td data-l="games">200</td><td data-l="level 5">199</td><td data-l="level 10">167</td><td data-l="level 15">145</td><td data-l="frogs lost">406</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Practice games that cleared each level, stopped after level 15. Both agents learned from the same recorded games, but the one before could not see 1.7 seconds past a hop. The 50 games also chose this agent over a sister that cleared level 15 in 38. Two steps planned beforehand were left out to save time, not because of a result: the agent before it on the 200 games, and a correction round with the new view.</p>
+  <h3>The first agent</h3>
+  <p>The first agent learned from games that stop after level 4. In its own final test, also stopped there, it cleared levels 1 to 3 in 100 of 100 games and level 4 in 99. In 40 other games played to game over, 35 ended on level 5 and the best reached level 10. It had never seen the lane layout of level 5.</p>
 </div></section>
 
 <section class="band"><div class="in">
@@ -91,7 +106,7 @@
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/frogger.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level and time, the frog and its hops, every car, log and turtle with its lane's speed, the crocodiles, snakes, otter, fly and lady frog, and the five bays.</p>
     <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scores 19.5 ± 2.1 over 20 games and never leaves the road.</p>
-    <p>There is also a view made for Frogger, like the ones for Pac-Man and Donkey Kong: the frog, what each hop would do, the lanes around it and the home bays. A step can last until the frog can hop again, so an agent decides once per hop.</p>
+    <p>There is also a view made for Frogger, like the ones for Pac-Man and Donkey Kong: the frog, what each hop would do, the lanes around it and the home bays. A second one, which the agent uses, adds what waiting and each hop lead to. A step can last until the frog can hop again, so an agent decides once per hop.</p>
     <p>A planner works out where every lane will be and the chance to get home from every place and time. On 100 games played to the end of level 4, with repeated moves and a random start delay, it cleared all four levels in every game and lost 7 frogs for 2,000 brought home. It reads the game's memory, so this is a teacher's result, not an agent's.</p>
     <h3>Known gaps</h3>
     <p>The game does not read the stick while the frog is under a filled bay. The planner first counted such a press as waiting, and the first copy learned to press there. That is mended.</p>

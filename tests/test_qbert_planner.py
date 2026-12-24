@@ -364,6 +364,7 @@ def _plan_games():
 
 SETTINGS = {"policy": None, "policy_share": 0.0, "hide_luck": False, "maze_view": "maze"}
 SETTINGS |= dict.fromkeys(("barrel_level", "elevator_level", "conveyor_level"))
+SETTINGS |= {"stop_after_level": 4, "keep_lives": False}
 
 
 @needs_rom

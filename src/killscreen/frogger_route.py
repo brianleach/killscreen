@@ -59,6 +59,8 @@ LANES = (
     Lane("car", 13, -1, 18, 5),
 )
 LANE_AT = {lane.row: lane for lane in LANES}
+LANE_ROWS = np.array([lane.row for lane in LANES])
+ON_RIVER = np.array([lane.row in RIVER for lane in LANES])
 # An object covers frog x from `x - reach - width + 1` to `x - reach`.
 RIVER_REACH, ROAD_REACH = 12, 3
 # A snake moves every 4 frames, from level 6 every 8: 2 pixels on the strip, 1 along a long log,
@@ -148,39 +150,13 @@ def shifts(state: State, lane: Lane, frames: int) -> np.ndarray:
     return lane.way * np.cumsum(moves)
 
 
-class Forecast:
-    """The board for `frames` frames after a state. Frame 1 is the next one."""
+class Creatures:
+    """The snakes and the otter on the board now, for `frames` frames after a state."""
 
-    def __init__(self, state: State, frames: int) -> None:
-        self.state, self.frames = state, frames
-        self.shift = {lane.row: shifts(state, lane, frames) for lane in LANES}
-        self.drift = np.zeros((frames + 1, 16), dtype=np.int64)
-        # safe[t, row, x]: no car hits, or something carries, a frog there in frame t. The game
-        # checks twice; on the road the second check, for a frog between two rows, reaches further.
-        self.safe = np.ones((frames + 1, 17, 256), dtype=bool)
-        self.safe_between = np.ones((frames + 1, 17, 256), dtype=bool)
-        times = np.arange(frames + 1)
-        xs = np.arange(256)
-        for lane in LANES:
-            shift = self.shift[lane.row]
-            self.drift[1:, lane.row] = np.diff(shift)
-            river = lane.row in RIVER
-            # The frog is checked against the lane before it moves in that frame.
-            before = (xs - np.concatenate(([0], shift[:-1]))[:, None]) % 256
-            there = objects(state, lane)
-            for table, reach in (
-                (self.safe, RIVER_REACH if river else ROAD_REACH),
-                (self.safe_between, RIVER_REACH),
-            ):
-                covered = _covered(there, reach, lane.width)[before]
-                if lane.name in DIVES:
-                    steps, first, last = DIVES[lane.name]
-                    clock = (state[f"{lane.name}_clock"] + steps * times) % 256
-                    down = (clock >= first) & (clock < last)
-                    covered[down] = _covered(there[:-1], reach, lane.width)[before[down]]
-                table[:, lane.row] = covered if river else ~covered
-        self._river_crocodile()
-        # bitten[t, row, x]: a snake or an otter on the board now gets a frog resting there.
+    def __init__(self, state: State, shift: dict[int, np.ndarray], frames: int) -> None:
+        """`shift` says how far each row's lane has moved after each frame."""
+        self.state, self.shift, self.frames = state, shift, frames
+        # bitten[t, row, x]: one of them gets a frog resting there.
         self.bitten = np.zeros((frames + 1, 16, 256), dtype=bool)
         # Each one's x at every frame, or GONE, and whether it faces right.
         self.creatures: dict[str, tuple[np.ndarray, np.ndarray]] = {}
@@ -271,6 +247,39 @@ class Forecast:
                 return False
         return True
 
+
+class Forecast(Creatures):
+    """The board for `frames` frames after a state. Frame 1 is the next one."""
+
+    def __init__(self, state: State, frames: int) -> None:
+        super().__init__(state, {lane.row: shifts(state, lane, frames) for lane in LANES}, frames)
+        self.drift = np.zeros((frames + 1, 16), dtype=np.int64)
+        # safe[t, row, x]: no car hits, or something carries, a frog there in frame t. The game
+        # checks twice; on the road the second check, for a frog between two rows, reaches further.
+        self.safe = np.ones((frames + 1, 17, 256), dtype=bool)
+        self.safe_between = np.ones((frames + 1, 17, 256), dtype=bool)
+        shift = np.stack([self.shift[lane.row] for lane in LANES], axis=1)
+        self.drift[1:, LANE_ROWS] = shift[1:] - shift[:-1]
+        # Each lane as it is now, whole and without its last group, which may be under water.
+        covered = np.zeros((len(LANES), 2, 256), dtype=bool)
+        down = np.zeros(shift.shape, dtype=np.int64)
+        for i, lane in enumerate(LANES):
+            there = objects(state, lane)
+            covered[i, 0] = _covered(there, lane.width)
+            if lane.name in DIVES:
+                covered[i, 1] = _covered(there[:-1], lane.width)
+                steps, first, last = DIVES[lane.name]
+                clock = (state[f"{lane.name}_clock"] + steps * np.arange(frames + 1)) % 256
+                down[:, i] = (clock >= first) & (clock < last)
+        # The frog is checked against the lane before it moves in that frame.
+        before = np.zeros_like(shift)
+        before[1:] = shift[:-1]
+        turned, lanes = turns(covered), np.arange(len(LANES))
+        for table, road_reach in ((self.safe, ROAD_REACH), (self.safe_between, RIVER_REACH)):
+            reach = np.where(ON_RIVER, RIVER_REACH, road_reach)
+            table[:, LANE_ROWS] = turned[lanes, down, (reach - before) % 256] ^ ~ON_RIVER[:, None]
+        self._river_crocodile()
+
     def _river_crocodile(self) -> None:
         """Frames when the first top log has a mouth, and the x a frog must not have then."""
         state = self.state
@@ -284,6 +293,7 @@ class Forecast:
         else:
             there = (state["river_crocodile"] > 0) | (passes > 0)
         away = nose[:, None] - np.arange(256)
+        self.crocodile = there
         self.mouth = there[:, None] & (away >= 0) & (away < 40) & (nose[:, None] >= 32)
 
     def objects(self, lane: Lane, frame: int) -> list[int]:
@@ -291,26 +301,50 @@ class Forecast:
         return [int(x + self.shift[lane.row][frame]) % 256 for x in objects(self.state, lane)]
 
     def bay_open(self, frame: int, bay: int) -> float:
-        """The chance that a frog who reaches the bay in that frame gets home."""
-        state = self.state
+        return bay_open(self.state, frame, bay)
+
+
+def bay_open(state: State, frame: int, bay: int) -> float:
+    """The chance that a frog who reaches the bay `frame` frames after a state gets home."""
+    if state[f"home_{bay}_filled"]:
+        return 0.0
+    if state["level"] % 2:
+        return 1.0
+    clock = state["bay_clock"] + frame
+    if not CROC_BITES <= clock % 256 < CROC_LEAVES:
+        return 1.0
+    if clock < 256:
+        return float(state["bay_crocodile"] != bay + 1)
+    return 1 - 1 / (BAYS + 1)  # the next one's bay, or none, is as good as random
+
+
+def bays_open(state: State, frames: int) -> np.ndarray:
+    """bay_open for every bay and for 0 to `frames` - 1 frames after a state."""
+    clock = state["bay_clock"] + np.arange(frames)
+    bites = (clock % 256 >= CROC_BITES) & (clock % 256 < CROC_LEAVES) & (state["level"] % 2 == 0)
+    now = clock < 256
+    chances = np.ones((BAYS, frames))
+    for bay in range(BAYS):
+        chances[bay, bites & ~now] = 1 - 1 / (BAYS + 1)
+        if state["bay_crocodile"] == bay + 1:
+            chances[bay, bites & now] = 0
         if state[f"home_{bay}_filled"]:
-            return 0.0
-        if state["level"] % 2:
-            return 1.0
-        clock = state["bay_clock"] + frame
-        if not CROC_BITES <= clock % 256 < CROC_LEAVES:
-            return 1.0
-        if clock < 256:
-            return float(state["bay_crocodile"] != bay + 1)
-        return 1 - 1 / (BAYS + 1)  # the next one's bay, or none, is as good as random
+            chances[bay] = 0
+    return chances
 
 
-def _covered(there: list[int], reach: int, width: int) -> np.ndarray:
-    xs = np.arange(256)
-    covered = np.zeros(256, dtype=bool)
-    for x in there:
-        covered |= (x - reach - xs) % 256 < width
-    return covered
+def _covered(there: list[int], width: int) -> np.ndarray:
+    """For every x, whether an object lies less than `width` right of there."""
+    return ((np.array(there, dtype=np.int64)[:, None] - np.arange(256)) % 256 < width).any(axis=0)
+
+
+def turns(rows: np.ndarray) -> np.ndarray:
+    """turns(rows)[..., by, x] is rows[..., (by + x) % 256], for `by` from 0 to 256.
+
+    Taking whole rows from it is much faster than looking up each x.
+    """
+    twice = np.concatenate([rows, rows], axis=-1)
+    return np.lib.stride_tricks.sliding_window_view(twice, 256, axis=-1)
 
 
 class Frogs:
@@ -344,7 +378,7 @@ class Frogs:
         top = y < 0x31
         bay, off = np.divmod(x - BAY_X, BAY_APART)
         under_bay = top & (bay >= 0) & (bay < BAYS) & (off < BAY_WIDTH)
-        stuck = under_bay & self.filled[np.clip(bay, 0, BAYS - 1)]
+        stuck = under_bay & self.filled.take(bay, mode="clip")
         inside = top & (y < IN_BAY)
         home = inside & under_bay & ~stuck
         dead |= inside & ~under_bay

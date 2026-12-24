@@ -198,6 +198,8 @@ def test_plan_games_writes_rows_pretrain_can_read(tmp_path, view, values):
         "elevator_level": None,
         "conveyor_level": None,
         "maze_view": view,
+        "keep_lives": False,
+        "stop_after_level": 4,
     }
     plan_games.play(3, game="pacman", out=tmp_path, max_steps=12, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
