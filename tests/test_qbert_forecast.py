@@ -1,8 +1,12 @@
 """Q*bert's chances to live, on boards set by hand."""
 
+from pathlib import Path
+
+import numpy as np
 import pytest
 
 from killscreen.env import resolve_game
+from killscreen.features import QbertView
 from killscreen.qbert_forecast import (
     BALL_X,
     BALL_Y,
@@ -199,3 +203,15 @@ def test_all_the_ways_of_an_enemy_add_up_to_one():
 def test_later_rounds_keep_the_last_time_in_the_air():
     assert (air_frames(1, 16), air_frames(1, 17)) == (44, 26)
     assert air_frames(30, 16) == 23 and len(CUBES) == 28
+
+
+def test_the_values_are_the_same_to_the_last_bit():
+    """240 made-up boards of all rounds and enemies. The values are those of the plain loop over
+    every frame that came first (commit 85ee727). Trained nets depend on them, so a change here
+    means training again. The chances are pinned before the view rounds them to 32 bits."""
+    saved = np.load(Path(__file__).parent / "fixtures" / "qbert_view.npz")
+    keys, view = saved["keys"].tolist(), QbertView()
+    for row, numbers in enumerate(saved["states"].tolist()):
+        state = dict(zip(keys, numbers, strict=True))
+        assert np.array(chances(state)).tobytes() == saved["chances"][row].tobytes(), f"row {row}"
+        assert view.observe(state).tobytes() == saved["values"][row].tobytes(), f"row {row}"

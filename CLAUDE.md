@@ -744,7 +744,9 @@ Verified API details (0.289):
   by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
   the bottom row were followed as well (after: 3 of 832 in the air, 9 of 491 standing), but 154 of 773 side walkers in the
   air were: their two hops start alike and they turn back at the edges. A view takes about
-  10 ms of CPU.
+  3.5 ms of CPU (10.9 before December 23, over the same 102,096 recorded states, all with the same
+  values). The paths' chances must be added one after the other: rounding depends on the order.
+  `tests/fixtures/qbert_view.npz` pins the values to the last bit on made-up states.
 - `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
   have shown of the other enemies, Coily by his rule), weighs the chance of living when
   actions stick, and plays only the best plan in MAME, without sticky actions. A landing must
