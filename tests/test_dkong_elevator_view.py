@@ -4,8 +4,14 @@ import numpy as np
 import pytest
 from test_dkong_elevator_route import _ride, _state
 
+from killscreen.dkong_elevator_crossing import Crossing
 from killscreen.dkong_elevator_route import DOWN_X, LADDERS, LEDGES, UP_X
-from killscreen.dkong_elevator_view import PARTS, ElevatorView, elevator_feature_count
+from killscreen.dkong_elevator_view import (
+    PARTS,
+    ElevatorView,
+    elevator_feature_count,
+    elevator_feature_counts,
+)
 from killscreen.dkong_rivet_route import MOVES
 from killscreen.env import KillscreenEnv
 
@@ -28,7 +34,8 @@ def _near(values):
 
 
 def test_each_part_is_as_wide_as_it_says():
-    assert elevator_feature_count() == 208
+    # The kept elevator net reads the first 208.
+    assert elevator_feature_counts() == [52, 62, 96, 146, 174, 190, 208, 223]
     springs = [(3, 80, 0), (60, 70, 5), (120, 62, 8), (180, 70, 4), (203, 150, 0)]
     for state in (
         _state(100, 128, fires=[(80, 128), (227, 120)], springs=springs),
@@ -37,7 +44,7 @@ def test_each_part_is_as_wide_as_it_says():
         _ride(122, 130),
     ):
         view = ElevatorView()
-        assert view.observe(state, "noop").shape == (208,)
+        assert view.observe(state, "noop").shape == (223,)
         for name, width in PARTS:
             assert len(getattr(view, f"_{name}")()) == width
 
@@ -125,6 +132,26 @@ def test_the_view_holds_the_plain_ways_moves():
     route = _see(_state(82, 128, fires=[(103, 128)]), fire)["route"]
     assert route[2:10].tolist() == [float(move == "jump_right") for move in MOVES]
     assert route[10:].tolist() == [float(move == "right") for move in MOVES]
+
+
+def test_the_view_shows_what_each_move_over_the_top_ledge_is_worth():
+    top = _state(179, 112, springs=[(60, 74, 2), (180, 74, 2)], level=4)
+    worths = list(Crossing().worths(top, "right").values())
+    seen = _see(top, last="right")["crossing"]
+    assert seen[:5].tolist() == _near(worths)
+    off = [max(worths) - worth for worth in worths]
+    assert seen[5:].tolist() == _near(
+        [min(o / 0.1, 1) for o in off] + [min(o / 0.01, 1) for o in off]
+    )
+    assert not _see(top | {"level": 3})["crossing"].any()
+
+
+def test_the_view_forgets_where_on_the_crossing_mario_was():
+    rung = _state(179, 110, springs=[(60, 74, 2)], level=4, mario_on_ladder=1)
+    view = ElevatorView()
+    view.observe(rung, "up")
+    view.observe(rung | {"mario_alive": 0}, "up")
+    assert np.array_equal(view.observe(rung, "up"), ElevatorView().observe(rung, "up"))
 
 
 @pytest.mark.parametrize("change", [{"screen": 4}, {"mario_alive": 0}, {"step": 0x0D}])

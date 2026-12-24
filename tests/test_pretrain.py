@@ -564,6 +564,25 @@ def test_resume_works_for_maze_examples_and_refuses_a_pixel_checkpoint(tmp_path,
         _pretrain(monkeypatch, tmp_path, tmp_path / "pixels.pt")
 
 
+def test_an_elevator_net_of_fewer_values_is_widened_and_then_plays_the_same(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    for name in ("a", "b"):
+        _dkong_game(tmp_path / "games" / name, ELEVATORS, [2] * 7)
+        np.save(tmp_path / "games" / name / "held.npy", np.zeros(7, dtype=np.int64))
+    extra = ["--game", "dkong", "--elevator-screen"]
+    kind = {"obs_mode": "elevators", "ram_dim": 0}
+    start = _checkpoint(tmp_path / "start.pt", "area", kind | {"obs_shape": [208]}, n_actions=8)
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=0, extra=extra)
+    saved, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert meta["obs_shape"] == [elevator_feature_count()]
+    seen = torch.rand(3, elevator_feature_count())
+    assert torch.allclose(saved.actor(seen), start.actor(seen[:, :208]), atol=1e-6)
+    _checkpoint(tmp_path / "odd.pt", "area", kind | {"obs_shape": [200]}, n_actions=8)
+    with pytest.raises(SystemExit, match="obs_shape"):
+        _pretrain(monkeypatch, tmp_path, tmp_path / "odd.pt", updates=0, extra=extra)
+
+
 def test_maze_and_frame_games_cannot_be_mixed(tmp_path, monkeypatch):
     game = resolve_game("pacman")
     _maze_examples(tmp_path / "games", game)
