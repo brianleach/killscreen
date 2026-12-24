@@ -16,7 +16,7 @@ from killscreen.frogger_ahead import (
     frogger_view_size,
 )
 from killscreen.frogger_planner import Table
-from killscreen.frogger_route import LANES, speed
+from killscreen.frogger_route import LANE_AT, LANES, speed
 from killscreen.frogger_view import FROG, HOPPING, WAITING, FroggerView, frogger_feature_count
 
 needs_roms = pytest.mark.skipif(
@@ -139,6 +139,31 @@ def test_a_bay_filled_since_changes_what_is_kept():
     state |= {"home_1_filled": 1}
     after = kept.values(state, "noop")
     assert after == Ahead().values(state, "noop") and after["up"] < before["up"]
+
+
+@pytest.mark.parametrize(
+    ("frog", "before", "since"),
+    [
+        ((28, 3), {}, {"river_crocodile": 1}),
+        ((40, 7), {"threes_clock": 40}, {"threes_clock": 140}),
+    ],
+)
+def test_a_crocodile_or_a_dive_the_lanes_do_not_show_changes_what_is_kept(frog, before, since):
+    kept, state = Ahead(), full(frog, level=3, **before)
+    kept.values(state, "noop")
+    state = later(state, 10) | since
+    assert kept.values(state, "noop") == Ahead().values(state, "noop")
+
+
+def test_a_snake_is_placed_by_the_lanes_as_they_run_from_now():
+    # Its log moves every third frame, so 10 frames on the log is at another point of that beat.
+    kept, state = Ahead(), full((16, 6), level=3, **rate(5, 1, every=3)) | LOG_SNAKE
+    kept.values(state, "noop")
+    board_then = kept.board
+    moved = {f"log_long_{i}_x": x + 3 * LANE_AT[5].way for i, x in enumerate(RIVER["log_long"])}
+    state = later(state, 10) | moved | rate(5, 1, every=3, wait=2)
+    assert kept.values(state, "noop") == Ahead().values(state, "noop")
+    assert kept.board is board_then
 
 
 def test_the_values_are_those_the_trained_nets_were_given():
