@@ -809,7 +809,7 @@ Verified API details (0.289):
   action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
   of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
   as nothing held. It is zeros while no frog is
-  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  in play and takes about 2 ms, most of it for the hops. Checkpoints depend on the meaning and
   order of its values.
 - The view holds no luck still to come. It looks 90 frames ahead by fixed rules and reads none of
   the random numbers, the countdowns or `bay_next`; a snake or otter is in it only once it is on
@@ -868,10 +868,13 @@ Verified API details (0.289):
   noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
   off the best, in tenths of a chance and at most 1. It is the planner's table with a short look and the same
   rules, so no luck to come is in it. In 1,497 rows of 2 recorded games it was within 0.02 of
-  `Table(state, 0.25, 100)` in all but 1. A step takes 7.4 ms on average, 5.6 in the median, 21 at the 99th percentile.
+  `Table(state, 0.25, 100)` in all but 1. A row of recorded games takes about 7.8 ms of
+  CPU on a busy machine (median 5.9, 99th percentile 27), where the first version took 16.7 there and 7.4 on a quieter one.
 - `Ahead` keeps where hops end from one state to the next while `_found` says the lanes run as forecast. That
-  must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. `_found`
-  compares the lanes, speeds, clocks and river crocodile, so anything new that `Forecast` depends on must go
+  must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. What it keeps
+  is 18 MB per env and does not grow. `tests/fixtures/frogger_ahead.npz` pins the view to the last bit on
+  made-up states. `_found`
+  compares the lanes, speeds, clocks, filled bays and river crocodile, so anything new that `Forecast` depends on must go
   in there too. Bites are worked out anew for every state.
 - On recorded games of older copies, at 2% false alarms, the new values flagged a bad move two or more decisions
   before the loss for 54 of 58 lost frogs, the old view for 38 (seeds that chose nothing). The planner's scores

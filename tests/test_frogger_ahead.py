@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -84,6 +85,13 @@ def test_an_otter_makes_a_hop_towards_it_worth_less():
     assert seen["left"] < alone["left"] - 0.3
 
 
+def test_a_hop_into_a_bay_is_not_bitten():
+    # As the first version had it: an otter around him gets a frog who stays, not one who gets home.
+    state = board((120, 3), lanes={"log_top": [150]}, level=3, **rate(3, 0)) | OTTER
+    found = Ahead().values(state | {"otter_x": 110, "otter_y": 0x30}, "noop")
+    assert found["noop"] == 0 and found["up"] == pytest.approx(1 - STICKY, abs=1e-3)
+
+
 def test_little_time_left_counts():
     state = full((128, 14), time_left=2)
     assert Ahead().values(state, "noop") == pytest.approx(table(state), abs=1e-3)
@@ -114,7 +122,7 @@ def test_what_is_kept_between_states_changes_no_value():
     kept, state = Ahead(), full((128, 9))
     kept.values(state, "noop")
     board_then = kept.board
-    for change in ({}, {"home_2_filled": 1}, {"frog_y": 5 * 16}, {"time_left": 40}):
+    for change in ({}, {"frog_y": 5 * 16}, {"time_left": 40}):
         state = later(state, 10) | change
         assert kept.values(state, "noop") == Ahead().values(state, "noop")
     assert kept.board is board_then
@@ -122,6 +130,28 @@ def test_what_is_kept_between_states_changes_no_value():
     state = later(state, 5) | rate(6, 3)
     assert kept.values(state, "noop") == Ahead().values(state, "noop")
     assert kept.board is not board_then
+
+
+def test_a_bay_filled_since_changes_what_is_kept():
+    state = board((72, 3), lanes={"log_top": [100]}, **rate(3, 0))
+    kept = Ahead()
+    before = kept.values(state, "noop")
+    state |= {"home_1_filled": 1}
+    after = kept.values(state, "noop")
+    assert after == Ahead().values(state, "noop") and after["up"] < before["up"]
+
+
+def test_the_values_are_those_the_trained_nets_were_given():
+    """40 short made-up games on levels 0 to 255 with snakes, the otter, crocodiles, dives and
+    filled bays. The values are those of the first version (commit 0b0fe11). Trained nets depend
+    on them, so a change here means training again."""
+    saved = np.load(Path(__file__).parent / "fixtures" / "frogger_ahead.npz")
+    keys = saved["keys"].tolist()
+    for row, (state, held) in enumerate(zip(saved["states"].tolist(), saved["held"], strict=True)):
+        if saved["first"][row]:
+            view = FroggerAheadView()
+        seen = view.observe(dict(zip(keys, state, strict=True)), str(held))
+        assert seen.tobytes() == saved["values"][row].tobytes(), f"row {row}"
 
 
 def test_the_view_ends_with_what_each_move_leads_to():
