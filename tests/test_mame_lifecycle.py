@@ -59,3 +59,16 @@ def test_mame_exits_when_the_python_side_goes_away(tmp_path):
         os.close(bridge._req_fd)
         bridge._req_fd = None
         assert bridge._proc.wait(timeout=10) == 0
+
+
+def test_a_bridge_that_does_not_draw_refuses_to_read_a_picture(tmp_path):
+    for draw, skipped in ((True, "0"), (False, "10")):
+        with MameBridge("apexc", rom_path=str(tmp_path), inputs={}, draw=draw) as bridge:
+            args = bridge._proc.args
+            assert args[args.index("-frameskip") + 1] == skipped
+            if draw:
+                assert bridge.step("noop", 1)[1] is not None
+                continue
+            with pytest.raises(MameBridgeError, match="draw=False"):
+                bridge.step("noop", 1)
+            assert bridge.step("noop", 1, pixels=False)[1] is None

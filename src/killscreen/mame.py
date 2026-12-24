@@ -56,6 +56,9 @@ class MameBridge:
 
     With `record` MAME writes the inputs to that file from power-on, for its own -playback. The
     file holds one game: playback makes no soft reset, loads no state and writes no memory.
+
+    With draw=False MAME draws only 2 pictures in 12, which saves time and changes nothing in
+    the game's memory. There is then no picture to read.
     """
 
     def __init__(
@@ -63,6 +66,7 @@ class MameBridge:
         romset: str,
         *,
         rom_path: str | None = None,
+        draw: bool = True,
         inputs: dict[str, tuple[str, str]] | None = None,
         axes: dict[str, tuple[str, str]] | None = None,
         blank_roms: Sequence[BlankRom] = (),
@@ -81,6 +85,7 @@ class MameBridge:
             raise MameBridgeError(
                 "KILLSCREEN_ROM_PATH is not set. Point it at your MAME ROM directory."
             )
+        self.draw = draw
         self.inputs = PACMAN_INPUTS if inputs is None else inputs
         self.axes = axes or {}
         self.blank_roms = tuple(blank_roms)
@@ -172,7 +177,7 @@ class MameBridge:
                     "-nothrottle",
                     "-skip_gameinfo",
                     "-frameskip",
-                    "0",
+                    "0" if self.draw else "10",
                     "-noplugins",
                     "-autoboot_script",
                     str(BRIDGE_LUA),
@@ -379,6 +384,8 @@ class MameBridge:
         orientation, or None when pixels=False. Range bytes come from a
         contiguous read of (address, length) main-CPU bytes, or None.
         """
+        if pixels and not self.draw:
+            raise MameBridgeError("no pixels to read: this MAME was started with draw=False")
         spec = self._spec(reads) or "-"
         range_spec = f"{range_read[0]:x}:{range_read[1]:x}" if range_read else "-"
         self._send(f"STEP {action} {frames} {spec} {range_spec} {1 if pixels else 0}")
