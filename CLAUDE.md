@@ -566,7 +566,8 @@ Verified API details (0.289):
   frames, and no fireball is straight above or below Mario. Its `scores` are in frames left
   (a death below -4000, a clear up to 4000), not the barrel planner's pixels. The prototype with the same moves cleared the screen in 42 of the 43 games that
   reached it on seeds 100250-100299, 39 without losing a life there. Like the barrel planner it
-  sees the game's random number.
+  sees the game's random number unless `sees_luck=False` (`plan_games.py --hide-luck`). Its tries
+  run in MAME, so fireballs have their real speed; the distances in `STYLES` date from level 1.
 - `killscreen.dkong_rivet_forecast` plays the measured fireball rules 96 frames ahead with odds
   and gives the chance that each plan in `PLANS` meets one. Over 2,011 recorded sideways jumps
   it expected 113 deaths and 114 came (every fourth of 1,192 recorded games; over all of them, 8,388
@@ -584,6 +585,27 @@ Verified API details (0.289):
   moved to the odds at the real speed) failed its stop check: at 1.0M steps 74, 95 and 208 lives
   lost, at 0.5M 63, 92 and 220. Level 1 got worse beyond chance and nothing got better, so
   it was stopped at about 1.3M steps. Rules and results: `data/tools/dkrivets4/`.
+- A net of its own for the rivets from level 2 up (Dec 24, 2026): `data/nets/dkong_later_rivets.pt` in
+  the `killscreen-dkrivets4` worktree (sha256 28f1f82a...), step 5,995,520 of `later_rivets`: PPO on levels
+  2 and 3 alone, from `rivets3_best.pt` widened to 431, lr 3e-5 falling to 0. One life from `start_at` on
+  404000-404399, which chose nothing: 270 and 176 of 400 cleared on levels 2 and 3 against 251 and
+  149 for `rivets3_best.pt`. Together that is 5.8 points more (standard error 2.3, p 0.015); level 2 alone (4.8,
+  3.3) is within chance. At 1M steps it had 203 of 400 against 183 (402000-402199; 12 more asked).
+  Checkpoints from 1M to 5M were level (208 to 219 of 400 on 403000-403199), the last had 229.
+- In 200 full games (406100-406299, practice) it made every screen up to level 2's rivets the same
+  as without it. There 164 of 174 cleared against 162, with 64 lives lost against 92 (0.14 fewer a game, se
+  0.065). Level 3's rivets: 53 of 89 against 49 of 80, lives lost 78 and 79. So level 3 is cleared in 53
+  games against 49, which is within chance (39 games against 35 went only one way).
+- The rivet planner without the luck is no teacher there: with one life on 400100-400199 it cleared 62
+  and 30 of 100 on levels 2 and 3, `rivets3_best.pt` 68 and 37 on the same starts. Nothing was copied.
+- The rivets begin the same in full games and from `start_at`: difficulty 1, 2 and 3 and bonus 50, 60
+  and 70 on levels 1 to 3, no fireball out (40, 35 and 19 arrivals in games 400000-400039).
+- `+later_rivets` at the end of a joined mode (`join_nets.py --later-rivets`) gives the rivets from level
+  2 up to a second rivet net, with the last turn. It gets the array the first one gets:
+  `RivetView` counts the steps it sees, so do not call it twice.
+- `RivetScreen` draws its starts (not the env's own near deaths) by level and rivets left, in
+  proportion to the share of recent episodes from that group that lost the life, at least `FLOOR`.
+  What this did for the later net was not measured apart.
 - `train_ppo.py` on a crowded CPU: a minibatch took 134 ms with `OMP_NUM_THREADS=4` and 12 with 1.
 - `obs_mode="rivets"` (`killscreen.dkong_rivet_view`, 431 values) is zeros whenever Mario is not
   in play on that screen. Add values only as a new entry at the end of `PARTS`: a joined
