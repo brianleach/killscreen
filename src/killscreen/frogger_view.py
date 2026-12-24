@@ -112,14 +112,13 @@ class FroggerView:
         x, y = state["frog_x"], state["frog_y"] & ~15
         stay = _stay(board, 0, x, y)
         values = [stay / SOON, float(stay > BEAT)]
-        ways = np.array(list(HOPS.values()))
-        starts = []
-        for late in (0, BEAT):
-            waited = x + (int(board.shift[y >> 4][late]) if y >> 4 in RIVER else 0)
-            frogs = Frogs(board, late, np.full(4, waited), np.full(4, y), ways)
-            for frame in range(1, HOP + 1):
-                frogs.step(frame <= BEAT + 1)
-            starts.append((late, frogs, _landings(frogs)))
+        # Four frogs who hop now, then four who first wait a step.
+        late = np.repeat([0, BEAT], 4)
+        waited = x + (board.shift[y >> 4][late] if y >> 4 in RIVER else late * 0)
+        frogs = Frogs(board, late, waited, np.full(8, y), np.tile(list(HOPS.values()), (2, 1)))
+        for frame in range(1, HOP + 1):
+            frogs.step(frame <= BEAT + 1)
+        landings = _landings(frogs)
         for i, name in enumerate(NAMES):
             can = {"left": x >= LEFT_LIMIT, "right": x < RIGHT_LIMIT, "down": y >> 4 < START}
             # A stick held on does nothing only once the game has taken a hop from it: a press
@@ -127,14 +126,14 @@ class FroggerView:
             spent = name == held and state[f"held_{name}"] > 0
             values.append(float(can.get(name, True) and not spent))
             home = 0.0
-            for late, frogs, landings in starts:
+            for frog in (i, i + 4):
                 length = 0
-                if frogs.bay[i] >= 0:
-                    chance = board.bay_open(int(frogs.when[i]), int(frogs.bay[i]))
+                if frogs.bay[frog] >= 0:
+                    chance = board.bay_open(int(frogs.when[frog]), int(frogs.bay[frog]))
                     length = SOON if chance == 1 else 0
                     home = max(home, chance)
-                elif i in landings and (late == 0 or stay > BEAT):
-                    length = _stay(board, *landings[i])
+                elif frog in landings and (frog < 4 or stay > BEAT):
+                    length = _stay(board, *landings[frog])
                 values += [float(length > 0), length / SOON]
             values.append(home)
         return values
@@ -267,7 +266,7 @@ def _landings(frogs: Frogs) -> dict[int, tuple[int, int, int]]:
     landings = {}
     for beat in range(LATE + 1):
         for i in np.flatnonzero(~frogs.dead & (frogs.bay < 0) & (frogs.left == 0)).tolist():
-            landings.setdefault(i, (frogs.frame, int(frogs.x[i]), int(frogs.y[i])))
+            landings.setdefault(i, (int(frogs.frame[i]), int(frogs.x[i]), int(frogs.y[i])))
         if beat == LATE or not (frogs.on & (frogs.left > 0)).any():
             return landings
         for _ in range(BEAT):

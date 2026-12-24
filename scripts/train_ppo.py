@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -23,17 +24,21 @@ from killscreen.eval import (
     compare_summaries,
     env_settings,
     evaluate_policy,
+    game_counts,
     gate_report,
+    mark_games,
     parse_seeds,
 )
 from killscreen.features import (
     BARREL_VIEWS,
     barrel_feature_count,
     feature_count,
+    qbert_feature_count,
     widens_to,
 )
-from killscreen.frogger_view import frogger_feature_count
+from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.pacman_ahead import ahead_feature_count
+from killscreen.pacman_lives import PacmanLives
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -49,6 +54,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_DIR = ROOT / "checkpoints"
 RUN_DIR = ROOT / "runs"
 REPORT_DIR = ROOT / "reports"
+# The exit code of a run that its --gate-mark ended. A crash gives 1 and a wrong option 2.
+MARK_MISSED = 3
 
 
 def saved_starts(folder: str) -> list[Path]:
@@ -58,7 +65,7 @@ def saved_starts(folder: str) -> list[Path]:
     return found
 
 
-def main() -> None:
+def training_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
     parser.add_argument(
@@ -71,7 +78,8 @@ def main() -> None:
             "maze_ahead",
             *BARREL_VIEWS,
             "rivets",
-            "frogger",
+            *FROGGER_VIEWS,
+            "qbert",
         ],
     )
     parser.add_argument("--frame-skip", type=int, help="default: what the view was made for")
@@ -133,6 +141,13 @@ def main() -> None:
         help="with --starts: share of training episodes that start from a saved machine",
     )
     parser.add_argument(
+        "--near-deaths",
+        type=float,
+        metavar="SHARE",
+        help="Pac-Man: pay for dots, clears and lost lives alone, and start this share of the "
+        "episodes just before lives the env lost",
+    )
+    parser.add_argument(
         "--levels",
         default="1",
         help="with --starts: levels whose barrel screens the whole games play, by turns: 1,1,2,3",
@@ -142,6 +157,13 @@ def main() -> None:
     )
     parser.add_argument(
         "--no-gate", action="store_true", help="save checkpoints without playing gate games"
+    )
+    parser.add_argument(
+        "--gate-mark",
+        nargs=3,
+        metavar=("COUNT", "GAMES", "STEP"),
+        help="end the run at the first gate from STEP on with fewer than GAMES games that reach "
+        f"COUNT, one of {', '.join(game_counts([]))}; the exit code is then {MARK_MISSED}",
     )
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--resume", default=None, help="checkpoint to initialize weights from")
@@ -156,9 +178,11 @@ def main() -> None:
     parser.add_argument("--gate-sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--gate-start-delay-max-frames", type=int, default=30)
     parser.add_argument("--max-eval-steps", type=int, default=6000)
-    args = parser.parse_args()
+    return parser
 
-    obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
+
+def training_env(args: argparse.Namespace) -> dict:
+    """The wrapper and the settings of the training envs, which check_reward.py plays too."""
     game_def = resolve_game(args.game)
     if args.barrel_screen and "mario_x" not in game_def.ram:
         raise SystemExit(f"--barrel-screen is for Donkey Kong, not {game_def.name}")
@@ -166,8 +190,11 @@ def main() -> None:
         raise SystemExit("--obs-mode rivets, --rivet-screen and --barrel-net go together")
     if args.rivet_screen and args.barrel_screen:
         raise SystemExit("train on --barrel-screen or --rivet-screen, not both")
+    if args.near_deaths is not None and "level_substate" not in game_def.ram:
+        raise SystemExit(f"--near-deaths is for Pac-Man, not {game_def.name}")
     wrapper = BarrelScreen if args.barrel_screen else None
-    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
+    if args.near_deaths is not None:
+        wrapper = partial(PacmanLives, start_prob=args.near_deaths)
     if args.rivet_screen:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
         if not arrivals:
@@ -179,14 +206,6 @@ def main() -> None:
             starts=saved_starts(args.starts) if args.starts else [],
             start_prob=args.start_prob,
         )
-        if Path(args.barrel_net).resolve() == champion_path.resolve():
-            # A promoted candidate is a joined checkpoint, which cannot be joined again.
-            raise SystemExit(
-                f"--barrel-net is {champion_path}, which the gate may overwrite: give a copy"
-            )
-        barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
-        if barrel_mode not in BARREL_VIEWS:
-            raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
     if args.starts and not (args.barrel_screen or args.rivet_screen):
         raise SystemExit("--starts needs --barrel-screen or --rivet-screen")
     if args.starts and args.start_prob is None:
@@ -196,6 +215,48 @@ def main() -> None:
         wrapper = partial(
             BarrelStarts, starts=args.starts, start_prob=args.start_prob, levels=levels
         )
+    timing = view_timing(args.obs_mode)
+    if args.frame_skip:
+        timing = timing | {"frame_skip": args.frame_skip}
+    obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
+    return {
+        "wrapper": wrapper,
+        "obs_mode": args.obs_mode,
+        **timing,
+        "stack_frames": args.stack_frames,
+        "obs_size": (obs_h, obs_w),
+        "downscale": args.downscale,
+        "sticky_action_prob": args.sticky_action_prob,
+        "start_delay_max_frames": args.start_delay_max_frames,
+        "practice_prob": args.practice_prob,
+    }
+
+
+def main() -> None:
+    parser = training_parser()
+    args = parser.parse_args()
+    gate_seeds = parse_seeds(args.gate_seeds)
+    if args.gate_mark:
+        if args.no_gate:
+            parser.error("--gate-mark needs the gate games that --no-gate leaves out")
+        count, needed, mark_step = args.gate_mark
+        try:
+            needed, mark_step = mark_games(count, needed, len(gate_seeds)), int(mark_step)
+        except ValueError as error:
+            parser.error(f"--gate-mark: {error}")
+
+    env_kwargs = training_env(args)
+    game_def = resolve_game(args.game)
+    champion_path = CHECKPOINT_DIR / f"{game_def.name}_champion.pt"
+    if args.rivet_screen:
+        if Path(args.barrel_net).resolve() == champion_path.resolve():
+            # A promoted candidate is a joined checkpoint, which cannot be joined again.
+            raise SystemExit(
+                f"--barrel-net is {champion_path}, which the gate may overwrite: give a copy"
+            )
+        barrel_mode = load_checkpoint(args.barrel_net)[1]["obs_mode"]
+        if barrel_mode not in BARREL_VIEWS:
+            raise SystemExit(f"--barrel-net plays from {barrel_mode}, not a barrel view")
     run_name = (
         args.run_name or f"{game_def.name}_{args.obs_mode.replace('+', '_')}_{int(time.time())}"
     )
@@ -204,7 +265,6 @@ def main() -> None:
     log_path = RUN_DIR / run_name / "train.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    gate_seeds = parse_seeds(args.gate_seeds)
 
     config = PPOConfig(
         total_timesteps=args.total_timesteps,
@@ -235,27 +295,27 @@ def main() -> None:
         if mode in BARREL_VIEWS and barrels != [barrel_feature_count(mode, len(game_def.actions))]:
             raise SystemExit(f"{champion_path} plays from an older {mode} view: move it away")
 
-    timing = view_timing(args.obs_mode)
-    if args.frame_skip:
-        timing = timing | {"frame_skip": args.frame_skip}
     run_meta = {
         "game": args.game,
         "obs_mode": args.obs_mode,
-        **timing,
+        "frame_skip": env_kwargs["frame_skip"],
+        "until_ready": env_kwargs["until_ready"],
         "stack_frames": args.stack_frames,
-        "obs_size": [obs_h, obs_w],
+        "obs_size": list(env_kwargs["obs_size"]),
         "downscale": args.downscale,
         "obs_shape": [barrel_feature_count(args.obs_mode, len(game_def.actions))]
         if args.obs_mode in BARREL_VIEWS
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
-        else [frogger_feature_count()]
-        if args.obs_mode == "frogger"
+        else [frogger_view_size(args.obs_mode)]
+        if args.obs_mode in FROGGER_VIEWS
+        else [qbert_feature_count()]
+        if args.obs_mode == "qbert"
         else [feature_count(game_def)]
         if args.obs_mode == "maze"
         else [ahead_feature_count(game_def)]
         if args.obs_mode == "maze_ahead"
-        else [args.stack_frames, obs_h, obs_w],
+        else [args.stack_frames, *env_kwargs["obs_size"]],
         "ram_dim": len(game_def.feature_fields()) if args.obs_mode == "pixels+ram" else 0,
         "n_actions": len(game_def.actions),
     }
@@ -276,7 +336,10 @@ def main() -> None:
         summary["label"] = label
         return summary
 
-    def on_checkpoint(step: int, model, cfg: PPOConfig) -> None:
+    mark_missed = False
+
+    def on_checkpoint(step: int, model, cfg: PPOConfig) -> bool:
+        nonlocal mark_missed
         cand_path = ckpt_dir / f"step_{step:07d}.pt"
         save_checkpoint(str(cand_path), model, cfg, meta=run_meta)
         if args.rivet_screen:
@@ -285,7 +348,7 @@ def main() -> None:
             cand_path = ckpt_dir / f"step_{step:07d}_joined.pt"
             join_checkpoints(nets, str(cand_path))
         if args.no_gate:
-            return
+            return False
         candidate = eval_checkpoint(cand_path, str(cand_path.relative_to(ROOT)))
         champion = None
         champion_label = None
@@ -317,6 +380,13 @@ def main() -> None:
             f"cand level {candidate['mean_highest_level']:.2f} score {candidate['mean_score']:.0f}",
             flush=True,
         )
+        if args.gate_mark and step >= mark_step and candidate[count] < needed:
+            mark_missed = True
+            reason = f"{count} in {candidate[count]} of {len(gate_seeds)} gate games"
+            reason += f", {needed} asked from step {mark_step} on"
+            log_fn({"type": "mark_missed", "step": step, "reason": reason})
+            print(f"[gate step {step}] the run ends here: {reason}", flush=True)
+        return mark_missed
 
     def on_update(step: int, stats: dict) -> None:
         if step % (config.num_steps * args.num_envs * 10) == 0:
@@ -329,19 +399,7 @@ def main() -> None:
             )
 
     def env_fn():
-        return make_vector_env(
-            args.game,
-            num_envs=args.num_envs,
-            wrapper=wrapper,
-            obs_mode=args.obs_mode,
-            **timing,
-            stack_frames=args.stack_frames,
-            obs_size=(obs_h, obs_w),
-            downscale=args.downscale,
-            sticky_action_prob=args.sticky_action_prob,
-            start_delay_max_frames=args.start_delay_max_frames,
-            practice_prob=args.practice_prob,
-        )
+        return make_vector_env(args.game, num_envs=args.num_envs, **env_kwargs)
 
     init_state_dict = None
     if args.resume:
@@ -388,6 +446,8 @@ def main() -> None:
         )
     finally:
         log_file.close()
+    if mark_missed:
+        sys.exit(MARK_MISSED)
 
 
 if __name__ == "__main__":

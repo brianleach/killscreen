@@ -65,6 +65,23 @@ match the default rate over 1,011 Donkey Kong and 1,646 Pac-Man steps. With the
 `dkong` view also no longer fetching the screen, a Donkey Kong env step went from about
 3.8 to 1.7 ms; a Pac-Man `maze` step barely changed (1.20 to 1.16 ms).
 
+`MameBridge(draw=False)` starts MAME with `-frameskip 10` (2 pictures drawn in 12) and refuses a
+pixel read. `KillscreenEnv` asks for it when the view is made from RAM and `render_mode` is not
+set; `text` still draws. The game is the same: with and without drawing, all work RAM, sprite RAM
+and tilemap bytes were equal after each of 31,911 steps on all eight games (random play, sticky
+actions, save, load, soft reset), and so were the state, view and tilemap in 10 games of trained
+nets on Pac-Man, Ms. Pac-Man, Donkey Kong, Frogger and Q*bert. For Q*bert those bytes were
+0x0000-0x0FFF and 0x3000-0x3FFF. Its 0x1000-0x1FBF and 0x2000-0x2FFF were equal over 1,511
+steps. Six bytes at 0x1FD8-0x1FE6 differ from one process to the next with the same setting
+too (3 of 6 pairs of 605 steps). States saved with
+drawing play on the same without it, and the other way round (300 steps from each of six states a
+game, all eight games). A game recorded without drawing replays the same with it (one each of
+Pac-Man, Donkey Kong, Frogger and Q*bert). A new game whose hardware finds collisions
+while it draws could differ: check it the same way.
+MAME's CPU time per frame, median of 160 turns of 100 frames, falls by 23% on Frogger, 16% on
+Donkey Kong and Donkey Kong Jr. and 3 to 6% on Pac-Man, Ms. Pac-Man, Q*bert and BurgerTime;
+Centipede gains nothing.
+
 The bridge sets `OSDPROCESSORS=1` for MAME unless it is already set. Without it Donkey Kong
 gets three worker threads that make it no faster: 2,000 steps of 4 frames took 5.7 CPU
 seconds without and 3.0 with it, at 525 and 616 steps/s (mean of 4 runs each on a busy
@@ -115,18 +132,18 @@ Verified API details (0.289):
   dots eaten by a run that lives. The runs are played against the ghosts' own rules
   (targets, speeds, turning round when the clock says so). The last two values are scatter
   and the time to the next change, from `mode_timer`. Ghosts in the house and frightened
-  ghosts stand still in it. It costs about 10 ms a step. Its sums must keep their order: a
+  ghosts stand still in it. It costs about 1.3 ms a step, where the bridge to MAME takes 0.8, and up to
+  about 24 MB per env for the runs and ghosts' exits it has worked out. Its sums must keep their order: a
   hurried Blinky is exactly as fast as Pac-Man and rounding decides ties.
+  `tests/fixtures/pacman_ahead.npz` pins the values to the last bit on made-up states.
 - The view's ghosts are close to the real ones, not the same: over 18 games (seeds
   310000-310017) a ghost was on the tile the view put it on in 92% of cases after 16 frames
   and 57% after 256 (within one tile: 96% and 78%). The early misses are another turn at the
   first junction: the view picks a ghost's turn on arrival, the game a tile before. On the
   first step after a reset, a lost life or a new level the headings are unknown and every
-  ghost counts as going up, which was right in 3 of 22 cases. Its `SPEEDS` table stops at level 5: the
-  game's table at `$0796` raises Blinky's hurry counts from level 6 (50 and 25, up to 120 and
-  60 from level 19) and slows Pac-Man from level 21, and `FRIGHTENED` should be 0 from level
-  19. The nets were trained and tested with the tables as they are; correct them only together
-  with a new training run, since that changes what the view says on those levels.
+  ghost counts as going up, which was right in 3 of 22 cases. `SPEEDS` and `FRIGHTENED` follow
+  the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
+  `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -196,6 +213,17 @@ Verified API details (0.289):
   folder holds the `downscale` it was made with, and `pretrain.py` writes that
   into the checkpoint.
 
+- `eval_policy.py --record DIR` writes each game to `DIR/<game>_<seed>.inp` for MAME's own
+  `-playback` (commands in the README; keep DIR under `data/`, never commit the files).
+  `KillscreenEnv(record=PATH)` and `MameBridge(record=PATH)` do it. Playback does not make the
+  soft reset, so nothing after one replays (tried on Pac-Man, Donkey Kong and Frogger): the game is
+  played on the first boot, one MAME process per game, and a second reset raises.
+  So do `load_state` and `write`, which the file cannot hold: no practice starts, planners or
+  `start_at`. A Donkey Kong seed gives another game than without `--record`: do not
+  compare them seed by seed. Seeds 990010-990011 gave the same results both ways on Pac-Man, Frogger
+  and Q*bert. Trackball games are refused: played back, a Centipede recording differed from the
+  first random action on (400 of 405 steps).
+
 - `[reward].dot_distance_scale`: `killscreen.maze` walks the VRAM tilemap from
   Pac-Man to the nearest dot. Steps that eat a dot or jump more than two tiles (a
   respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
@@ -223,6 +251,11 @@ Verified API details (0.289):
   episodes from states each env saved when `[practice].field` dropped to a
   `save_at` value (last 40 kept per env). Evaluation never uses them. Episode
   records carry `practice_start`, and the printed averages skip those episodes.
+- `train_ppo.py --near-deaths SHARE` (Pac-Man, `killscreen.pacman_lives`) pays only for dots,
+  clears and lost lives and starts that share of the episodes 15 to 60 steps before a life the
+  env lost itself. These end after 120 steps, and an episode cut short like that is credited
+  with the critic's value of its last observation. `killscreen.near_death` saves the states, for
+  Donkey Kong's `--starts` too.
 - `--life-loss-ends-return` cuts returns at each lost life in the learner only;
   episodes, records and evaluation still run to game over.
 
@@ -276,10 +309,31 @@ Verified API details (0.289):
   net 189, one more round from it 189 (20%) and 200 (30%). So the view gave the gain and the segments nothing
   measurable: nets trained on them do better on those segments and no better on held-out ones.
   Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
-  `train_ppo.py` has not been run with this view, and `data/pacman_near.toml` needs
-  `mode_timer` for it. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
+  `data/pacman_near.toml` needs `mode_timer` for this view. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
   `data/tools/pacman_corrections` (gitignored).
+- PPO from `pacman_ahead_best.pt` with `--near-deaths` (1M steps, `near_deaths_trial`): level 2
+  in 195 of 300 against 189 on 147500-147799, 12 more needed for a full run, so none was started.
+  Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
+  level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
+  lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
+  actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
+- `eval_policy.py --mark COUNT GAMES` starts no more games once the mark is out of reach and ends
+  with `STOPPED EARLY`: never quote such a result. A mark takes the counts of `eval.game_counts`,
+  to which each game adds 0 or 1. Workers keep their own seeds in the same order, so the games
+  played are those of a run without it.
+- `train_ppo.py --gate-mark COUNT GAMES STEP` ends a run at the first gate from STEP on below the
+  mark, with exit code 3. The gate hook tells `ppo.train` by returning True.
+- Run `check_reward.py` with a new run's options before training. It builds its env through
+  `train_ppo.training_env`: put new env options there, not in `main`. It says only that the reward
+  pays the plain way more than standing still or random moves, not that PPO will learn it. With
+  `--near-deaths` it judges nothing: the nearest-dot player runs into the ghosts.
+- Heavy jobs (training, recording planner games, long evaluations) go through
+  `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
+  in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
+  and has gone quiet. Do not start one from inside another (refused), and do not kill `jobs.py` with
+  SIGKILL: its command runs on until the next job of that kind stops it. The list is in
+  `data/jobs/` of the main checkout. Leave the power profile on balanced.
 - Train one run at a time. On the
   CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
   ~2,700 from the maze view.
@@ -299,6 +353,20 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
+- Best player (Dec 23, 2026): `checkpoints/dkong_level2_best.pt`, four nets joined
+  (`dkong_wide+dkong_levels+elevators+rivets`: `dkong_barrels_best.pt`, `dkong_later_barrels_best.pt`,
+  `dkong_nets/dkong_elevators.pt`, `dkong_rivets/rivets3_best.pt`). Final test, run once on
+  155000-155199, full games: level 2 cleared in 145 of 200 (mark 130), level 1 in 187. Reached and
+  cleared: 1-1 200/197, 1-4 197/187, 2-1 187/180, 2-3 180/170, 2-4 170/145, 3-1 145/115, 3-2
+  115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
+  Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
+- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
+  quote the 95 alone.
+- With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
+  (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
+  cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
+  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/5, 4-3 3/0
+  (5 reached level 4's second barrel screen and 3 cleared it).
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -322,8 +390,8 @@ Verified API details (0.289):
   not use those seeds again. Practice seeds 95100-95299: 192 of 200, against 157 for the net it
   started from; 97000-97299, which picked it among three checkpoints: 295 of 300. Each game had
   its own MAME process and stopped at the clear. It plays only the barrels of level 1 (see
-  the rivet screen below for the pair), and on later levels it is not measured (the net before it
-  cleared 8 of 40 barrel starts on level 2 and none on levels 3 to 5). It is not the champion
+  the rivet screen below for the pair). On later levels it cleared 50 of 100 barrel starts on level 2
+  and none on levels 3 to 5, where `dkong_later_barrels_best.pt` plays. It is not the champion
   file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
   confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
 - `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
@@ -373,6 +441,9 @@ Verified API details (0.289):
   planner's scores, so `--score-temperature` does nothing), weights rows in mid-jump 0.1,
   teaches the critic the `--barrel-screen` reward cut at lost lives, and keeps the actor
   and the critic that did best on the held-out games. `--examples` takes several folders.
+  It does so for every Donkey Kong screen and view. A merge had narrowed that to `dkong` and the
+  rivets for a few hours of Dec 23; no kept net was made then (the logs of the elevator and
+  conveyor copies show the best being kept).
 - `run_episode` records `first_screen_lives` (lives when the first screen is cleared,
   else None); `summarize` and `eval_policy.py` report `first_screen_clears`,
   `first_screen_two_plus_lives` and `first_screen_clean` from it.
@@ -471,8 +542,8 @@ Verified API details (0.289):
   levelled off from about 2M steps. The view, the starts and the waiting charge changed
   together. Commands are in the README, the test script and per-game results in
   `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py`
-  with 6 workers gave the same clears and lives lost on seeds 145000-145005). Level 2 is not
-  cleared; its elevators have no agent.
+  with 6 workers gave the same clears and lives lost on seeds 145000-145005). It was trained on
+  level 1 only and also plays the rivets of level 2 (145 of 170 arrivals cleared in the final test).
 - The view holds two counters that are not on the screen: `fireball_<i>_wait` (also in the
   forecast's odds) and `frame_clock` (the next fireball). Held at 22 and 128, the pair cleared 90
   of seeds 145000-145099 and lost 46 lives on the rivets, against 91 and 44 with them. A new fireball was in memory a step before it was
@@ -591,21 +662,45 @@ Verified API details (0.289):
   walking at x 124 and jumps to B2 or R1 only from the heights in `TO_B2` and `_lift_move`. Those
   windows were measured: change them only with new trials.
 - `plain_walk` alone clears level 2 with three lives in 198 of 200 starts, so compare nets by lives
-  lost and always against it on the same seeds. The kept net (`checkpoints/elevators/`, round 2 of
+  lost and always against it on the same seeds. The kept net (`checkpoints/dkong_nets/dkong_elevators.pt`, round 2 of
   3, games 170000-170255, 171000-171227, 172000-172227) cleared 200 of 200 on 153000-153199,
   which picked nothing and are used up. 152000-152099 picked it.
 - Level 4's elevators are not solved: springs come every 15 steps and the planner without the luck
   cleared 0 of 14 one-life starts, 11 of them out of time on the top ledge (measured before the
   view left out springs that do not show yet). With three lives it cleared 40 of 40 on level 2 and
   24 of 24 on level 3, losing 3 of 43 and 6 of 30 lives. On level 2 it sometimes waits at A1 or R5 until the bonus runs out.
+- On paper that ledge can be crossed. A table of the best moves against springs every 15 steps
+  (their exact paths, entry places at random, sticky actions, no jumps, fireballs or lifts) gets
+  from R10 to the last ladder in 84 to 99% of tries within 200 steps, 41 to 77% within 100 and none
+  within 50. The planner looks 40 steps ahead. Not tried in the game.
+- Conveyors (screen 2, first on level 3): `dkong_conveyor_route` (map, belts, side ladders, cost
+  of the way up), `dkong_conveyor_forecast` (17 plans played 120 frames ahead, and `Rules`, which
+  plays by it alone), `dkong_conveyor_view` (`obs_mode="conveyors"`, 342 values; add new ones only
+  as a part at the end, and `PLANS` are values too), `dkong_conveyor_planner`. In a joined mode
+  `conveyors` comes just before `elevators` and needs it.
+- A record's bytes +9 and +$0A are its size, which the game adds to Mario's: a pie kills from 12 px
+  off sideways, a fireball from 7. A pie written into an empty slot without them kills from 8.
+- The lower belt turns every 510 frames. The middle ones run to the oil while Mario is above about
+  y 196 and turn every 384 below. A side ladder is up for 256 frames, sinks for 122 to 124, stays down as
+  long as luck has it (2 to 124 frames in 257 cases, half of them 20 or less) and rises for 68.
+  RAM holds a new pie for up to 6 frames before it shows; the view leaves
+  it out.
+- Teach that net only from a planner whose plain way is the rules. With another plain way the two
+  differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
+  with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 (test), 164000-164099 (practice),
+  180000-181079 and 184000-186079 (recorded games).
+- The kept net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`) cleared
+  182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives a game.
+  Its view holds clocks that are not drawn (`belt_count`, the side ladders' `count`, `difficulty`).
+  `pretrain.py --conveyor-screen` counts moves that do nothing on a
+  ladder as noop.
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
   turn. The trial (`dklevel2_trial`, 1M steps, lr 1e-4) lost level 1 play: its step 761,856,
   picked from four checkpoints on 147000-147019, cleared 165 of 200 on 95100-95299 against 192
   (186 after copying, so most of the loss came from PPO).
-  Check level 1 on every checkpoint. Seeds 142000-142199 are kept for
-  the final test of a full run.
+  Check level 1 on every checkpoint.
 - The earlier pick (`dklevel2_third/step_0475136.pt`, levels 2 to 5 only) cleared 74 of 100 level
   2 barrel screens on 149000-149099 against 50 for `dkong_barrels_best.pt`. It resumed a light
   copy (600 updates at 3e-5) with `--resume-logit-scale 2`. A copy at 3e-4 fitted the planner
@@ -617,15 +712,18 @@ Verified API details (0.289):
   cleared 191 of 200 on level 2 (157000-157199) and 93, 80 and 84 of 100 on levels 3 to 5
   (157000-157099), against 129, 50, 30 and 31 for the earlier pick. Steps 5,586,944 (193, 88, 84,
   84) and 4,571,136 (189, 87, 75, 81) are within the noise. Most lives go to barrels on or just off
-  a ladder and to rolling ones, mostly on the fourth and fifth girders. Seeds 142000-142199 are
-  still unplayed.
-- `checkpoints/dkong_later_barrels_joined.pt` joins it with `dkong_barrels_best.pt` and
-  `dkong_rivets/rivets3_best.pt`. In 40 full games (158000-158039) 35 reached level 2, 33 cleared
-  its barrels, and all 33 ended on the elevators, which net 1 plays without having learned them.
+  a ladder and to rolling ones, mostly on the fourth and fifth girders.
+- Its final test, run once on 142000-142199 with `start_at` on the first barrel screen of each level,
+  not full games: 189, 179, 174 and 174 of 200 on levels 2 to 5 (marks 170, 140, 100, 100). Do not
+  use those seeds again. Later barrel screens of levels 4 and 5 were not measured.
+- Earlier on Dec 23 `dkong_later_barrels_joined.pt` (three nets, none for the elevators) reached
+  level 2 in 35 of 40 full games (158000-158039) and cleared its barrels in 33; all 33 ended there on
+  the elevators. `dkong_nets/dkong_four_nets.pt`, with the earlier pick and the first rivet net,
+  cleared level 2 in 24 of 100 (154000-154099).
 - Screens (1 barrels, 2 conveyors, 3 elevators, 4 rivets) by level: 1,4 / 1,3,4 / 1,2,3,4 /
   1,2,1,3,4 / 1,2,1,3,1,4, and later levels repeat the fifth.
 
-## Third game: Q*bert (environment only, nothing trained)
+## Third game: Q*bert
 
 - `games/qbert.toml` holds the RAM map, read out of the game's own 8088 code and checked
   against the screen. Checked in play: score, level and round against the digits on the
@@ -655,6 +753,97 @@ Verified API details (0.289):
 - From level 3 on hopping on a finished cube undoes it, and on level 3 the cube pays 25
   points again each time, so a score-only reward can be farmed there. By the game's code
   level 5 can be farmed too (not tried).
+- `[[ready]]` in a game file says when the player can act, and `KillscreenEnv(until_ready=True)`
+  makes one step last until then: the action for `frame_skip` frames, then noop, sticky
+  actions included, with the rewards added up. `env.step_states` holds the state after every
+  `frame_skip` frames of the last step. For Q*bert that is one choice per hop. A stuck action
+  on a hop's first 4 frames makes a step of 4 frames, after which he is asked again. During
+  the pause after a death he looks ready, so those steps also take 4 frames.
+- With random hops `until_ready` made 10 times fewer choices for the same game time (24
+  against 235 a second in one env, on a busy machine). MAME takes as long as before.
+- `killscreen.qbert_route` has the cubes, hops, discs, colour rules and Coily's rule. What a
+  landing does was watched in every round up to level 9 round 4: levels 1 and 2 leave a
+  finished cube alone, level 3 turns it back to the start, level 4 to the colour between, and
+  from level 5 back to the start with two landings to finish it.
+- Coily hops towards the cube Q*bert last landed on: up when it is level with him or higher,
+  else down, and to its side. That fitted 5,611 of 5,613 hops in the 20 measured games, and
+  the other two went after the cube Q*bert landed on during the step.
+- `obs_mode="qbert"` (`killscreen.features.QbertView`, 220 values) is worked out from one
+  state: for each hop what it does to the cube, how far the next cube to do is, and how close
+  the enemies and Coily's next cube are; then the whole pyramid, the rules of the level, Coily,
+  the five nearest other enemies, discs and timers; last, for waiting and each hop, the chance
+  to live through it and to live on after it. Checkpoints depend on the meaning and order of
+  its values.
+- The view holds clocks that are not on the screen: every enemy's hop timer, `spawn_timer` (when the
+  next enemy comes), `freeze_timer` and `greens_left`. It leaves out the random number, the
+  enemies' coming turns and what arrives next, so a new arrival counts as a harmful ball with a
+  chance of 0.35 on each cube of the second row.
+- `killscreen.qbert_forecast` works those chances out for the next 108 frames from the
+  same state: a ball falls to either side and a side walker goes up or across with even chances,
+  Coily follows his rule, and a quarter of the inputs are not read (fixed at 0.25 there,
+  whatever the env is given). Times in the air by round and kind were read from the game frame
+  by frame. On the recorded states no ball in the air was forecast wrong until balls leaving
+  the bottom row were followed as well (after: 3 of 832 in the air, 9 of 491 standing), but 154 of 773 side walkers in the
+  air were: their two hops start alike and they turn back at the edges. A view takes about
+  3.5 ms of CPU (10.9 before December 23, over the same 102,096 recorded states, all with the same
+  values). The paths' chances must be added one after the other: rounding depends on the order.
+  `tests/fixtures/qbert_view.npz` pins the values to the last bit on made-up states.
+- `killscreen.qbert_planner` needs `until_ready=True`. It searches hops on paper (what tries
+  have shown of the other enemies, Coily by his rule), weighs the chance of living when
+  actions stick, and plays only the best plan in MAME, without sticky actions. A landing must
+  be worth less the later it comes (`LATE`), and the cube he stands on is two hops away:
+  without those it waited on the last cubes for hundreds of steps.
+- On seeds 60000-60019 (sticky 0.25, start delay 0-30) it cleared level 1 in 20 of 20 games
+  and level 2 in 19, all with two or more lives, 4 without losing one. It lost 28 lives in 160
+  rounds (23 to Coily, 3 to side walkers, 2 to red balls), 3 of them on level 1. A game took
+  793 seconds on average with five at once on a busy machine, 14 steps of 4 frames a second. An
+  earlier version had played four of those seeds to the end, and its fault showed in them.
+- Seeds: 63000-63199 were used to build the planner, 61000-61099 are the recorded games, and
+  62000-62099 were the final test (Dec 23, 2026): do not use them again.
+- The 100 recorded games (`data/qbert_plans`, 212,679 rows) all cleared level 1, 79 without
+  losing a life, and 95 cleared level 2. 184 lives were lost, 21 of them on level 1. One game
+  (seed 61032) took 6,933 choices, so the planner can still put the last cubes off for long.
+- `plan_games.py --game qbert` writes one row per choice and stops when level 4 starts. Give
+  it `--max-steps 8000`. `["died", round, cause, step]` names the nearest harmful enemy just
+  before the life was lost; the purple ball that Coily hatches from counts as Coily.
+  `eval_policy.py` prints rounds and levels cleared and what lives
+  were lost to; `--stop-after-level` counts levels of four rounds.
+- Known result (Dec 23, 2026): `checkpoints/qbert_best.pt` copied the planner and had two
+  correction rounds, no reinforcement learning. Final test, run once on 62000-62099 (sticky 0.25,
+  start delay 0-30, greedy, to game over or 8,000 choices, which 2 games reached): level 1 cleared in 99 of 100 (mark set
+  before training: 50), 83 with two or more of the starting lives and 46 without losing one, level 2 in 28, level 3
+  in 0; 6.77 rounds, score 39,487. 560 lives lost: 238 to red balls, 168 to Coily, 119 to side
+  walkers, 35 off the edge. Do not use those seeds again.
+- Practice before it, seeds 63200-63399 with the same settings (2 games reached 8,000 choices):
+  it cleared level 1 in 195 of 200 games, 164 with two or more of the starting lives and 89 without losing one,
+  level 2 in 53 and level 3 in none. It cleared 6.63 ± 0.10 rounds and scored 37,573 ± 1,090. It lost 1,087 lives: 404 to red
+  balls, 336 to Coily, 289 to side walkers and 58 off the edge. Round 7 (level 2 round 3) took
+  264 of them. No PPO was run: it was meant for copies below level 1 in 80 of 100.
+- Open: round 7 (91 games of the final test cleared round 6, 59 round 7, 28 round 8) and level 3
+  (4 of the 28 games that got there cleared its first round).
+- On the picking seeds 63000-63099 the three copies cleared 6.15, 6.57 and 6.84 rounds a game
+  and level 2 in 6, 27 and 40 of 100. The gains of 0.42 (se 0.16) and 0.27 (se 0.19) passed the
+  rule set beforehand, one standard error, so the second round's is not certain. A third was
+  not run.
+- The copy got good through its view and its targets more than through the rounds. The first
+  one cleared 1.3 rounds. Its labels came from a planner that has watched which way the balls
+  will turn, so it learned to take even chances. `pretrain.py` now takes 300 (`LIFE`) times the
+  risk the view shows off each score (`judged_by_sight`), and gives a hop without a score 20
+  less than the worst one. Squared error on the scores made copies that waited forever.
+- Forecast faults cost the most: hops start 2 frames after the input, inputs not read a
+  quarter of the time turn a last way out into a death, and balls on the bottom row hop off it
+  sideways. Counting the unread inputs, with
+  waits of 4 frames for 12, took level 1 clears from 78 to 96 of 100 (at most 3,000 choices).
+- Copies take far longer over level 2 than the planner (a median of 1,387 choices against 360
+  in round 8, for the first copy) and lose lives in that time. In 30 games of the last copy
+  (seeds 267500-267529) nearly every lost life began with a hop the view gave 0.9 or better; the
+  choices after it were already worse, so the enemies closed in by steps.
+- Recordings: `data/qbert_r1` (58 games of seeds 264000-264057, at most 3,000 choices, to the
+  end of level 2) and `data/qbert_r2` (265000-265039, at most 8,000, to the end of level 3), both
+  with `--policy-share 0.8`. The planner had not played level 3 before: started there with the
+  factory switch, it cleared 3 of 6 rounds in 900 choices and stalled on the others.
+- Seeds used: 63000-63099 to pick, 63200-63399 for the report, 68000-68005 to compare games after
+  the merge, 267000-267529 to look at deaths. 62000-62099 were the final test and are spent.
 
 ## BurgerTime (environment only, nothing trained)
 
@@ -773,7 +962,7 @@ Verified API details (0.289):
   action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
   of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
   as nothing held. It is zeros while no frog is
-  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  in play and takes about 2 ms, most of it for the hops. Checkpoints depend on the meaning and
   order of its values.
 - The view holds no luck still to come. It looks 90 frames ahead by fixed rules and reads none of
   the random numbers, the countdowns or `bay_next`; a snake or otter is in it only once it is on
@@ -781,35 +970,78 @@ Verified API details (0.289):
   clocks, a log snake's turn (by rule, with a margin) and a bay crocodile left unseen after a death.
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
-  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
-- `plan_games.py --game frogger` stops at the end of level 4 and writes
+  next 160 frames. A new frog whose clock is fuller than the table's gets a new table (commit 81603ad,
+  Dec 23 07:09). The first agent's games, the 48 planner games to level 15 and rounds 1 and 2 for level 15 were
+  recorded before that commit; how many of their scores it would change was not looked at. A game to the end
+  of level 5 takes 59 to 92 s of CPU without MAME's.
+- `plan_games.py --game frogger` stops at the end of level 4 (`--stop-after-level`) and writes
   `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
   choice, `held` the action the env really played before it, and `scores` the chance of getting
   home after each action (NaN where there is no such hop). The 100 games in
   `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
-  games. 66000-66099 were the final test (Dec 23, 2026): do not use them again. 68300-68339 are the
+  games. 66000-66099 (first agent) and 78000-78099 (level 15) were the final tests (Dec 23, 2026): do not
+  use them again. 68300-68339 are the
   whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
   are the correction rounds.
 - Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
   frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
   `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
   `until_ready` plays as it always did. A new view with its own step only needs a line there.
-- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+- Known result (Dec 23, 2026): `checkpoints/frogger/ahead.pt` (view `frogger_ahead`; kept as
+  `checkpoints/frogger_ahead_best.pt` in the main checkout) cleared level 15 in 70 of 100 games on seeds
+  78000-78099 (mark set beforehand: 50), run once, stopped after level 15, `--record`. Levels 1 to 9 in 100, 10 in
+  88, 14 in 86; score 58,631; 203 frogs lost: 92 on level 10, 53 on 15, 21 on 5 (the fifth lane layout) and 37
+  on the other twelve. 16 games ended on level 15 and 12 on 10. Never call level 15 the furthest it can get: the
+  games stop there. Seed 990060, played to game over, ended on level 15 with 61,030.
+- The first copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
   (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
   lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
   and of round 1 were worked out again after the planner was mended
   (`data/tools/frogger_train/rescore.py`).
-- Final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
+- Its final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
   (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
   `checkpoints/frogger_best.pt`.
-- Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
-  Of 124 frogs lost, 98 were on level 5. The recordings stop after level 4 (`FROGGER_LEVELS`), so
-  the copy never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
+- Its whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
+  Of 124 frogs lost, 98 were on level 5. Its recordings stop after level 4, so
+  it never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
   10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
   speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
-  9. The planner cleared level 5 in 20 of 20. Next step, not tried: record and correct past level 4.
+  9. The planner cleared level 5 in 20 of 20.
+- Level 15 is where the tests stop (snakes and the otter are most frequent there). The first copy for it is
+  `checkpoints/frogger/level15.pt`: all the games above, 48 planner games to the end of level 15 (seeds
+  254000-254047) and three correction rounds (255000-255035, 256000-256034, 257000-257035;
+  `--policy-share 0.8 --keep-lives --stop-after-level 15`), 20,000 updates of 1,024. On 76000-76099, which
+  chose it, it clears level 15 in 42 of 100; on 77000-77099 in 46, level 10 in 64, level 5 in 97. Level 4
+  on 68000-68099: 100.
+- `ahead.pt` learned from the same 555 games and
+  settings as `level15.pt`, 20,000 updates from scratch, `--seed 2`, no new recordings. Practice: level 15 in 39
+  of 50 on 74000-74049, which chose it (seed 1: 38, `level15.pt`: 24), and in 145 of 200 on 75000-75199, level 10
+  in 167, level 5 in 199, level 4 in 200.
+- Level 4 on 68000-68099, just before its final test: 100 of 100, 13 frogs lost. Not done, to save time and not
+  because of a result: `level15.pt` on 75000-75199, and a correction round with the new view.
+- Lane speeds: a set is loaded from a list (ROM 0x1801-0x1840, index at 0x81B3) each time a counter of
+  frames with the first car at x 0 runs out. Sets carry on across levels, so late levels come with
+  sets 0 to 4 depending on how the game went. Play on from level 1 to record them; do not write the level in.
+- Two thirds of `level15.pt`'s lost frogs fell on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
+  the `frogger` view calls safe to land but with a bad way on, which only `frogger_ahead` shows.
+- `obs_mode="frogger_ahead"` (`killscreen.frogger_ahead`, 193 values) is the `frogger` view and ten values: what
+  noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
+  off the best, in tenths of a chance and at most 1. It is the planner's table with a short look and the same
+  rules, so no luck to come is in it. In 1,497 rows of 2 recorded games it was within 0.02 of
+  `Table(state, 0.25, 100)` in all but 1. Like the table it counts a quarter of the actions as stuck, whatever
+  the env is given. A row of recorded games takes about 7.8 ms of
+  CPU on a busy machine, 5.9 in the median, 27 at the 99th percentile.
+- `Ahead` keeps where hops end from one state to the next while `_found` says the lanes run as forecast. That
+  must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. What it keeps
+  is 18 MB per env and does not grow. `tests/fixtures/frogger_ahead.npz` pins the view to the last bit on
+  made-up states. `_found`
+  compares the lanes, speeds, clocks, filled bays and river crocodile, so anything new that `Forecast` depends on must go
+  in there too. Bites are worked out anew for every state.
+- On recorded games of older copies, at 2% false alarms, the new values flagged a bad move two or more decisions
+  before the loss for 81 of 89 lost frogs, the old view for 61 (seeds that chose nothing). The planner's scores
+  picked those frogs, and the values are a short planner, so only play shows what they are worth.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
   round 1 (79 and 87 frogs lost in 100 games).
@@ -903,8 +1135,8 @@ Verified API details (0.289):
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
   maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
 - `games/` - per-game TOML definitions
-- `scripts/` - CLI entrypoints (smoke, bench, train, eval, gate, export,
-  gameplay eval, Flywheel scorer)
+- `scripts/` - CLI entrypoints (smoke, bench, reward check, train, eval, gate, export,
+  gameplay eval, Flywheel scorer, job list)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus the results site (see above)
   and the logo and favicon files that it and the README use

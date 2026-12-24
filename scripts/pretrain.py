@@ -11,13 +11,16 @@ up to the next lost life, and the actor always copies the recorded action. The s
 actor and critic are each the ones that did best on the held-out games. --barrel-view picks
 one of the wider barrel views. --rivet-screen
 trains one for the rivet screen in the same way, from its rows of the same games, and
---elevator-screen one for the elevator screen.
+--elevator-screen or --conveyor-screen one for that screen.
 
 A folder with a `learn.npy` is a part of a game: only its rows marked True teach the actor, and
 none teach the critic, as what followed is not known.
 
 Frogger's view also comes from the saved states. Its scores are chances to get home, so
 moves are worth much less apart than Pac-Man's: see --score-temperature.
+
+Q*bert's view comes from the saved states too. Rows without a score are left out, and the rows
+of a very long round count for less.
 """
 
 import argparse
@@ -29,14 +32,23 @@ import numpy as np
 import torch
 from torch import nn
 
+from killscreen.dkong_conveyor_route import conveyor_reward, on_conveyors
+from killscreen.dkong_conveyor_view import ConveyorView
 from killscreen.dkong_elevator_route import elevator_reward, on_elevators
 from killscreen.dkong_elevator_view import ElevatorView
 from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
 from killscreen.env import resolve_game, view_timing
-from killscreen.features import BARREL_VIEWS, DkongWideView, widens_to
-from killscreen.frogger_view import FroggerView
+from killscreen.features import (
+    BARREL_VIEWS,
+    QBERT_HOPS,
+    QBERT_LIVES_ON,
+    DkongWideView,
+    QbertView,
+    widens_to,
+)
+from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.ppo import (
     ActorCritic,
     PPOConfig,
@@ -46,12 +58,18 @@ from killscreen.ppo import (
     save_checkpoint,
     widen_inputs,
 )
+from killscreen.qbert_planner import LIFE
 from killscreen.reward import compute_reward
 
 STACK = 4
 # The stick does nothing in the air, so what was held there says little.
 JUMPING_WEIGHT = 0.1
-SCORE_TEMPERATURE = {"maze": 4.0, "frogger": 0.001}
+SCORE_TEMPERATURE = {"maze": 4.0, "qbert": 1.5} | dict.fromkeys(FROGGER_VIEWS, 0.001)
+# A Q*bert round counts as this many choices at most. Nine in ten take fewer; the rest are
+# mostly the planner putting off its last cubes.
+QBERT_ROUND = 500
+# How far a hop without a score counts below the worst one with a score: two cubes.
+UNSCORED = 20.0
 
 
 def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
@@ -115,11 +133,66 @@ def elevator_screen_rows(
     return {"elevators": seen, "returns": returns, "live": live, "weight": weight}
 
 
-def frogger_view_rows(states: list[dict[str, int]], held: list[str]) -> dict[str, np.ndarray]:
-    view = FroggerView()
+def conveyor_screen_rows(
+    states: list[dict[str, int]], actions: np.ndarray, held: np.ndarray, gamma: float
+) -> dict[str, np.ndarray]:
+    view = ConveyorView()
+    seen = np.stack([view.observe(s, MOVES[a]) for s, a in zip(states[:-1], held, strict=True)])
+    live = np.array([on_conveyors(s) for s in states[:-1]])
+    total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
+    for i in reversed(np.flatnonzero(live)):
+        reward, over = conveyor_reward(states[i], states[i + 1])
+        total = reward + (0.0 if over else gamma * total)
+        returns[i] = total
+    # The planner waits on a ladder with any move that does nothing there. As six labels against
+    # one for "up", waiting is never the commonest, and the net climbs into what it sees coming.
+    climbing = np.array([bool(s["mario_on_ladder"]) for s in states[:-1]])
+    waits = climbing & ~np.isin(actions, [MOVES.index("up"), MOVES.index("down")])
+    return {
+        "conveyors": seen,
+        "actions": np.where(waits, MOVES.index("noop"), actions),
+        "returns": returns,
+        "live": live,
+        "weight": jump_weights(states),
+    }
+
+
+def frogger_view_rows(
+    states: list[dict[str, int]], held: list[str], mode: str
+) -> dict[str, np.ndarray]:
+    view = FROGGER_VIEWS[mode]()
     seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
     # The view is zeros while no frog is in play.
-    return {"frogger": seen, "live": seen.any(1)}
+    return {mode: seen, "live": seen.any(1)}
+
+
+def judged_by_sight(scores: np.ndarray, seen: np.ndarray) -> np.ndarray:
+    """The planner's scores less what each hop risks as far as a player can see.
+
+    The planner has watched which way the balls will turn, so what it calls safe may be luck.
+    It does not score a hop that kills by what it watched, or that it did not look into: such a
+    hop counts as somewhat worse than its worst.
+    """
+    hops = seen[:, QBERT_HOPS].any(2)
+    there = np.concatenate([np.ones((len(seen), 1), dtype=bool), hops], axis=1)
+    worst = np.where(np.isfinite(scores), scores, np.inf).min(1, keepdims=True)
+    worst = np.where(there & np.isfinite(worst), worst - UNSCORED, np.nan)
+    risk = 1 - seen[:, QBERT_LIVES_ON]
+    return (np.where(np.isfinite(scores), scores, worst) - LIFE * risk).astype(np.float32)
+
+
+def qbert_view_rows(states: list[dict[str, int]], scores: np.ndarray) -> dict[str, np.ndarray]:
+    view = QbertView()
+    seen = np.stack([view.observe(s) for s in states[:-1]])
+    level = np.array([s["level"] for s in states[:-1]])
+    rounds = np.bincount(level)
+    return {
+        "qbert": seen,
+        "scores": judged_by_sight(scores, seen),
+        # Without a score he cannot act, or the planner knew no way out.
+        "live": np.isfinite(scores).any(1),
+        "weight": np.minimum(1.0, QBERT_ROUND / rounds[level]).astype(np.float32),
+    }
 
 
 def load_game_rows(
@@ -129,7 +202,9 @@ def load_game_rows(
     *,
     rivet_screen: bool,
     barrel_view: str,
+    frogger_view: str,
     elevator_screen: bool,
+    conveyor_screen: bool,
 ) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
@@ -148,6 +223,9 @@ def load_game_rows(
                 f"{folder} was recorded without the held actions the elevator view needs"
             )
         return {**rows, **elevator_screen_rows(states, rows["held"], gamma), "level": level}
+    if conveyor_screen:
+        seen = conveyor_screen_rows(states, rows["actions"], rows["held"], gamma)
+        return {**rows, **seen, "level": level}
     if "mario_x" in keys and "frames" not in rows:
         if barrel_view != "dkong" and "held" not in rows:
             raise SystemExit(f"{folder} was recorded without the held actions {barrel_view} needs")
@@ -161,7 +239,10 @@ def load_game_rows(
         returns[i] = total
     if "frog_x" in keys and "frames" not in rows:
         names = game.action_names()
-        view_rows = frogger_view_rows(states, [names[a] for a in rows["held"]])
+        view_rows = frogger_view_rows(states, [names[a] for a in rows["held"]], frogger_view)
+        return {**rows, **view_rows, "returns": returns, "level": level}
+    if "qbert_row" in keys and "frames" not in rows:
+        view_rows = qbert_view_rows(states, rows["scores"])
         return {**rows, **view_rows, "returns": returns, "level": level}
     if "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
@@ -234,7 +315,7 @@ def main() -> None:
         type=float,
         help="score gap that makes a move e times less likely to be copied: default "
         f"{SCORE_TEMPERATURE['maze']} dots for Pac-Man, a chance of {SCORE_TEMPERATURE['frogger']} "
-        "to get home for Frogger",
+        f"to get home for Frogger, {SCORE_TEMPERATURE['qbert']} for Q*bert (a cube is worth 10)",
     )
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
@@ -250,11 +331,22 @@ def main() -> None:
         action="store_true",
         help="Donkey Kong: train on the elevator screen instead of the barrels",
     )
+    screen.add_argument(
+        "--conveyor-screen",
+        action="store_true",
+        help="Donkey Kong: train on the conveyor screen instead of the barrels",
+    )
     parser.add_argument(
         "--barrel-view",
         choices=list(BARREL_VIEWS),
         default="dkong",
         help="Donkey Kong: view of the barrel screen to train on",
+    )
+    parser.add_argument(
+        "--frogger-view",
+        choices=list(FROGGER_VIEWS),
+        default="frogger",
+        help="Frogger: view to train on",
     )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
@@ -278,7 +370,9 @@ def main() -> None:
             args.gamma,
             rivet_screen=args.rivet_screen,
             barrel_view=args.barrel_view,
+            frogger_view=args.frogger_view,
             elevator_screen=args.elevator_screen,
+            conveyor_screen=args.conveyor_screen,
         )
         for f in folders
     ]
@@ -290,15 +384,17 @@ def main() -> None:
         [np.full(len(g["live"]), start) for g, start in zip(games, _starts(games), strict=True)]
     )
     # A saved dkong.npy holds an old view, so the other screens come first.
-    kinds = ("maze_ahead", "maze", "rivets", "elevators", *BARREL_VIEWS, "frogger")
+    screens = ("rivets", "elevators", "conveyors")
+    kinds = ("maze_ahead", "maze", *screens, *BARREL_VIEWS, *FROGGER_VIEWS, "qbert")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(
             f"examples mix {feature_kind}-view games and frame games: train on one kind"
         )
-    dkong = feature_kind in ("rivets", "elevators", *BARREL_VIEWS)
+    dkong = feature_kind in (*screens, *BARREL_VIEWS)
     columns = ("actions", "scores", "returns", "live", "level", "learn", "whole")
-    columns += ("weight",) if dkong else ()
+    weighted = "weight" in games[0]
+    columns += ("weight",) if weighted else ()
     obs_keys = (feature_kind,) if feature_kind else ("frames", "ram")
     data = {
         name: torch.from_numpy(np.concatenate([g[name] for g in games])).to(device)
@@ -364,7 +460,7 @@ def main() -> None:
 
     def policy_loss(logits: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
         targets = data["targets"][rows]
-        if not dkong:
+        if not weighted:
             return nn.functional.cross_entropy(logits, targets)
         weight = data["weight"][rows]
         losses = nn.functional.cross_entropy(logits, targets, reduction="none")
@@ -406,7 +502,7 @@ def main() -> None:
                     "test_loss": round(policy_loss(logits, test_rows).item(), 4),
                     # How much worse the picked move was than the planner's best, in the
                     # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
-                    # its rivets and the chance to get home for Frogger.
+                    # its rivets, the chance to get home for Frogger, a tenth of a cube for Q*bert.
                     "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
                 }
             ),
@@ -415,7 +511,7 @@ def main() -> None:
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
-    keeps_best = feature_kind in ("rivets", "dkong", "frogger")
+    keeps_best = dkong or feature_kind in (*FROGGER_VIEWS, "qbert")
     if keeps_best:
         keep_best(0)
     for update in range(1, args.updates + 1):

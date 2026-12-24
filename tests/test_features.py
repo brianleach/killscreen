@@ -6,16 +6,22 @@ import pytest
 from killscreen.dkong_route import distance_left
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.features import (
+    QBERT_HOPS,
+    QBERT_LIVES_ON,
     DkongLevelsView,
     DkongView,
     DkongWideView,
     MazeView,
+    QbertView,
     dkong_feature_count,
     dkong_levels_feature_count,
     dkong_wide_feature_count,
     feature_count,
     heading,
+    qbert_feature_count,
 )
+from killscreen.qbert_forecast import chances
+from killscreen.qbert_route import CUBES, NUMBER, spot
 
 GAME = resolve_game("pacman")
 TEXT = GAME.text
@@ -409,6 +415,8 @@ def test_dkong_levels_view_says_where_wild_barrels_will_land():
     assert far[2] == pytest.approx(164 / 4 / 60, abs=0.03)
     assert far[4] == pytest.approx((206 - 150) / 120, abs=0.04)
     assert not _levels(_dkong_state(150, 238, barrels=((170, 212),)))[WILD:DROP].any()
+    held = {"level": 3, "barrel_0_wild": 1, "barrel_0_status": 2}
+    assert not _levels(_dkong_state(150, 238, barrels=((59, 77),), **held))[WILD:DROP].any()
 
 
 def test_dkong_levels_view_says_when_barrels_may_come_down_each_ladder():
@@ -423,3 +431,138 @@ def test_dkong_levels_view_says_when_barrels_may_come_down_each_ladder():
     assert (far[5], far[6]) == (0, 0)
     assert not none.any()
     assert list(_levels(_dkong_state(100, 206))[DROP + 3 : DROP + 7]) == [1, 1, 0, 0]
+
+
+QBERT = resolve_game("qbert")
+HOP = 11
+UP_RIGHT, DOWN_RIGHT, DOWN_LEFT, UP_LEFT = (slice(i * HOP, (i + 1) * HOP) for i in range(4))
+QBERT_HERE = 4 * HOP
+TODO = QBERT_HERE + 3
+PLACE = TODO + 28
+BOARD = PLACE + 28
+MODE = BOARD + 8
+SNAKE = MODE + 4
+OTHERS = SNAKE + 11
+QBERT_OTHER = 13
+DISC_FLAGS = OTHERS + 5 * QBERT_OTHER
+CLOCKS = DISC_FLAGS + 14
+LIVING = CLOCKS + 5
+
+
+def _qbert_state(row=5, col=3, todo=(), **fields):
+    """Q*bert ready on a cube, with every cube but `todo` finished (colour 2)."""
+    state = dict.fromkeys(QBERT.state_keys(), 0)
+    x, y = spot((row, col))
+    state |= {"qbert_row": row, "qbert_col": col, "qbert_x": round(x), "qbert_y": round(y)}
+    state |= {"qbert_timer": 16, "lives": 3, "color_other": 1, "color_target": 2}
+    state |= {f"cube_{i}_color": 0 if CUBES[i] in todo else 2 for i in range(28)}
+    return state | {"freeze_timer": 65535} | fields
+
+
+def _qbert_enemy(slot, kind, row, col, timer=16, **fields):
+    x, y = spot((row, col))
+    enemy = {"active": 1, "kind": kind, "row": row, "col": col, "timer": timer}
+    enemy |= {"x": round(x), "y": round(y)} | fields
+    return {f"enemy_{slot}_{key}": value for key, value in enemy.items()}
+
+
+def _qbert_view(state):
+    seen = QbertView().observe(state)
+    assert seen.shape == (qbert_feature_count(),) and seen.dtype == np.float32
+    assert np.abs(seen).max() <= 1
+    return seen
+
+
+def test_qbert_view_says_what_each_hop_does_to_the_cubes():
+    seen = _qbert_view(_qbert_state(5, 3, todo=[(6, 3), (7, 1)]))
+    # On the pyramid, no disc, finishes, gets nearer, undoes, then hops to the next cube left.
+    assert seen[DOWN_RIGHT][:6].tolist() == _near([1, 0, 1, 1, 0, 5 / 12])
+    assert seen[DOWN_LEFT][:6].tolist() == _near([1, 0, 0, 0, 0, 2 / 12])
+    assert seen[TODO : TODO + 28].sum() == 1.0 and seen[TODO + NUMBER[6, 3]] == 0.5
+    assert np.flatnonzero(seen[PLACE : PLACE + 28]).tolist() == [NUMBER[5, 3]]
+    assert seen[BOARD : BOARD + 8].tolist() == _near([2 / 56, 2 / 28, 1, 0, 0, 0, 0, 0])
+
+
+def test_qbert_view_knows_the_rules_of_the_level():
+    between = {f"cube_{NUMBER[6, 3]}_color": 1}
+    second = _qbert_view(_qbert_state(5, 3, todo=[(6, 4)], level=5, **between))
+    assert second[DOWN_LEFT][2:5].tolist() == [0, 1, 0]  # two landings to go
+    assert second[DOWN_RIGHT][2:5].tolist() == [1, 1, 0]
+    assert second[BOARD] == pytest.approx(3 / 56)
+    third = _qbert_view(_qbert_state(5, 3, todo=[(6, 4)], level=8))
+    assert third[DOWN_LEFT][2:5].tolist() == [1, 1, 0]
+    assert third[DOWN_RIGHT][2:6].tolist() == _near([0, 0, 1, 0])  # undone, so it is the nearest
+    assert third[BOARD + 2 : BOARD + 7].tolist() == [0, 0, 1, 0, 0]
+
+
+def test_qbert_view_shows_edges_and_discs():
+    seen = _qbert_view(_qbert_state(5, 1, disc_right_4_pos=0x1234, disc_left_2_pos=1))
+    assert seen[UP_RIGHT].tolist() == [0, 1] + [0] * 9
+    assert np.flatnonzero(seen[DISC_FLAGS : DISC_FLAGS + 14]).tolist() == [4, 7 + 2]
+    assert not _qbert_view(_qbert_state(5, 1))[UP_RIGHT].any()
+
+
+def test_qbert_view_shows_coily_and_his_next_hop():
+    coily = _qbert_enemy(0, 49, 3, 1, timer=24)
+    seen = _qbert_view(_qbert_state(5, 3, coily=2, **coily))
+    # Two hops off; he comes down to (4, 2), where up-right leads.
+    assert seen[SNAKE : SNAKE + 2].tolist() == [0, 1]
+    where = [2 / 12, -2 / 6, -2 / 6, -1 / 6, -1 / 6, 1, 0.5]
+    assert seen[SNAKE + 2 : SNAKE + 9].tolist() == _near(where)
+    assert seen[UP_RIGHT][8:10].tolist() == _near([1 / 12, 0])
+    assert seen[QBERT_HERE + 2] == pytest.approx(1 / 12)
+    assert not seen[OTHERS : OTHERS + QBERT_OTHER].any()
+    # From below he comes up onto Q*bert's cube.
+    below = _qbert_view(_qbert_state(5, 3, coily=2, **_qbert_enemy(0, 49, 6, 3, timer=24)))
+    assert below[QBERT_HERE + 2] == 0
+    # As a purple ball he is one of the others.
+    ball = _qbert_view(_qbert_state(5, 3, coily=1, **_qbert_enemy(3, 49, 3, 1)))
+    assert ball[SNAKE : SNAKE + 11].tolist() == [1] + [0] * 10
+    assert ball[OTHERS : OTHERS + 7].tolist() == [1, 0, 0, 0, 0, 0, 1]
+
+
+def test_qbert_view_shows_where_balls_are_and_may_come():
+    seen = _qbert_view(_qbert_state(6, 3, **_qbert_enemy(2, 17, 5, 2, timer=22)))
+    # The ball stands up-right of him and may come down onto his cube.
+    assert seen[UP_RIGHT][6] == 0 and seen[UP_RIGHT][7] > 0
+    assert seen[QBERT_HERE + 1] == 0 and seen[QBERT_HERE] > 0
+    assert seen[OTHERS : OTHERS + QBERT_OTHER].tolist() == pytest.approx(
+        [1, 0, 1, 0, 0, 0, 0, 16 / 128, 24 / 128, 0.5, 24 / 32, 1, 6 / 16], abs=0.04
+    )
+    # A green ball does him no harm.
+    green = _qbert_view(_qbert_state(6, 3, **_qbert_enemy(2, 0, 5, 2)))
+    assert green[UP_RIGHT][6:8].tolist() == [1, 1] and green[OTHERS + 1] == 1
+
+
+def test_qbert_view_lists_the_nearest_enemies_first():
+    walker = _qbert_enemy(1, 18, 1, 1, x=20, y=40)
+    seen = _qbert_view(_qbert_state(6, 3, **walker, **_qbert_enemy(2, 32, 6, 4)))
+    assert seen[OTHERS + 5] == 1 and seen[OTHERS + QBERT_OTHER + 3] == 1
+    assert not seen[OTHERS + 2 * QBERT_OTHER : DISC_FLAGS].any()
+
+
+def test_qbert_view_shows_the_clocks_and_what_he_is_doing():
+    seen = _qbert_view(_qbert_state(frozen=1, freeze_timer=200, spawn_timer=80, greens_left=1))
+    assert seen[CLOCKS:LIVING].tolist() == _near([1, 0.5, 0.5, 0.25, 0.6])
+    assert _qbert_view(_qbert_state())[CLOCKS : CLOCKS + 2].tolist() == [0, 0]
+    assert seen[MODE : MODE + 4].tolist() == [1, 1, 0, 0]
+    riding = _qbert_view(_qbert_state(4, 0, on_disc=1, qbert_timer=0))
+    assert riding[MODE : MODE + 4].tolist() == [0, 0, 0, 1]
+    assert riding[PLACE + NUMBER[4, 1]] == 1
+
+
+def test_qbert_view_ends_with_the_chances_to_live():
+    state = _qbert_state(6, 3, **_qbert_enemy(2, 17, 5, 3))
+    seen = _qbert_view(state)
+    assert seen[LIVING:].reshape(5, 2) == pytest.approx(np.array(chances(state)))
+    # Down-left lives through the hop for certain, and through what follows only by chance.
+    assert seen[LIVING + 6] == 1 and 0.75 < seen[QBERT_LIVES_ON[3]] < 0.9
+    assert seen[QBERT_HOPS].any(1).all()
+    assert _qbert_view(_qbert_state(7, 1))[QBERT_HOPS].any(1).tolist() == [0, 0, 0, 1]
+    disc = _qbert_view(_qbert_state(7, 1, disc_right_6_pos=0x1234))
+    assert disc[QBERT_HOPS].tolist() == [[0, 1], [0, 0], [0, 0], [1, 0]]
+
+
+def test_qbert_view_needs_qbert_fields():
+    with pytest.raises(ValueError, match=r"no qbert_row field"):
+        KillscreenEnv("pacman", obs_mode="qbert")

@@ -270,6 +270,26 @@ def test_a_start_is_never_from_the_life_before(starts):
     assert env.own == 1
 
 
+def test_a_start_is_never_from_the_game_before(starts):
+    # The first game is cleared after 20 steps. The second loses its life too soon to keep a state.
+    env = starts([START] * 20 + [START | {"step": 0x16}], [START] * 10 + [DEAD])
+    for _ in range(20):
+        env.step(2)
+    env.reset(seed=2)
+    for _ in range(10):
+        env.step(2)
+    assert env.own == 0
+
+
+def test_the_wait_for_the_next_life_saves_no_states(starts):
+    # The second life is too short to keep a state, and the wait before it is 15 to 45 steps back.
+    wait = [DEAD] * 30 + [SECOND] * 5 + [DEAD | {"lives": 2}]
+    env = starts([START] * 20 + wait)
+    for _ in range(55):
+        env.step(2)
+    assert env.own == 1
+
+
 def test_whole_games_start_from_saved_beginnings_after_the_first_ones(starts):
     env = starts(*([[START] * 3] * 22), beginnings=2)
     env.unwrapped.start_delay_max_frames = 30

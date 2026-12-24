@@ -179,8 +179,10 @@ class Table:
         return {name: float(value) for name, value in worth.items()}
 
     def matches(self, state: State, frame: int) -> bool:
-        """Whether the lanes and bays are still as forecast."""
+        """Whether the lanes and bays are still as forecast, and no new frog has a fuller clock."""
         then = self.state
+        if frames_left(state) > frames_left(then):
+            return False
         same = ("level", "homes_filled", "bay_crocodile")
         if any(state[key] != then[key] for key in same):
             return False

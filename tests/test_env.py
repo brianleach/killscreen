@@ -192,3 +192,27 @@ def test_reset_keeps_a_save_made_on_the_last_step(practice_env):
     _eat_down_to(practice_env, 240)
     _, info = practice_env.reset()
     assert (info["practice_start"], info["dots_remaining"]) == (1, 240)
+
+
+def test_mame_draws_only_for_a_picture_or_a_text():
+    drawn = {}
+    for mode, render in (("pixels", None), ("maze", None), ("maze", "rgb_array"), ("text", None)):
+        e = KillscreenEnv("pacman", obs_mode=mode, render_mode=render)
+        drawn[mode, render] = e._bridge.draw
+        e.close()
+    assert [key for key, draws in drawn.items() if not draws] == [("maze", None)]
+
+
+def test_a_game_that_is_not_drawn_is_the_same_game():
+    envs = [KillscreenEnv("pacman", obs_mode="maze", render_mode=r) for r in ("rgb_array", None)]
+    try:
+        for seed in (0, 1):  # the second one starts with a soft reset of a game in play
+            drawn, plain = [e.reset(seed=seed)[0] for e in envs]
+            for action in np.random.default_rng(seed).integers(envs[0].action_space.n, size=150):
+                assert np.array_equal(drawn, plain)
+                assert envs[0].last_state == envs[1].last_state
+                assert envs[0].last_vram == envs[1].last_vram
+                drawn, plain = [e.step(int(action))[0] for e in envs]
+    finally:
+        for e in envs:
+            e.close()

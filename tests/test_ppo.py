@@ -176,6 +176,13 @@ def test_a_third_net_plays_the_later_barrel_screens(tmp_path, monkeypatch):
     _, meta = load_checkpoint(str(tmp_path / "both.pt"))
     assert meta["obs_mode"] == "dkong_wide+dkong_levels+elevators+rivets"
     assert list(meta["obs_shape"].values()) == [[6], [8], [7], [9]]
+    _vector_checkpoint(tmp_path / "conveyors.pt", "conveyors", 5)
+    five = {**four, "conveyors": "conveyors.pt"}
+    _join_nets(monkeypatch, tmp_path, **five, elevators="elevators.pt")
+    _, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "dkong_wide+dkong_levels+conveyors+elevators+rivets"
+    with pytest.raises(SystemExit, match="needs --elevators"):
+        _join_nets(monkeypatch, tmp_path, **five)
     for wrong in ("first.pt", "later.pt"):
         with pytest.raises(SystemExit, match="no wider than --barrels' view"):
             _join_nets(
@@ -410,6 +417,20 @@ def test_critic_warmup_leaves_the_actor_alone():
     assert not torch.equal(after[8], after[4])
 
 
+def test_a_checkpoint_hook_that_returns_true_ends_the_run():
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=12, num_steps=4, num_minibatches=1, device="cpu")
+    envs, steps = gym.vector.SyncVectorEnv([_VectorEnv]), []
+
+    def hook(step, model, _):
+        steps.append(step)
+        return step == 8
+
+    train(lambda: envs, config, on_checkpoint=hook, checkpoint_every=4)
+    assert steps == [4, 8]
+    assert envs.closed
+
+
 class _ClearedEnv(_VectorEnv):
     def step(self, action):
         obs, info = self._result()
@@ -423,6 +444,29 @@ def test_episode_records_carry_the_envs_clears_and_lives():
     train(lambda: gym.vector.SyncVectorEnv([_ClearedEnv]), config, log_fn=records.append)
     episodes = [record for record in records if record["type"] == "episode"]
     assert [(episode["cleared"], episode["lives"]) for episode in episodes] == [(1, 2)]
+
+
+@pytest.mark.parametrize(("terminated", "last"), [(False, 1 + 0.9 * 10), (True, 1)])
+def test_an_episode_cut_short_is_credited_with_what_was_still_expected(
+    monkeypatch, terminated, last
+):
+    class Cut(_VectorEnv):
+        def step(self, action):
+            obs, info = self._result()
+            return obs, 1.0, terminated and self.t == 3, self.t == 3, info
+
+    given = []
+
+    def spy(rewards, *args):
+        given.extend(rewards[:, 0].tolist())
+        return compute_gae(rewards, *args)
+
+    monkeypatch.setattr("killscreen.ppo.compute_gae", spy)
+    monkeypatch.setattr(ActorCritic, "get_value", lambda self, obs: torch.full((len(obs),), 10.0))
+    _VectorEnv.given = []
+    config = PPOConfig(total_timesteps=3, num_steps=3, num_minibatches=1, gamma=0.9, device="cpu")
+    train(lambda: gym.vector.SyncVectorEnv([Cut]), config)
+    assert given == pytest.approx([1, last, 0])
 
 
 class _IdleEnv(_VectorEnv):

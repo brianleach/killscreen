@@ -91,6 +91,8 @@ def test_the_view_leaves_out_a_spring_before_it_shows_at_the_edge():
     none = _state(27, 224)
     hidden, shown = (_state(27, 224, springs=[(x, 69, 4)]) for x in (11, 12))
     assert np.array_equal(_see(none, hidden)["springs"], _see(none, none)["springs"])
+    wrapping = _state(27, 224, springs=[(250, 69, 4)])
+    assert np.array_equal(_see(none, wrapping)["springs"], _see(none, none)["springs"])
     seen = _see(none, hidden, shown)["springs"]
     assert (seen[0], seen[2]) == (0, 1)
 
