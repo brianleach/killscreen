@@ -87,6 +87,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 .site .menu [aria-current]{background:var(--soft);box-shadow:inset 5px 0 var(--hot);text-decoration:none}
 .site [aria-current]{text-decoration-color:#ffe04a;text-decoration-thickness:4px}
 .site a:not([aria-current]):not(:hover){text-decoration-color:transparent}
+.lead{grid-column:1/-1;max-width:none;margin:0;border-top:5px solid #ffe04a;padding-top:12px;font-size:17px}
 .hero .in.solo{grid-template-columns:minmax(0,1fr)}
 .screen{width:min(100%,336px);justify-self:end}
 .screen img{display:block;width:100%;height:auto;background:#000;image-rendering:pixelated}
