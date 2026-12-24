@@ -33,7 +33,7 @@ from killscreen.features import (
     qbert_feature_count,
     widens_to,
 )
-from killscreen.frogger_view import frogger_feature_count
+from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.pacman_lives import PacmanLives
 from killscreen.ppo import (
@@ -73,7 +73,7 @@ def main() -> None:
             "maze_ahead",
             *BARREL_VIEWS,
             "rivets",
-            "frogger",
+            *FROGGER_VIEWS,
             "qbert",
         ],
     )
@@ -263,8 +263,8 @@ def main() -> None:
         if args.obs_mode in BARREL_VIEWS
         else [rivet_feature_count()]
         if args.obs_mode == "rivets"
-        else [frogger_feature_count()]
-        if args.obs_mode == "frogger"
+        else [frogger_view_size(args.obs_mode)]
+        if args.obs_mode in FROGGER_VIEWS
         else [qbert_feature_count()]
         if args.obs_mode == "qbert"
         else [feature_count(game_def)]

@@ -938,7 +938,7 @@ Verified API details (0.289):
   action, so `states.npy` and `held.npy` are enough to make it again (the same in all 1,794 rows
   of 2 games). `held.npy` holds action numbers; `observe` takes the name, and a number would read
   as nothing held. It is zeros while no frog is
-  in play and takes about 3 ms, most of it for the hops. Checkpoints depend on the meaning and
+  in play and takes about 2 ms, most of it for the hops. Checkpoints depend on the meaning and
   order of its values.
 - The view holds no luck still to come. It looks 90 frames ahead by fixed rules and reads none of
   the random numbers, the countdowns or `bay_next`; a snake or otter is in it only once it is on
@@ -946,35 +946,78 @@ Verified API details (0.289):
   clocks, a log snake's turn (by rule, with a margin) and a bay crocodile left unseen after a death.
 - `killscreen.frogger_planner` needs no save states. It works back from 640 frames ahead to the
   chance of getting home for every fifth frame, row and x. A new snake or otter redoes only the
-  next 160 frames. A game to the end of level 5 takes 59 to 92 s of CPU without MAME's.
-- `plan_games.py --game frogger` stops at the end of level 4 and writes
+  next 160 frames. A new frog whose clock is fuller than the table's gets a new table (commit 81603ad,
+  Dec 23 07:09). The first agent's games, the 48 planner games to level 15 and rounds 1 and 2 for level 15 were
+  recorded before that commit; how many of their scores it would change was not looked at. A game to the end
+  of level 5 takes 59 to 92 s of CPU without MAME's.
+- `plan_games.py --game frogger` stops at the end of level 4 (`--stop-after-level`) and writes
   `{actions,held,scores,states,keys}.npy`, one row per decision. `actions` is the planner's
   choice, `held` the action the env really played before it, and `scores` the chance of getting
   home after each action (NaN where there is no such hop). The 100 games in
   `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
-  games. 66000-66099 were the final test (Dec 23, 2026): do not use them again. 68300-68339 are the
+  games. 66000-66099 (first agent) and 78000-78099 (level 15) were the final tests (Dec 23, 2026): do not
+  use them again. 68300-68339 are the
   whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
   are the correction rounds.
 - Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
   frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
   `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
   `until_ready` plays as it always did. A new view with its own step only needs a line there.
-- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+- Known result (Dec 23, 2026): `checkpoints/frogger/ahead.pt` (view `frogger_ahead`; kept as
+  `checkpoints/frogger_ahead_best.pt` in the main checkout) cleared level 15 in 70 of 100 games on seeds
+  78000-78099 (mark set beforehand: 50), run once, stopped after level 15, `--record`. Levels 1 to 9 in 100, 10 in
+  88, 14 in 86; score 58,631; 203 frogs lost: 92 on level 10, 53 on 15, 21 on 5 (the fifth lane layout) and 37
+  on the other twelve. 16 games ended on level 15 and 12 on 10. Never call level 15 the furthest it can get: the
+  games stop there. Seed 990060, played to game over, ended on level 15 with 61,030.
+- The first copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
   (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
   lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
   and of round 1 were worked out again after the planner was mended
   (`data/tools/frogger_train/rescore.py`).
-- Final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
+- Its final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
   (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
   `checkpoints/frogger_best.pt`.
-- Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
-  Of 124 frogs lost, 98 were on level 5. The recordings stop after level 4 (`FROGGER_LEVELS`), so
-  the copy never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
+- Its whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
+  Of 124 frogs lost, 98 were on level 5. Its recordings stop after level 4, so
+  it never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
   10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
   speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
-  9. The planner cleared level 5 in 20 of 20. Next step, not tried: record and correct past level 4.
+  9. The planner cleared level 5 in 20 of 20.
+- Level 15 is where the tests stop (snakes and the otter are most frequent there). The first copy for it is
+  `checkpoints/frogger/level15.pt`: all the games above, 48 planner games to the end of level 15 (seeds
+  254000-254047) and three correction rounds (255000-255035, 256000-256034, 257000-257035;
+  `--policy-share 0.8 --keep-lives --stop-after-level 15`), 20,000 updates of 1,024. On 76000-76099, which
+  chose it, it clears level 15 in 42 of 100; on 77000-77099 in 46, level 10 in 64, level 5 in 97. Level 4
+  on 68000-68099: 100.
+- `ahead.pt` learned from the same 555 games and
+  settings as `level15.pt`, 20,000 updates from scratch, `--seed 2`, no new recordings. Practice: level 15 in 39
+  of 50 on 74000-74049, which chose it (seed 1: 38, `level15.pt`: 24), and in 145 of 200 on 75000-75199, level 10
+  in 167, level 5 in 199, level 4 in 200.
+- Level 4 on 68000-68099, just before its final test: 100 of 100, 13 frogs lost. Not done, to save time and not
+  because of a result: `level15.pt` on 75000-75199, and a correction round with the new view.
+- Lane speeds: a set is loaded from a list (ROM 0x1801-0x1840, index at 0x81B3) each time a counter of
+  frames with the first car at x 0 runs out. Sets carry on across levels, so late levels come with
+  sets 0 to 4 depending on how the game went. Play on from level 1 to record them; do not write the level in.
+- Two thirds of `level15.pt`'s lost frogs fell on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
+  the `frogger` view calls safe to land but with a bad way on, which only `frogger_ahead` shows.
+- `obs_mode="frogger_ahead"` (`killscreen.frogger_ahead`, 193 values) is the `frogger` view and ten values: what
+  noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
+  off the best, in tenths of a chance and at most 1. It is the planner's table with a short look and the same
+  rules, so no luck to come is in it. In 1,497 rows of 2 recorded games it was within 0.02 of
+  `Table(state, 0.25, 100)` in all but 1. Like the table it counts a quarter of the actions as stuck, whatever
+  the env is given. A row of recorded games takes about 7.8 ms of
+  CPU on a busy machine, 5.9 in the median, 27 at the 99th percentile.
+- `Ahead` keeps where hops end from one state to the next while `_found` says the lanes run as forecast. That
+  must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. What it keeps
+  is 18 MB per env and does not grow. `tests/fixtures/frogger_ahead.npz` pins the view to the last bit on
+  made-up states. `_found`
+  compares the lanes, speeds, clocks, filled bays and river crocodile, so anything new that `Forecast` depends on must go
+  in there too. Bites are worked out anew for every state.
+- On recorded games of older copies, at 2% false alarms, the new values flagged a bad move two or more decisions
+  before the loss for 81 of 89 lost frogs, the old view for 61 (seeds that chose nothing). The planner's scores
+  picked those frogs, and the values are a short planner, so only play shows what they are worth.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
   round 1 (79 and 87 frogs lost in 100 games).

@@ -287,6 +287,8 @@ def test_plan_games_writes_dkong_rows_pretrain_can_read(tmp_path):
         "elevator_level": None,
         "conveyor_level": None,
         "maze_view": "maze",
+        "keep_lives": False,
+        "stop_after_level": 4,
     }
     _plan_games().play(3, game="dkong", out=tmp_path, max_steps=7, **settings)
     rows = {p.stem: np.load(p) for p in (tmp_path / "3").glob("*.npy")}
@@ -374,7 +376,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
         key: options.get(key)
         for key in ("barrel_level", "elevator_level", "conveyor_level", "hide_luck")
     }
-    settings["maze_view"] = "maze"
+    settings |= {"maze_view": "maze", "stop_after_level": 4, "keep_lives": False}
     log.result = module.play(5, game="dkong", out=tmp_path, max_steps=20, **settings)
     return log
 
