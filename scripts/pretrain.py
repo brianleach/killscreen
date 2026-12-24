@@ -35,7 +35,7 @@ from torch import nn
 from killscreen.dkong_conveyor_route import conveyor_reward, on_conveyors
 from killscreen.dkong_conveyor_view import ConveyorView
 from killscreen.dkong_elevator_route import elevator_reward, on_elevators
-from killscreen.dkong_elevator_view import ElevatorView
+from killscreen.dkong_elevator_view import ElevatorView, elevator_feature_counts
 from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
@@ -442,7 +442,10 @@ def main() -> None:
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
         weights = start.state_dict()
-        if widens_to(start_meta, meta["obs_mode"]):
+        if widens_to(start_meta, meta["obs_mode"]) or (
+            start_meta["obs_mode"] == meta["obs_mode"] == "elevators"
+            and start_meta["obs_shape"][0] in elevator_feature_counts()
+        ):
             weights = widen_inputs(weights, meta["obs_shape"][0])
             start_meta |= {key: meta[key] for key in ("obs_mode", "obs_shape")}
         for key in ("obs_mode", "obs_shape", "downscale", "frame_skip", "until_ready"):

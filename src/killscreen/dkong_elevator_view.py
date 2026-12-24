@@ -4,13 +4,18 @@ All of it is on the screen, or follows from what was. A spring shows where it co
 bounces are the same every time. One that RAM holds before it shows is left out. The game picks a
 fireball's next turn up to a step before it moves; the view leaves that out and goes by how the
 fireballs moved. How often springs come hangs on `difficulty`, which a player knows from the
-level and the time spent on the screen.
+level and the time spent on the screen. The part on the way over the top ledge is worked out from
+the same, and is zeros below level 4, where that way is not worked out.
 """
 
 from __future__ import annotations
 
+from itertools import accumulate
+
 import numpy as np
 
+from killscreen.dkong_elevator_crossing import MOVES as CROSSING_MOVES
+from killscreen.dkong_elevator_crossing import Crossing
 from killscreen.dkong_elevator_route import (
     DOWN_X,
     FIREBALLS,
@@ -53,13 +58,21 @@ PARTS = (
     ("fireballs", 28),
     ("moves", 16),
     ("route", 18),
+    ("crossing", 3 * len(CROSSING_MOVES)),
 )
 # Frames a move is followed for, to see whether a spring hits Mario.
 AHEAD = 60
+# How much less than the best move's worth counts as far off, on a wide and a narrow scale.
+FAR_OFF = (0.1, 0.01)
+
+
+def elevator_feature_counts() -> list[int]:
+    """The number of values up to the end of each part, which older nets may stop at."""
+    return list(accumulate(width for _, width in PARTS))
 
 
 def elevator_feature_count() -> int:
-    return sum(width for _, width in PARTS)
+    return elevator_feature_counts()[-1]
 
 
 def _scales(value: float, *sizes: float) -> list[float]:
@@ -90,6 +103,7 @@ class ElevatorView:
         self.here: str | None = None
         self.stayed = 0
         self.since_spring = 0
+        self.crossing = Crossing()
 
     def observe(self, state: State, last: str) -> np.ndarray:
         if not on_elevators(state):
@@ -245,3 +259,12 @@ class ElevatorView:
         left = frames_left(self.state)
         values = _scales(left, 1500, 300)
         return values + [float(move == name) for move in (plain, blind) for name in MOVES]
+
+    def _crossing(self) -> list[float]:
+        """On the way over the top ledge, what each move is worth and how far off the best."""
+        found = self.crossing.worths(self.state, self.last)
+        if not found:
+            return [0.0] * 3 * len(CROSSING_MOVES)
+        worths = list(found.values())
+        best = max(worths)
+        return worths + [min((best - worth) / far, 1) for far in FAR_OFF for worth in worths]
