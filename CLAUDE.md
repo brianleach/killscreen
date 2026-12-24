@@ -851,12 +851,31 @@ Verified API details (0.289):
   254000-254047) and three correction rounds (255000-255035, 256000-256034, 257000-257035;
   `--policy-share 0.8 --keep-lives --stop-after-level 15`), 20,000 updates of 1,024. On 76000-76099, which
   chose it, it clears level 15 in 42 of 100; on 77000-77099 in 46, level 10 in 64, level 5 in 97. Level 4
-  on 68000-68099: 100. 78000-78099 are for the final test (mark: 50 of 100 for level 15).
+  on 68000-68099: 100.
+- The best copy for level 15 is `checkpoints/frogger/ahead.pt` (view `frogger_ahead`): the same 555 games and
+  settings as `level15.pt`, 20,000 updates from scratch, `--seed 2`, no new recordings. Practice: level 15 in 39
+  of 50 on 74000-74049, which chose it (seed 1: 38, `level15.pt`: 24), and in 145 of 200 on 75000-75199, level 10
+  in 167, level 5 in 199, level 4 in 200.
+- Its final test on 78000-78099 (mark: 50 of 100 for level 15) has not been run; keep those seeds for it. Also not
+  done, to save time and not because of a result: `level15.pt` on 75000-75199, level 4 on 68000-68099, and a
+  correction round with the new view.
 - Lane speeds: a set is loaded from a list (ROM 0x1801-0x1840, index at 0x81B3) each time a counter of
   frames with the first car at x 0 runs out. Sets carry on across levels, so late levels come with
   sets 0 to 4 depending on how the game went. Play on from level 1 to record them; do not write the level in.
 - Two thirds of its lost frogs fall on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
-  the view calls safe to land but with a bad way on, which the view does not show. Not tried: showing it.
+  the `frogger` view calls safe to land but with a bad way on, which only `frogger_ahead` shows.
+- `obs_mode="frogger_ahead"` (`killscreen.frogger_ahead`, 193 values) is the `frogger` view and ten values: what
+  noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
+  off the best, in tenths of a chance and at most 1. It is the planner's table with a short look and the same
+  rules, so no luck to come is in it. In 1,497 rows of 2 recorded games it was within 0.02 of
+  `Table(state, 0.25, 100)` in all but 1. A step takes 7.4 ms on average, 5.6 in the median, 21 at the 99th percentile.
+- `Ahead` keeps where hops end from one state to the next while `_found` says the lanes run as forecast. That
+  must never change a value: a new `Ahead` gave the same in all 1,497 rows, and a test holds it. `_found`
+  compares the lanes, speeds, clocks and river crocodile, so anything new that `Forecast` depends on must go
+  in there too. Bites are worked out anew for every state.
+- On recorded games of older copies, at 2% false alarms, the new values flagged a bad move two or more decisions
+  before the loss for 54 of 58 lost frogs, the old view for 38 (seeds that chose nothing). The planner's scores
+  picked those frogs, and the values are a short planner, so only play shows what they are worth.
 - `--score-temperature` is in chances to get home for Frogger. Half the planner's choices are closer than
   0.0002, so accuracy says little; judge a copy by play. 0.001 and 0.0001 did equally well after
   round 1 (79 and 87 frogs lost in 100 games).
