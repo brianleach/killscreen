@@ -353,20 +353,28 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
-- Best player (Dec 23, 2026): `checkpoints/dkong_level2_best.pt`, four nets joined
-  (`dkong_wide+dkong_levels+elevators+rivets`: `dkong_barrels_best.pt`, `dkong_later_barrels_best.pt`,
-  `dkong_nets/dkong_elevators.pt`, `dkong_rivets/rivets3_best.pt`). Final test, run once on
-  155000-155199, full games: level 2 cleared in 145 of 200 (mark 130), level 1 in 187. Reached and
-  cleared: 1-1 200/197, 1-4 197/187, 2-1 187/180, 2-3 180/170, 2-4 170/145, 3-1 145/115, 3-2
-  115/0. Practice 159000-159199: level 2 in 153, level 1 in 178. Do not use 155000-155199 again.
-  Script and games: `data/tools/dklevel2_joined/` (`full.py`, a new MAME process per game).
-- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, 187 and 178 of 200): do not
-  quote the 95 alone.
-- With a fifth net for the conveyors, `checkpoints/dkong_level3_candidate.pt`
-  (`dkong_wide+dkong_levels+conveyors+elevators+rivets`: those four and `dkong_nets/dkong_conveyors.pt`)
-  cleared level 3 in 15 of 100 full games on 164000-164099. That is practice: no mark, no final test.
-  Reached and cleared: 3-1 74/62, 3-2 62/45, 3-3 45/32, 3-4 32/15, 4-1 15/9, 4-2 9/5, 4-3 3/0
-  (5 reached level 4's second barrel screen and 3 cleared it).
+- Best player (Dec 24, 2026): `checkpoints/dkong_level3_best.pt` (sha256 30befb9e...), six nets joined
+  (`dkong_wide+dkong_levels+conveyors+elevators+rivets+later_rivets`: `dkong_barrels_best.pt`,
+  `dkong_later_barrels_best.pt`, `dkong_nets/dkong_conveyors.pt`, `dkong_nets/dkong_elevators_crossing.pt`,
+  `dkong_rivets/rivets3_best.pt`, `dkong_rivets/dkong_later_rivets.pt`). Final test, run once on
+  183000-183199, full games: level 3 cleared in 61 of 200 (mark 30), level 4 in 5. Reached and cleared: 1-1
+  200/190, 1-4 190/178, 2-1 178/172, 2-3 172/170, 2-4 170/154, 3-1 154/123, 3-2 123/102, 3-3 102/90, 3-4
+  90/61, 4-1 61/47, 4-2 47/31, 4-1 again 31/14, 4-3 14/14, 4-4 14/5, 5-1 5/2, 5-2 2/1. Do not use
+  those seeds again.
+- Practice 410000-410199 gave 42 on level 3 and 5 on level 4. Quote it with the 61, or 103 of 400: the two
+  differ by about 2.2 standard errors. The mark was the practice count less two standard errors, rounded
+  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt` of the
+  `killscreen-dkrivets4` worktree, with both result files). Script: `data/tools/dkconvey/full.py`.
+- Level 3 is not shown to be better than before: the five nets of `dkong_level3_candidate.pt` (older
+  elevator net, one rivet net) cleared it in 15 of 100 (164000-164099) and 49 of 200 (406100-406299), and 53
+  of 200 with the later rivet net. Level 4's elevators went from 1 of 24 arrivals in those 500 games to 23 of 23.
+- `screen_metrics` counts a screen once a level. For the second barrel screen of level 4 count "4-1" in
+  `screens_played`; `lost` does not say which visit a life was lost on.
+- The four-net player before it, `checkpoints/dkong_level2_best.pt`: final test on 155000-155199 (used up),
+  level 2 cleared in 145 of 200 (mark 130), level 1 in 187, none past the conveyors. Practice
+  159000-159199: 153 and 178. Script and games: `data/tools/dklevel2_joined/`.
+- Level 1 is about 92 of 100 for these barrel and rivet nets (95 of 100, then 187, 178, 188 and 178 of
+  200): do not quote the 95 alone.
 - `games/dkong.toml`: RAM map from the Donkey Kong reverse-engineering
   notes, verified through the bridge. Screen rotation 270, ready delay 1020 frames after start press,
   step 0x0C = playing, 0x0D = dying, done when lives (0x6228) == 0. Score is
@@ -585,8 +593,8 @@ Verified API details (0.289):
   moved to the odds at the real speed) failed its stop check: at 1.0M steps 74, 95 and 208 lives
   lost, at 0.5M 63, 92 and 220. Level 1 got worse beyond chance and nothing got better, so
   it was stopped at about 1.3M steps. Rules and results: `data/tools/dkrivets4/`.
-- A net of its own for the rivets from level 2 up (Dec 24, 2026): `data/nets/dkong_later_rivets.pt` in
-  the `killscreen-dkrivets4` worktree (sha256 28f1f82a...), step 5,995,520 of `later_rivets`: PPO on levels
+- A net of its own for the rivets from level 2 up (Dec 24, 2026): `checkpoints/dkong_rivets/dkong_later_rivets.pt`
+  (sha256 28f1f82a...), step 5,995,520 of `later_rivets`: PPO on levels
   2 and 3 alone, from `rivets3_best.pt` widened to 431, lr 3e-5 falling to 0. One life from `start_at` on
   404000-404399, which chose nothing: 270 and 176 of 400 cleared on levels 2 and 3 against 251 and
   149 for `rivets3_best.pt`. Together that is 5.8 points more (standard error 2.3, p 0.015); level 2 alone (4.8,
@@ -712,8 +720,7 @@ Verified API details (0.289):
   `pretrain.py --resume` widens an older elevator net for it.
 - The net that copied this planner (Dec 24, 2026), `checkpoints/dkong_nets/dkong_elevators_crossing.pt`: final
   test, run once on 196000-196199, level 4 with one life, direct starts: 182 of 200 (mark 160). Do not use those
-  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. `checkpoints/dkong_level4_candidate.pt` joins it with
-  the other four nets of `dkong_level3_candidate.pt`; it has played no full games.
+  seeds again. Lives lost: 8 falls, 7 fireballs, 3 out of time. It plays level 4's elevators in the best player.
 - Practice before it: level 4 in 176 of 200 with one life (195000-195199) and in 100 of
   100 with three (195200-195299, 15 lives lost); the kept net 2 and 5, `plain_walk` 1 and 2. Three
   lives on level 2 (195300-195399): 100, 99 and 100 of 100; on level 3 (195400-195499): 93, 93 and 66,
