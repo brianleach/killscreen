@@ -72,9 +72,9 @@ class Fireball(NamedTuple):
     x: int
     base: int  # its y without the bobbing
     way: int
-    wait: int  # it picks a way again after twice as many frames
+    wait: int  # its own moves until it picks a way again: twice as many frames at difficulty 1
     end: int  # 8 more than the y at the end of the ladder it is on
-    frozen: int  # it stands still for twice as many frames
+    frozen: int  # its own moves for which it still stands at a ladder top
 
 
 class Paths(NamedTuple):

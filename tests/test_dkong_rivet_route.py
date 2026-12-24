@@ -626,6 +626,26 @@ def test_a_group_counts_the_lives_lost_from_it():
     assert screen.failing == {group: pytest.approx(0.495)}
 
 
+def test_a_step_that_ends_nothing_counts_for_no_group():
+    screen, env = _two_levels()
+    screen.reset(seed=1)
+    env.states = [env.last_state | {"mario_x": 110}]
+    assert not screen.step(0)[2]
+    assert screen.failing == {}
+
+
+def test_a_life_lost_from_the_envs_own_start_counts_for_no_group():
+    dying = START | {"mario_alive": 0, "lives": 0}
+    screen, env = _screen(dying, starts=["c.sta"], start_prob=1.0)
+    screen.own = 1
+    screen.reset(seed=1)
+    for kind in ("start", "own"):
+        while not env.resets[-1]["state"].startswith(kind):
+            screen.reset()
+    assert screen.step(0)[2]
+    assert screen.failing == {}
+
+
 def _save_arrivals(monkeypatch, states, view):
     """Runs save_arrivals.save on a game that goes through `states`, with a checkpoint of
     `view`; returns its result and what the bridge was asked."""

@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 1146 tests; some need the ROMs or torch
+uv run pytest                          # 1148 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -769,6 +769,8 @@ What each view knows before a player can:
   the level and the time spent on the screen.
 - **Rivets, both nets:** two counters, how long until each fireball next picks a direction and the
   clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.
+  The net for later rivets also gets the difficulty counter, which sets the fireballs' speed, and how
+  much longer a fireball that stands at the top of a ladder will stand there.
 - **Elevators:** the same difficulty counter, and a new spring one frame before it shows. The game's
   memory holds a new spring up to 11 frames early and a fireball's next turn up to a step
   early, and the view leaves those out.
@@ -1087,8 +1089,9 @@ above saved the last update.
 
 ### The net for later rivets (Dec 24, 2026)
 
-Fireballs get faster with the game's difficulty: they move on 4 of 8 frames on level 1, 5 on level 2
-and 6 on level 3. The rivet net learned on level 1 only. A second net now plays the rivets from
+Fireballs get faster with the game's difficulty: they move on 4 of 8 frames when the rivets of level
+1 begin, on 5 on level 2 and on 6 on level 3, and the difficulty goes up while a screen is played. The
+rivet net learned on level 1 only. A second net now plays the rivets from
 level 2 up, and level 1 is played move for move as before.
 
 **Practice, not a final test.** One life, started straight at the rivets, the same starts for both
