@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -302,3 +303,46 @@ def test_no_gate_only_saves_checkpoints(run, monkeypatch):
     monkeypatch.setattr(train_ppo, "evaluate_policy", lambda *a, **kw: pytest.fail("played"))
     run(*DKONG, "--no-gate")["on_checkpoint"](5, None, None)
     assert len(saved) == 1
+
+
+def test_a_gate_below_the_mark_ends_the_run(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
+    clears = iter([0, 2, 1])
+    metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
+    metrics = {f"mean_{name}": 1.0 for name in metrics}
+
+    def evaluate(*args, **kw):
+        return metrics | {"level1_clears": next(clears)}
+
+    monkeypatch.setattr(train_ppo, "evaluate_policy", evaluate)
+    # Only the candidate plays.
+    monkeypatch.setattr(train_ppo, "compare_summaries", lambda *a: (False, "kept"))
+    ended = []
+
+    def reach_checkpoints(on_checkpoint, **kw):
+        net = ActorCritic(_space_from_meta({"obs_mode": "dkong", "obs_shape": [111]}), 8)
+        ended.extend(on_checkpoint(step, net, PPOConfig()) for step in (500, 1000, 1500))
+
+    argv = (*DKONG, "--run-name", "r", "--gate-mark", "level1_clears", "2", "1000")
+    with pytest.raises(SystemExit) as stop:
+        run(*argv, during=reach_checkpoints)
+    assert stop.value.code == train_ppo.MARK_MISSED
+    assert ended == [False, False, True]
+    assert (tmp_path / "CHECKPOINT_DIR" / "r" / "step_0001500.pt").exists()
+    records = (tmp_path / "RUN_DIR" / "r" / "train.jsonl").read_text().splitlines()
+    assert json.loads(records[-1]) == {
+        "type": "mark_missed",
+        "step": 1500,
+        "reason": "level1_clears in 1 of 20 gate games, 2 asked from step 1000 on",
+    }
+
+
+def test_a_gate_mark_needs_gates_and_a_mark_they_can_reach(run, capsys):
+    mark = ("--gate-mark", "level1_clears")
+    for words, message in (
+        ((*mark, "2", "1000", "--no-gate"), "gate games that --no-gate leaves out"),
+        ((*mark, "21", "1000"), "21 games cannot be asked of 20"),
+    ):
+        with pytest.raises(SystemExit):
+            run(*words)
+        assert message in capsys.readouterr().err

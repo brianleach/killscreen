@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -263,6 +263,38 @@ def first_screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def game_counts(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """The counts of `summarize` to which each game adds 0 or 1, whatever the other games do."""
+    return headline_metrics(episodes) | first_screen_metrics(episodes)
+
+
+def mark_games(count: str, games: str, played: int) -> int:
+    """How many of `played` games must add to `count`, from the words of a --mark option."""
+    if count not in (names := game_counts([])):
+        raise ValueError(f"no count {count!r}: use one of {', '.join(names)}")
+    if not 1 <= int(games) <= played:
+        raise ValueError(f"{games} games cannot be asked of {played}")
+    return int(games)
+
+
+class Mark:
+    """A count that `needed` of `games` games must reach. Workers share one through `misses`, a
+    multiprocessing Value."""
+
+    def __init__(self, count: str, needed: int, games: int, misses: Any) -> None:
+        self.count, self.spare, self.misses = count, games - needed, misses
+
+    def add(self, episode: dict[str, Any]) -> None:
+        with self.misses.get_lock():
+            self.misses.value += 1 - game_counts([episode])[self.count]
+
+    def while_in_reach(self, items: Iterable) -> Iterator:
+        for item in items:
+            if self.misses.value > self.spare:
+                return
+            yield item
+
+
 def screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """Games that reached and that cleared each "level-screen" of Donkey Kong. A level that shows
     a screen more than once counts it at its first clear."""
@@ -292,8 +324,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
         out[f"median_{key}"] = float(np.median(vals))
         out[f"min_{key}"] = float(vals.min())
         out[f"max_{key}"] = float(vals.max())
-    out.update(headline_metrics(episodes))
-    out.update(first_screen_metrics(episodes))
+    out.update(game_counts(episodes))
     out.update(screen_metrics(episodes))
     rounds = episodes[0].get("rounds_per_level", 1)
     for name, size in (("level_clears", rounds), ("round_clears", 1)):
@@ -322,7 +353,7 @@ def recording_file(folder: Path, game: str, seed: int) -> Path:
     return folder / f"{resolve_game(game).name}_{seed}.inp"
 
 
-def evaluate_policy(
+def play_games(
     game: str,
     policy_factory: Callable[[int], PolicyFn],
     seeds: Sequence[int],
@@ -340,16 +371,19 @@ def evaluate_policy(
     video_path: str | None = None,
     video_seed: int | None = None,
     record_dir: Path | None = None,
-) -> dict[str, Any]:
-    """Evaluate a policy on held-out seeds (deterministic by default).
+    mark: Mark | None = None,
+) -> list[dict[str, Any]]:
+    """Play a policy on held-out seeds (deterministic by default) and return the episodes.
 
     video_path records one episode: video_seed, or the first seed if unset.
     record_dir gets a MAME input recording of every game, each played by its own MAME process.
+    With a mark no game starts once it is out of reach, so the list may be short or empty.
     """
+    in_reach = mark.while_in_reach if mark else iter
     if video_seed is None:
         video_seed = seeds[0]
     episodes = []
-    for group in [seeds] if record_dir is None else [[seed] for seed in seeds]:
+    for group in in_reach([seeds] if record_dir is None else [[seed] for seed in seeds]):
         recording = None if record_dir is None else recording_file(record_dir, game, group[0])
         env = KillscreenEnv(
             game,
@@ -365,7 +399,8 @@ def evaluate_policy(
             record=recording,
         )
         try:
-            for seed in group:
+            # A recording's MAME has started and is writing the file, so its game is played.
+            for seed in group if recording else in_reach(group):
                 episode = run_episode(
                     env,
                     policy_factory(seed),
@@ -377,9 +412,18 @@ def evaluate_policy(
                 if recording is not None:
                     episode["recording"] = str(recording)
                 episodes.append(episode)
+                if mark:
+                    mark.add(episode)
         finally:
             env.close()
-    return summarize(episodes)
+    return episodes
+
+
+def evaluate_policy(
+    game: str, policy_factory: Callable[[int], PolicyFn], seeds: Sequence[int], **options: Any
+) -> dict[str, Any]:
+    """The summary of `play_games`, which takes the same options."""
+    return summarize(play_games(game, policy_factory, seeds, **options))
 
 
 def parse_seeds(spec: str) -> list[int]:

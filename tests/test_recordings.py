@@ -204,6 +204,37 @@ def test_workers_play_the_games_one_env_plays(tmp_path, monkeypatch):
 
 @needs_roms
 @pytest.mark.parametrize("workers", ["1", "2"])
+def test_eval_policy_stops_when_the_mark_is_out_of_reach(tmp_path, monkeypatch, capsys, workers):
+    # Nobody clears level 1 in 40 steps.
+    words = ["--seeds", "3-10", "--max-steps", "40", "--sticky-action-prob", "0.25"]
+    words += ["--workers", workers, "--out", str(tmp_path / "out.json")]
+    _run_eval_policy(monkeypatch, *words)
+    full = json.loads((tmp_path / "out.json").read_text())
+    assert "mark" not in full
+    capsys.readouterr()
+    _run_eval_policy(monkeypatch, *words, "--mark", "level1_clears", "7")
+    stopped = json.loads((tmp_path / "out.json").read_text())
+    played = len(stopped["episodes"])
+    assert 2 <= played <= 3  # the other worker may be in a game
+    assert all(episode in full["episodes"] for episode in stopped["episodes"])
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-1] == stopped["mark"]
+    assert printed[-1].startswith(f"STOPPED EARLY after {played} of 8 games, NOT a full result")
+    assert f"seeds: {played} " in printed[0]
+
+
+def test_eval_policy_refuses_a_mark_it_cannot_judge(monkeypatch, capsys):
+    for words, message in (
+        (["--mark", "level1_clears", "21"], "21 games cannot be asked of 20"),
+        (["--mark", "level1_clears", "2", "--video", "x.mp4"], "the game that --video is to show"),
+    ):
+        with pytest.raises(SystemExit):
+            _run_eval_policy(monkeypatch, *words)
+        assert message in capsys.readouterr().err
+
+
+@needs_roms
+@pytest.mark.parametrize("workers", ["1", "2"])
 def test_eval_policy_records_every_game(tmp_path, monkeypatch, workers):
     folder, out = tmp_path / "inputs", tmp_path / "out.json"
     more = ["--seeds", "3-5", "--workers", workers, "--out", str(out)]
