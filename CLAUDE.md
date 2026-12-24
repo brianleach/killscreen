@@ -659,7 +659,10 @@ Verified API details (0.289):
   there: 1 to 3 s and 36 MB for each of four timings, worked out when first needed and kept, so up to
   150 MB more in every env process that gets to that ledge (about 3.6 GB with 24 workers). It goes by Mario, the springs
   that show and the action played last, nothing hidden. From 184 saved arrivals (190004-190099,
-  190212-190299) it got up in 184. Its hit box (5 px sideways, 7 up or down) is the measured one;
+  190212-190299) it got up in 184, and from 140 machines saved further along the way (190860-190999) in 136:
+  the 4 were hit on the last ladder within 8 steps of the start (cause not looked into). The place it
+  expects Mario in a step on was a pixel or a rung off in 42 of 732 steps of 12 net games (getting onto a
+  ladder or the ledge, and the first two steps on the last ladder); RAM sets it right at the next look. Its hit box (5 px sideways, 7 up or down) is the measured one;
   `HIT_X` and `HIT_Y` in `dkong_elevator_route` are too wide but the kept net's view depends on them.
 - `ElevatorPlanner` follows it from level 4 on, in its tries too, and with `sees_luck=False` draws anew
   where a spring that does not show yet came in. Levels 2 and 3 play move for move as before (197000-197009,
