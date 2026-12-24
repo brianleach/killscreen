@@ -585,8 +585,16 @@ Verified API details (0.289):
   the sideways jumps of 150 games from `start_at` (`rivets3_best.pt`) it expected 19 deaths on level
   2 and 50 on level 3, at the real speed 28 and 87, and 34 and 98 came. The last 54 values of the
   view (377 to 431) hold the odds at the real speed; the older ones keep the slow odds, as nets were
-  trained on them. From difficulty 3 on, fireballs 1 and 3 are at times marked (`+$19` = 2) to
-  take every ladder and stand 255 moves at the top; the view shows the standing, not the mark.
+  trained on them. From difficulty 3 on, the second and the fourth fireball (slots 1 and 3) are at
+  times marked (`+$19` = 2) to take every ladder and stand 255 moves at the top; the view shows the
+  standing, not the mark. Two of the new values are not on the screen: the difficulty, and how many
+  moves a standing fireball still stands (`frozen`).
+- Checked in review on real states (the six nets from `start_at` on the rivets of levels 1 to 5,
+  seeds 420000-420004): the first 377 values were master's in all 6,903 rows in play, 708 of them
+  with a fireball standing. While one stood its x and `wait` did not change and `frozen` fell by 3
+  a step, in all 892 steps (difficulty 3 and 4). `dkong_level1_best.pt`, `dkong_level2_best.pt` and
+  `dkong_level3_candidate.pt` played one full game each move for move as on master (420010-420012).
+  420020-420021 seeded a two-env `RivetScreen` run. Those seeds are played.
 - `rivets3_best.pt` alone from `start_at`, three lives, 150 games a level (seeds 190000-190149,
   290000-290149, 390000-390149): 149, 142 and 108 cleared on levels 1 to 3, with 36, 77 and 209 lives
   lost. PPO on levels 2, 1 and 3 at 2:1:1 (`rivets4_full`, lr 5e-5, from that net with its weights
@@ -647,8 +655,8 @@ Verified API details (0.289):
 - The lower hammer (x 27, y 140) is taken by a jump on the spot from x 31 or less on the third
   floor. From 48 saved moments near it, the planner without the game's luck cleared the screen
   in 34 lives when left alone and 36 when told to fetch it, so no net is taught to.
-- Donkey Kong games recorded before the fireball's `way`, `base`, `wait` and `end` were in
-  `games/dkong.toml` cannot be used by `pretrain.py --rivet-screen`.
+- Donkey Kong games recorded before the fireball's `way`, `base`, `wait`, `end` and `frozen` (the
+  last since Dec 24, 2026) were in `games/dkong.toml` cannot be used by `pretrain.py --rivet-screen`.
 - The rivet fields (`rivets_left`, `rivet_<i>_present`) added 9 keys to `state_keys()`. That
   changes only the `pixels+ram` view of Donkey Kong, whose checkpoints already did not match.
   The `dkong` view, saved games (they carry their keys) and the other games are not affected.
