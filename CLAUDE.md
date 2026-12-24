@@ -600,6 +600,9 @@ Verified API details (0.289):
   and 30 of 100 on levels 2 and 3, `rivets3_best.pt` 68 and 37 on the same starts. Nothing was copied.
 - The rivets begin the same in full games and from `start_at`: difficulty 1, 2 and 3 and bonus 50, 60
   and 70 on levels 1 to 3, no fireball out (40, 35 and 19 arrivals in games 400000-400039).
+- Seeds of that work, all played: 400000-400039, 400100-400299, 402000-402199, 403000-403399,
+  404000-404399 (the report, used up), 406000-406005, 406010-406019, 406100-406299, and single tries 407000, 407001,
+  407100, 407201-407203 and 407210. It trained from machines of 282000-282299 and 283000-283149.
 - `+later_rivets` at the end of a joined mode (`join_nets.py --later-rivets`) gives the rivets from level
   2 up to a second rivet net, with the last turn. It gets the array the first one gets:
   `RivetView` counts the steps it sees, so do not call it twice.
