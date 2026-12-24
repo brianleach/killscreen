@@ -52,7 +52,11 @@ class MameExited(MameBridgeError):
 
 
 class MameBridge:
-    """One MAME process in lockstep with Python."""
+    """One MAME process in lockstep with Python.
+
+    With `record` MAME writes the inputs to that file from power-on, for its own -playback. The
+    file holds one game: playback makes no soft reset, loads no state and writes no memory.
+    """
 
     def __init__(
         self,
@@ -67,7 +71,10 @@ class MameBridge:
         mame_bin: str = "mame",
         timeout: float = 60.0,
         mame_args: Sequence[str] = (),
+        record: Path | None = None,
     ) -> None:
+        if record is not None and axes:
+            raise ValueError(f"cannot record {romset}: the file would not hold its trackball moves")
         self.romset = romset
         self.rom_path = rom_path or os.environ.get("KILLSCREEN_ROM_PATH")
         if not self.rom_path:
@@ -82,6 +89,11 @@ class MameBridge:
         self.mame_bin = mame_bin
         self.timeout = timeout
         self.mame_args = list(mame_args)
+        self.record = record
+        if record is not None:
+            folder = record.resolve().parent
+            self.mame_args += ["-input_directory", str(folder), "-record", record.name]
+        self._stepped = False
 
         self._tmp: Path | None = None
         self._proc: subprocess.Popen[bytes] | None = None
@@ -192,7 +204,8 @@ class MameBridge:
             except Exception:
                 pass
             try:
-                self._proc.wait(timeout=5)
+                # A killed MAME leaves only the header of a recording.
+                self._proc.wait(timeout=5 if self.record is None else self.timeout)
             except subprocess.TimeoutExpired:
                 self._kill()
         self._proc = None
@@ -333,6 +346,7 @@ class MameBridge:
         """Set bytes of the main CPU's memory, by address, without advancing a frame.
 
         A save still waiting for its step is taken after the write, so it holds these bytes."""
+        self._refuse_while_recording("written memory")
         self._send("WRITE " + ",".join(f"{addr:x}:{value:x}" for addr, value in values.items()))
         reply = self._read_line()
         if reply != "OK":
@@ -370,6 +384,7 @@ class MameBridge:
         self._send(f"STEP {action} {frames} {spec} {range_spec} {1 if pixels else 0}")
         parts = self._read_line().split()
         self._save_pending = False
+        self._stepped = True
         if parts[0] != "OK":
             raise MameBridgeError(f"STEP failed: {parts}")
         values = [int(v) for v in parts[1].split(",")] if parts[1] != "-" else []
@@ -400,7 +415,12 @@ class MameBridge:
             raise MameBridgeError(f"SAVE failed: {reply!r}")
         self._save_pending = True
 
+    def _refuse_while_recording(self, what: str) -> None:
+        if self.record is not None:
+            raise MameBridgeError(f"{self.record} records inputs only: {what} would not replay")
+
     def load_state(self, name: str) -> None:
+        self._refuse_while_recording("a loaded state")
         self._take_pending_save()
         self._send(f"LOAD {self._state_path(name)}")
         reply = self._read_line()
@@ -428,6 +448,12 @@ class MameBridge:
             shutil.copyfile(inside, outside)
 
     def reset(self) -> None:
+        if self.record is not None:
+            if self._stepped:
+                raise MameBridgeError(
+                    f"{self.record} holds one game: record the next with a new MAME process"
+                )
+            return  # fresh from power-on, and playback would not make the soft reset
         # soft_reset restarts the autoboot script, which replies READY.
         self._take_pending_save()
         self._send("RESET")

@@ -196,6 +196,17 @@ Verified API details (0.289):
   folder holds the `downscale` it was made with, and `pretrain.py` writes that
   into the checkpoint.
 
+- `eval_policy.py --record DIR` writes each game to `DIR/<game>_<seed>.inp` for MAME's own
+  `-playback` (commands in the README; keep DIR under `data/`, never commit the files).
+  `KillscreenEnv(record=PATH)` and `MameBridge(record=PATH)` do it. Playback does not make the
+  soft reset, so nothing after one replays (tried on Pac-Man, Donkey Kong and Frogger): the game is
+  played on the first boot, one MAME process per game, and a second reset raises.
+  So do `load_state` and `write`, which the file cannot hold: no practice starts, planners or
+  `start_at`. A Donkey Kong seed gives another game than without `--record`: do not
+  compare them seed by seed. Seeds 990010-990011 gave the same results both ways on Pac-Man, Frogger
+  and Q*bert. Trackball games are refused: played back, a Centipede recording differed from the
+  first random action on (400 of 405 steps).
+
 - `[reward].dot_distance_scale`: `killscreen.maze` walks the VRAM tilemap from
   Pac-Man to the nearest dot. Steps that eat a dot or jump more than two tiles (a
   respawn) are not paid. Reading VRAM costs about 20% of a single env's speed.
