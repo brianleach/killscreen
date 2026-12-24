@@ -1,11 +1,13 @@
 """Play games with the look-ahead planner and save them as training examples.
 
 Writes one folder per game for pretrain.py, with the maze view at every step for
-Pac-Man; pretrain.py works the Donkey Kong views out from the saved states and the
-action held at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
+Pac-Man; pretrain.py works the other views out from the saved states and the action held
+at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
 the rivets. --barrel-level, --elevator-level and --conveyor-level play that one screen of another
 level instead and stop when it is over. Frogger has one row for each
-time the frog can hop, also without its view, and stops when --stop-after-level is cleared.
+time the frog can hop, also without its view, and stops when --stop-after-level is cleared. Q*bert
+has one row for each time he can hop and stops when level 4 starts; rows without any score are the
+pause after a death, or have no way out.
 The saved action is always the planner's, and `scores` holds what each move it settled
 between was worth on the steps it planned (NaN elsewhere). With --policy, that
 checkpoint plays part of each game while the planner says what it should have done, so
@@ -18,6 +20,7 @@ Usage: python scripts/plan_games.py --seeds 80000-80099 --out data/plans/first
 
 import argparse
 import json
+import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import partial
 from multiprocessing import get_context
@@ -40,9 +43,12 @@ from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
 from killscreen.planner import Planner
+from killscreen.qbert_planner import QbertPlanner
+from killscreen.qbert_route import lives_lost_to
 
 TURN = 40
 SPARE_FROGS = 2  # as many as a game starts with
+QBERT_LEVELS = 3
 
 
 def load_policy(path: Path, views: tuple[str, ...]):
@@ -76,15 +82,18 @@ def play(
     hide_luck: bool,
     maze_view: str,
 ) -> dict:
-    dkong, frogger = (key in resolve_game(game).ram for key in ("mario_x", "frog_x"))
+    ram = resolve_game(game).ram
+    dkong, frogger, qbert = (key in ram for key in ("mario_x", "frog_x", "qbert_row"))
     barrels = tuple(BARREL_VIEWS)
     if elevator_level:
         barrels = ("elevators",)
     elif conveyor_level:
         barrels = ("conveyors",)
-    views = (
-        (*barrels, *DKONG_JOINED) if dkong else tuple(FROGGER_VIEWS) if frogger else (maze_view,)
-    )
+    views = (maze_view,)
+    if dkong:
+        views = (*barrels, *DKONG_JOINED)
+    elif frogger or qbert:
+        views = tuple(FROGGER_VIEWS) if frogger else ("qbert",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
     env = KillscreenEnv(game, obs_mode=view, **view_timing(view))
     if dkong:
@@ -100,6 +109,8 @@ def play(
                 on_conveyors,
             ),
         }
+    elif qbert:
+        planner = QbertPlanner(env)
     else:
         planner = (FroggerPlanner if frogger else Planner)(env, seed=seed)
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
@@ -114,6 +125,7 @@ def play(
         obs, info = start_at(env, conveyor_level, CONVEYOR_SCREEN)
     states = [env.last_state]
     policy_turn = False
+    frames, began = 0, time.time()
     for step in range(max_steps):
         state = states[-1]
         if step % TURN == 0:
@@ -122,8 +134,9 @@ def play(
             rivets = state["screen"] == RIVET_SCREEN
             judge, in_play = others.get(state["screen"], (planner, playing))
             live = in_play(state)
-        elif frogger:
-            rivets, live, judge = False, True, planner  # a step ends only when the frog can hop
+        elif frogger or qbert:
+            # A step ends only when the player can hop, and Q*bert's planner sees a death itself.
+            rivets, live, judge = False, True, planner
         else:
             rivets = False
             live = state["level_substate"] == 3 and not state["death_flag"]
@@ -141,6 +154,7 @@ def play(
         policy_plays = policy_turn and (not rivets or view in DKONG_JOINED)
         obs, _, over, _, info = env.step(act(obs) if policy_plays else wanted)
         states.append(env.last_state)
+        frames += len(env.step_states) * env.frame_skip
         level_cleared = info["level"] > state["level"]
         if frogger:
             if keep_lives:
@@ -151,6 +165,8 @@ def play(
                 events.append(["died", state["level"], cause_of_death(dying), step])
         elif info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
+            if qbert:
+                left = lives_lost_to((state, *env.step_states))[0]
             events.append(["died", info["level_display"], left, step])
         barrels_cleared = dkong and state["screen"] == BARRELS != states[-1]["screen"]
         if barrels_cleared:
@@ -162,10 +178,14 @@ def play(
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        if over or (dkong and level_cleared) or (frogger and info["level"] > stop_after_level):
+        done = (frogger and info["level"] > stop_after_level) or (
+            qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
+        )
+        if over or done or (dkong and level_cleared):
             break
         if (barrel_level and barrels_cleared) or screen_cleared:
             break
+    seconds = time.time() - began
     env.close()
     folder = out / str(seed)
     folder.mkdir(parents=True, exist_ok=True)
@@ -175,7 +195,7 @@ def play(
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
     }
-    if dkong or frogger:
+    if dkong or frogger or qbert:
         rows["held"] = np.array(held, dtype=np.int64)
     else:
         rows[view] = np.array(seen, dtype=np.float32)
@@ -184,6 +204,8 @@ def play(
     return {
         "seed": seed,
         "steps": len(actions),
+        "frames": frames,
+        "seconds": round(seconds),
         "level": info["level_display"],
         "score": info["score"],
         "lives": info["lives"],
@@ -247,8 +269,14 @@ def main() -> None:
         maze_view=args.maze_view,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
-        for done in as_completed([pool.submit(work, seed) for seed in range(first, last + 1)]):
-            print(json.dumps(done.result()), flush=True)
+        games = {pool.submit(work, seed): seed for seed in range(first, last + 1)}
+        for done in as_completed(games):
+            # A game that fails is named at once; the pool would hide it until all are done.
+            failed = done.exception()
+            result = {"seed": games[done], "error": repr(failed)} if failed else done.result()
+            print(json.dumps(result), flush=True)
+    if any(done.exception() for done in games):
+        raise SystemExit("some games failed")
 
 
 if __name__ == "__main__":

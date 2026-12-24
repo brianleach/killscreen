@@ -9,10 +9,10 @@ Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
-The games: [Pac-Man](#results-pac-man), [Donkey Kong](#donkey-kong-second-game) and
+The games: [Pac-Man](#results-pac-man), [Donkey Kong](#donkey-kong-second-game),
+[Q*bert](#qbert-environment-planner-and-agent) and
 [Frogger](#frogger-environment-planner-and-agent) have trained agents.
-[Q*bert](#qbert-third-game-environment-only), [BurgerTime](#burgertime-environment-only),
-[Donkey Kong Jr.](#donkey-kong-jr-environment-only),
+[BurgerTime](#burgertime-environment-only), [Donkey Kong Jr.](#donkey-kong-jr-environment-only),
 [Centipede](#centipede-environment-only) and [Ms. Pac-Man](#ms-pac-man-environment-only) are set up
 to play, with nothing trained on them.
 
@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 842 tests; some need the ROMs or torch
+uv run pytest                          # 1086 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -70,6 +70,40 @@ uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --s
 level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
 --max-steps 30000 --workers 26`.
+
+`--record DIR` writes every game to `DIR/<game>_<seed>.inp`, a MAME input recording: the inputs of
+the game from power-on, 55 to 115 KB for the games of about two to four minutes tried. Stock MAME
+plays it back:
+
+```sh
+uv run python scripts/eval_policy.py --policy checkpoints/pacman_ahead_best.pt --seeds 990010-990011 \
+    --sticky-action-prob 0.25 --start-delay-max-frames 30 --workers 2 --record data/inputs
+mame pacman -rompath "$KILLSCREEN_ROM_PATH" -input_directory data/inputs \
+    -playback pacman_990010.inp -exit_after_playback \
+    -nvram_directory data/playback -cfg_directory data/playback -nonvram_save
+```
+
+The last line keeps your own MAME settings and saved memory out of the playback. Q*bert also needs
+a blank file in place of its speech chip's ROM, on the ROM path:
+
+```sh
+mkdir -p data/blank_roms/votrsc01a
+head -c 512 /dev/zero > data/blank_roms/votrsc01a/sc01a.bin
+mame qbert -rompath "$KILLSCREEN_ROM_PATH;data/blank_roms" -input_directory data/inputs \
+    -playback qbert_990010.inp -exit_after_playback \
+    -nvram_directory data/playback -cfg_directory data/playback -nonvram_save
+```
+
+On MAME 0.289 two games each of Pac-Man, Donkey Kong, Frogger and Q*bert, played by the best agents
+for up to 1,500 steps (Q*bert 300), replayed with the same state at every step. The commands above
+were tried on one game of each without a window or sound (`-video none -sound none -nothrottle`), and
+the score on the screen at the end was right. Keep the recordings under `data/`, which git ignores.
+A file that already exists is never overwritten: the script stops before it plays.
+
+Each recorded game gets a new MAME process and starts from power-on, because playback does not
+make the soft reset that starts a game otherwise. A Donkey Kong seed therefore plays another game
+than without `--record`, so do not mix the two results. The Pac-Man, Frogger and Q*bert seeds above gave the same results both ways.
+Centipede is refused: its recordings do not hold the trackball moves the bridge makes.
 
 `scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
 champion/candidate gate after each one: the candidate replaces
@@ -159,7 +193,7 @@ killscreen.game.load_game -> GameDef
 killscreen.env.KillscreenEnv  (Gymnasium API)
    |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
    |            "elevators" | "conveyors" | "frogger" |
-   |            "frogger_ahead" | "text"
+   |            "frogger_ahead" | "qbert" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -175,7 +209,7 @@ scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
 scripts/jobs.py                  heavy jobs one at a time, and a list of them
 scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
-scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
+scripts/eval_policy.py           eval a checkpoint or random policy, record mp4 or MAME inputs, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
 scripts/flywheel_scorer.py       Flywheel eval.metric: command scorer
@@ -403,10 +437,9 @@ that was one game, repeated on every seed because all randomness was off.
   view has too). How much either helps on its own was not tested.
 - **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
   Pac-Man does not speed up while they are frightened, and every turn he tries works, although
-  sticky actions sometimes repeat the last move. From level 6 on it has Blinky speed up later
-  than the game does: it keeps level 5's counts of 40 and 20 dots, where the game's table goes
-  on to 50 and 25 and beyond. Its frightened time is wrong from level 19 and Pac-Man's speed
-  from level 21, which no game here has reached.
+  sticky actions sometimes repeat the last move. In the final test it also kept level 5's
+  tables from level 6 on, so Blinky sped up later in it than in the game. The tables now follow
+  the game's own at `$0796` for every level.
 - **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
   (seeds 310000-310017, levels 1 to 7) the view's ghosts were moved along Pac-Man's real path
   and compared with the real ones every 4 frames. A ghost was on the tile the view put it on
@@ -429,7 +462,78 @@ that was one game, repeated on every seed because all randomness was off.
   them (95% interval -17 to +27). That is the agent in the final test. After a second round,
   2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
   corrected got 189 and `maze3` 91.
-- **No reinforcement learning.** The agent only copies the planner. PPO from it has not been tried.
+- **No reinforcement learning.** The agent only copies the planner. PPO from it is the next section.
+
+### December 23: PPO from starts just before lost lives
+
+The setup and the rules, written down before the training run.
+
+- **Question.** Does PPO improve `pacman_ahead_best.pt`, which only copied the planner? The
+  comparison plays both nets with the corrected level tables.
+- **What looked wrong in the earlier runs.** PPO trains the net as it plays when its moves are
+  drawn at random by their odds, and tests play the likeliest move. A copy that shares its odds
+  among nearly equal moves plays far worse when drawn. In 40 games each this net cleared level 2
+  in 27 playing the likeliest move, and in 0, 10, 19 and 26 with its last layer multiplied by 1,
+  2, 4 and 8. The two one-level runs used 2, and the two before them 1.
+- **Episodes.** 95% start 15 to 60 steps before a life that env lost itself, on whatever level,
+  and end after 120 steps or when the life is lost again. The rest are whole games, which take
+  more than half of the steps. In a short first run these starts lasted until the next lost life,
+  about 500 steps, so training saw no more of the moments before a death than plain games show.
+- **Reward.** 5 for all the dots of a level together, 5 for clearing it and -5 for a lost life,
+  each when it happens. Nothing for score or ghosts. Nothing earned after a lost life counts for
+  the moves before it.
+- **Learner.** Last layer times 6, learning rate 5e-5, clip 0.1, entropy bonus 0.001, gamma
+  0.997 (the wait for the next life or level counts as one step), 8 envs of 512 steps an update,
+  and 20 updates of the critic alone. The critic starts from one fitted to this reward on 120
+  recorded games.
+- **Trial.** 1M steps, the critic's own updates included, with a checkpoint about every 200,000. The one
+  that clears most levels (1, 2 and 3 added up) on seeds 146000-146099 is measured against the
+  start net on seeds 147500-147799. Ties go to more level 2 clears, then to the later one.
+- **Stop** if it does not clear level 2 in more of those 300 games than the start net.
+- **Pass** if it clears level 2 in at least 12 more, about one standard error of the difference,
+  and does not reach level 2 with two or more lives in fewer. In between, the gain counts as not
+  shown and no full run is advised.
+
+**Result: in between, so no full run.** The rule chose the last of five checkpoints (198 levels
+cleared on the 100 choosing games, the start net 177). On the 300 others, the same games for both nets:
+
+| agent | level 1 cleared | level 2 cleared | level 3 cleared | level 2 with 2+ lives | level 1 without dying | mean score |
+|---|---:|---:|---:|---:|---:|---:|
+| `pacman_ahead_best.pt` | 296 | 189 | 72 | 222 | 83 | 8,529 ± 185 |
+| after 1M steps of PPO | 288 | 195 | 80 | 226 | 92 | 8,872 ± 195 |
+
+The difference on level 2 is 6 games with a standard error of 12, on level 3 8 ± 10 and on level 1
+-8 ± 4. This is one run at one setting.
+
+What seems to be in the way:
+
+- **The view calls most deaths safe until they happen.** In 254 lost lives of the start net, the
+  way it wanted half a second before (8 steps) still lived for 24 tiles in the view in 82% of
+  cases. Over all steps that is 99%. PPO cannot learn from the view what the view does not show.
+- **Repeated moves cost lives, and the view does not know of them.** With sticky actions at 0.05
+  instead of 0.25 the start net cleared level 2 in 84 of 100 other games and level 1 without dying in
+  55. At 0.25 it was 189 and 83 of 300. With none at all, 100 seeds gave only four
+  different scores, so that says little.
+- **What a life will still bring is hard to foresee.** The critic fitted to recorded games
+  explained 19% of the variance of the returns in games it had not seen. In training, 58% of 250 starts
+  near a lost life outlived 60 steps while the actor was frozen, 69% up to step 700,000 and 64%
+  after it. The starts change with the agent, so these shares are not the same test.
+
+Not tried, and next: let the view's ghosts choose their turn a tile earlier, as the game does,
+give the first step after a reset, a lost life or a new level its real headings, and let some of the view's
+runs miss a turn.
+
+```sh
+OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game pacman --obs-mode maze_ahead \
+    --near-deaths 0.95 --life-loss-ends-return --resume data/nets/ahead_lives_critic.pt \
+    --resume-logit-scale 6 --critic-warmup 20 --num-envs 8 --num-steps 512 \
+    --num-minibatches 8 --update-epochs 4 --total-timesteps 1000000 --learning-rate 5e-5 \
+    --gamma 0.997 --ent-coef 0.001 --clip-coef 0.1 --checkpoint-every 200000 --no-gate \
+    --run-name near_deaths_trial
+```
+
+`ahead_lives_critic.pt` is `pacman_ahead_best.pt` with the fitted critic. The script that fitted
+it is not in the repository.
 
 ### Reproducing the maze-view agent
 
@@ -1193,12 +1297,72 @@ pays when the counters change, and does not train on the wait between lives. `--
 gives the resumed critic some updates alone to learn that. `eval_policy.py` prints how many games
 cleared the first screen, with two or more lives, and without losing one.
 
-## Q*bert (third game, environment only)
+## Q*bert (environment, planner and agent)
 
-`games/qbert.toml` plays Q*bert in `KillscreenEnv` with `pixels` and `pixels+ram`. No agent
-has been trained on it. A random policy scores 101 ± 14 over 20 games and never clears a
-round.
+`games/qbert.toml` plays Q*bert in `KillscreenEnv`. In a final test on 100 games it had never
+played (Dec 23, 2026, seeds 62000-62099, run once), the agent cleared level 1, which is four
+rounds, in 99 games, level 2 in 28 and level 3 in none. The mark set before training was 50 for
+level 1. A random policy scores 101 ± 14 over 20 games and never clears a round.
 
+The agent is a copy of a look-ahead planner with two correction rounds. No reinforcement learning
+was used. It plays from a view made from the game's memory, not from the screen. The view works out
+the chance to live through each hop over the next 1.8 seconds. It does not know which way a ball
+or a side walker will turn, nor what arrives next. It does know clocks that the screen does not
+show: how long each enemy stands before its next hop, when the next enemy comes, how long a freeze
+lasts, and how many green balls are still to come in the round.
+
+The planner (`killscreen.qbert_planner`) tries moves in the emulator. Over 20 games
+with sticky actions and random start delays it cleared level 1 in all 20 and level 2 in 19,
+and lost 1.4 lives a game, mostly to Coily. `obs_mode="qbert"` tells an agent what each hop
+would do and where the enemies are, and `until_ready=True` asks it for one choice per hop
+instead of one every 4 frames.
+
+```bash
+uv run python scripts/plan_games.py --game qbert --seeds 61000-61099 \
+    --out data/qbert_plans --max-steps 8000
+```
+
+The recorded games the agent copied stop when level 3 starts; the script now goes on to the end
+of level 3.
+
+- **The final test and the practice games before it**, with sticky actions 0.25 and start delays of
+  0-30 frames, played to game over or 8,000 choices:
+
+  | games | level 1 | at most 1 life lost on it | no life lost on it | level 2 | level 3 | rounds a game | score |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | practice, seeds 63200-63399 | 195 of 200 | 164 | 89 | 53 | 0 | 6.63 | 37,573 |
+  | **final test, seeds 62000-62099** | **99 of 100** | 83 | 46 | **28** | **0** | 6.77 | 39,487 |
+
+- **What kills it.** In the final test it lost 560 lives: 238 to red balls, 168 to Coily, 119 to side
+  walkers and 35 by hopping off. In practice 1,087: 404, 336, 289 and 58. The purple ball that
+  Coily hatches from counts as Coily.
+- **Round 7 is open.** That is level 2 round 3. In the final test 91 games cleared round 6, 59 round 7
+  and 28 round 8. In practice round 7 took 264 of the 1,087 lives, more than any other round.
+- **Level 3 is open.** There a finished cube comes undone when he lands on it again. Of the 28 games
+  that got there, 4 cleared its first round and 1 the second. The planner has trouble too: started
+  there, it cleared 3 of 6 rounds in 900 choices and stalled on the others.
+- **Correction rounds helped on level 2.** In each, the copy played about 80% of the games while
+  the planner said what it should have done. Each row is 100 games on seeds 63000-63099, which
+  were also used to choose between copies:
+
+  | copy | rounds a game | level 1 | level 2 | score |
+  |---|---:|---:|---:|---:|
+  | planner's games only | 6.15 | 100 | 6 | 30,921 |
+  | + round 1 (58 games) | 6.57 | 98 | 27 | 36,280 |
+  | + round 2 (40 games) | 6.84 | 97 | 40 | 40,913 |
+
+  ```sh
+  uv run python scripts/plan_games.py --game qbert --seeds 265000-265039 --out data/qbert_r2 \
+    --policy checkpoints/qbert/copy1.pt --policy-share 0.8 --max-steps 8000 --workers 6
+  uv run python scripts/pretrain.py --game qbert \
+    --examples data/qbert_plans data/qbert_r1 data/qbert_r2 \
+    --holdout 610{0..9}5 264005 264020 264035 264050 265005 265015 265025 265035 \
+    --updates 12000 --batch 1024 --learning-rate 1e-3 --weight-decay 0.01 \
+    --out checkpoints/qbert_best.pt
+  uv run python scripts/eval_policy.py --game qbert --policy checkpoints/qbert_best.pt \
+    --seeds 63200-63399 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
+    --max-steps 8000 --workers 6
+  ```
 - **The speech is wrong, on purpose.** MAME will not start Q*bert without the ROM inside
   its speech chip, which has no authorized source. The game file asks for a blank stand-in
   (`[[blank_roms]]`), which the bridge makes in its own temp folder. The program that runs the
@@ -1209,8 +1373,7 @@ round.
 - **The game has almost no luck.** Its random number starts the same every game, so the
   same moves meet the same enemies. Sticky actions and the start delay provide the variety.
 - **There is no kill screen in the round counter.** After level 9 round 4 level 9 repeats.
-- **Not done:** no Q*bert view for `obs_mode`, no planner, no text view, and the reward
-  weights are untested.
+- **Not done:** no text view, no reinforcement learning, and the reward weights are untested.
 
 ## BurgerTime (environment only)
 
@@ -1459,7 +1622,8 @@ first wave in 4 of them.
   should not matter, but episode length still varies. In Donkey Kong Jr.,
   Centipede and Ms. Pac-Man a seed often plays differently after a reset too, and a Q*bert
   seed can differ slightly. The same seeds in the same order in a new process repeat exactly.
-- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games.
+- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games,
+  and `eval_policy.py --record` refuses them.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.

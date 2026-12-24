@@ -309,7 +309,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     log = SimpleNamespace(held=[], forgotten=[], played=[], modes=[])
 
     class Env:
-        game, _last_action = GAME, 4
+        game, _last_action, frame_skip, step_states = GAME, 4, 4, ()
 
         def __init__(self, game, obs_mode, **timing):
             log.modes.append(obs_mode)

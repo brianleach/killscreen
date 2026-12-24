@@ -12,8 +12,9 @@ from typing import Any
 import numpy as np
 
 from killscreen.dkong_route import playing
-from killscreen.env import KillscreenEnv
+from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.frogger_route import cause_of_death
+from killscreen.qbert_route import lives_lost_to
 
 PolicyFn = Callable[[Any, dict], int]
 
@@ -122,6 +123,9 @@ def run_episode(
     screens_played: list[str] = []
     frogger = isinstance(state, dict) and "frog_x" in state
     frogs_lost: list[list] = []
+    qbert = isinstance(state, dict) and "qbert_row" in state
+    lives_lost: list[list] = []
+    rounds = env.game.rounds_per_level
     dying = 0
     dots_total = 0
     ghosts_total = 0
@@ -169,6 +173,9 @@ def run_episode(
                 if state["dying"] and not dying:
                     frogs_lost.append([state["level"], cause_of_death(state), steps])
                 dying = state["dying"]
+            if qbert:
+                causes = lives_lost_to((state, *env.step_states))
+                lives_lost += [[state["level"] + env.game.level_offset, c, steps] for c in causes]
             state = getattr(env, "last_state", None)
             if isinstance(state, dict):
                 if start_y is not None and "mario_y" in state:
@@ -191,7 +198,7 @@ def run_episode(
                 writer.write(env.render())
             if terminated or truncated:
                 break
-            if stop_after_level is not None and level > stop_after_level:
+            if stop_after_level is not None and level > stop_after_level * rounds:
                 break
     finally:
         if writer is not None:
@@ -216,6 +223,8 @@ def run_episode(
         "first_screen_lives": first_screen_lives,
         "screens_played": screens_played,
         "frogs_lost": frogs_lost,
+        "lives_lost": lives_lost,
+        "rounds_per_level": rounds,
     }
 
 
@@ -225,12 +234,14 @@ def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     reached = two_plus = clean = level2_clears = 0
     for episode in episodes:
         by_level = {int(k): v for k, v in (episode.get("lives_by_level") or {}).items()}
-        if by_level.get(2) is not None:
+        rounds = episode.get("rounds_per_level", 1)
+        if by_level.get(1 + rounds) is not None:
             reached += 1
-            lost = {int(k): v for k, v in episode["lives_lost_by_level"].items()}[1]
+            by_round = {int(k): v for k, v in episode["lives_lost_by_level"].items()}
+            lost = sum(by_round[n] for n in range(1, rounds + 1))
             two_plus += by_level[1] - lost >= 2
             clean += lost == 0
-        if episode.get("highest_level", 0) >= 3:
+        if episode.get("highest_level", 0) > 2 * rounds:
             level2_clears += 1
     return {
         "level1_clears": reached,
@@ -284,11 +295,14 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out.update(headline_metrics(episodes))
     out.update(first_screen_metrics(episodes))
     out.update(screen_metrics(episodes))
-    levels = range(1, int(out["max_highest_level"]))
-    out["level_clears"] = {n: sum(e["highest_level"] > n for e in episodes) for n in levels}
-    out["frogs_lost"] = dict(
-        Counter(cause for e in episodes for _, cause, _ in e.get("frogs_lost", ())).most_common()
-    )
+    rounds = episodes[0].get("rounds_per_level", 1)
+    for name, size in (("level_clears", rounds), ("round_clears", 1)):
+        counted = range(1, (int(out["max_highest_level"]) - 1) // size + 1)
+        out[name] = {n: sum(e["highest_level"] > n * size for e in episodes) for n in counted}
+    out["rounds_per_level"] = rounds
+    for name in ("frogs_lost", "lives_lost"):
+        causes = Counter(cause for e in episodes for _, cause, _ in e.get(name, ()))
+        out[name] = dict(causes.most_common())
     out["mean_level1_dots"] = float(
         np.mean(
             [
@@ -302,6 +316,10 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out["episodes_with_ladder"] = int(sum(1 for e in episodes if e.get("ladder_steps", 0) > 0))
     out["mean_screens_cleared"] = float(np.mean([e.get("screens_cleared", 0) for e in episodes]))
     return out
+
+
+def recording_file(folder: Path, game: str, seed: int) -> Path:
+    return folder / f"{resolve_game(game).name}_{seed}.inp"
 
 
 def evaluate_policy(
@@ -321,42 +339,46 @@ def evaluate_policy(
     stop_after_level: int | None = None,
     video_path: str | None = None,
     video_seed: int | None = None,
+    record_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Evaluate a policy on held-out seeds (deterministic by default).
 
     video_path records one episode: video_seed, or the first seed if unset.
+    record_dir gets a MAME input recording of every game, each played by its own MAME process.
     """
     if video_seed is None:
         video_seed = seeds[0]
-    env = KillscreenEnv(
-        game,
-        obs_mode=obs_mode,
-        frame_skip=frame_skip,
-        until_ready=until_ready,
-        stack_frames=stack_frames,
-        obs_size=obs_size,
-        downscale=downscale,
-        sticky_action_prob=sticky_action_prob,
-        start_delay_max_frames=start_delay_max_frames,
-        render_mode="rgb_array" if video_path is not None else None,
-    )
     episodes = []
-    try:
-        for seed in seeds:
-            policy = policy_factory(seed)
-            record = video_path if seed == video_seed else None
-            episodes.append(
-                run_episode(
+    for group in [seeds] if record_dir is None else [[seed] for seed in seeds]:
+        recording = None if record_dir is None else recording_file(record_dir, game, group[0])
+        env = KillscreenEnv(
+            game,
+            obs_mode=obs_mode,
+            frame_skip=frame_skip,
+            until_ready=until_ready,
+            stack_frames=stack_frames,
+            obs_size=obs_size,
+            downscale=downscale,
+            sticky_action_prob=sticky_action_prob,
+            start_delay_max_frames=start_delay_max_frames,
+            render_mode="rgb_array" if video_path is not None else None,
+            record=recording,
+        )
+        try:
+            for seed in group:
+                episode = run_episode(
                     env,
-                    policy,
+                    policy_factory(seed),
                     seed,
                     max_steps=max_steps,
                     stop_after_level=stop_after_level,
-                    video_path=record,
+                    video_path=video_path if seed == video_seed else None,
                 )
-            )
-    finally:
-        env.close()
+                if recording is not None:
+                    episode["recording"] = str(recording)
+                episodes.append(episode)
+        finally:
+            env.close()
     return summarize(episodes)
 
 

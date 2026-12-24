@@ -23,8 +23,10 @@ from killscreen.features import (
     DkongView,
     DkongWideView,
     MazeView,
+    QbertView,
     barrel_feature_count,
     feature_count,
+    qbert_feature_count,
 )
 from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.frogger_view import FroggerView
@@ -48,8 +50,11 @@ DKONG_JOINED = tuple(
 DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", "conveyors", *DKONG_JOINED)
 # The steps the views were made for, where they are not the usual 4 frames: how their games are
 # recorded, trained and played. Checkpoints carry their own.
-VIEW_TIMING = {mode: {"frame_skip": 5, "until_ready": True} for mode in FROGGER_VIEWS}
-# Frames an until_ready step may take. A death, a frog home or a new level takes far fewer.
+VIEW_TIMING = {mode: {"frame_skip": 5, "until_ready": True} for mode in FROGGER_VIEWS} | {
+    "qbert": {"frame_skip": 4, "until_ready": True}
+}
+# Frames an until_ready step may take. A death, a frog home, a disc ride or a new level takes far
+# fewer.
 READY_LIMIT = 3600
 
 
@@ -121,6 +126,8 @@ class KillscreenEnv(gym.Env):
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen. "frogger_ahead" adds what waiting and
     each hop lead to in the next second or two.
+    obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
+    pyramid, also without a screen.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -133,6 +140,9 @@ class KillscreenEnv(gym.Env):
     until_ready=True makes a step last until the player can act again: the action for one
     ordinary step, then ordinary steps of the first action (noop), sticky actions included,
     until the game's [[ready]] conditions hold. The reward is the sum over them.
+
+    record=PATH writes the env's first game there as a MAME input recording, played from power-on
+    without the usual soft reset. A second reset raises.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
@@ -153,13 +163,14 @@ class KillscreenEnv(gym.Env):
         include_vram: bool = False,
         practice_prob: float = 0.0,
         until_ready: bool = False,
+        record: Path | None = None,
     ) -> None:
         super().__init__()
         if frame_skip < 1:
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, *FROGGER_VIEWS, "text")
+        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, *FROGGER_VIEWS, "qbert", "text")
         if obs_mode not in modes:
             raise ValueError(f"obs_mode must be one of {', '.join(modes)}")
         if downscale not in ("area", "nearest"):
@@ -187,6 +198,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if obs_mode in FROGGER_VIEWS and "frog_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no frog_x field")
+        if obs_mode == "qbert" and "qbert_row" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no qbert_row field")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
         if practice_prob > 0 and self.game.practice is None:
@@ -218,6 +231,7 @@ class KillscreenEnv(gym.Env):
         self._elevator_view = ElevatorView()
         self._conveyor_view = ConveyorView()
         self._frogger_view = FROGGER_VIEWS.get(obs_mode, FroggerView)()
+        self._qbert_view = QbertView()
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -228,9 +242,11 @@ class KillscreenEnv(gym.Env):
 
         self._bridge = MameBridge(
             self.game.mame_set,
+            draw=self._reads_screen or obs_mode == "text",
             inputs=self.game.inputs,
             axes=self.game.axes,
             blank_roms=self.game.blank_roms,
+            record=record,
         )
         self._bridge.start()
         try:
@@ -316,6 +332,10 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(frogger_view_size(self.obs_mode),), dtype=np.float32
             )
+        elif self.obs_mode == "qbert":
+            self.observation_space = spaces.Box(
+                -np.inf, np.inf, shape=(qbert_feature_count(),), dtype=np.float32
+            )
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
@@ -363,6 +383,8 @@ class KillscreenEnv(gym.Env):
         if self.obs_mode in FROGGER_VIEWS:
             held = self.game.actions[self._last_action].name
             return self._frogger_view.observe(self._prev_state, held)
+        if self.obs_mode == "qbert":
+            return self._qbert_view.observe(self._prev_state)
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
@@ -482,12 +504,12 @@ class KillscreenEnv(gym.Env):
         else:
             self._bridge.reset()
             s = self.game.start
-            self._bridge.step("noop", s.boot_frames)
-            self._bridge.step("coin", s.coin_frames)
+            self._bridge.step("noop", s.boot_frames, pixels=False)
+            self._bridge.step("coin", s.coin_frames, pixels=False)
             delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
             before, after = (delay, 0) if s.delay_before_start else (0, delay)
-            self._bridge.step("noop", s.coin_gap_frames + before)
-            self._bridge.step("start", s.start_frames)
+            self._bridge.step("noop", s.coin_gap_frames + before, pixels=False)
+            self._bridge.step("start", s.start_frames, pixels=False)
             values, pixels, vram = self._bridge_step("noop", s.ready_frames + after)
         return self._begin(values, pixels, vram, counts)
 
@@ -518,7 +540,7 @@ class KillscreenEnv(gym.Env):
             self._elevator_view.forget()
             self._conveyor_view.forget()
             self._dkong_obs = self._see_dkong(state)
-        elif self.obs_mode in FROGGER_VIEWS:
+        elif self.obs_mode in (*FROGGER_VIEWS, "qbert"):
             self._last_frame = pixels
         else:
             assert pixels is not None
@@ -560,7 +582,7 @@ class KillscreenEnv(gym.Env):
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_obs = self._see_dkong(state)
-        elif self.obs_mode in FROGGER_VIEWS:
+        elif self.obs_mode in (*FROGGER_VIEWS, "qbert"):
             self._last_frame = pixels
         else:
             assert pixels is not None
