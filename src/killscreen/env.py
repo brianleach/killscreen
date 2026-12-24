@@ -43,8 +43,9 @@ PRACTICE_SLOTS = 40
 MAZE_MODES = ("maze", "maze_ahead")
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
-    f"{barrels}+{others}"
+    f"{barrels}+{others}{later}"
     for others in ("rivets", "elevators+rivets", "conveyors+elevators+rivets")
+    for later in ("", "+later_rivets")
     for barrels in _BARREL_SETS
 )
 DKONG_MODES = (*BARREL_VIEWS, "rivets", "elevators", "conveyors", *DKONG_JOINED)
@@ -123,6 +124,8 @@ class KillscreenEnv(gym.Env):
     obs_mode="elevators" is the like for the elevator screen, and with "+elevators+rivets" at
     the end that view is in the Dict too, and the net before the rivets' has its turn there.
     obs_mode="conveyors" and "+conveyors+elevators+rivets" do the same for the conveyor screen.
+    "+later_rivets" after any of these gives the rivets from level 2 up to a net of their own,
+    which sees the same view and comes last.
     obs_mode="frogger" is a float32 vector of the frog, what each hop would do, the lanes
     around it and the home bays, also without a screen. "frogger_ahead" adds what waiting and
     each hop lead to in the next second or two.
@@ -315,6 +318,7 @@ class KillscreenEnv(gym.Env):
             actions = len(self.game.actions)
             others = {
                 "rivets": rivet_feature_count(),
+                "later_rivets": rivet_feature_count(),
                 "elevators": elevator_feature_count(),
                 "conveyors": conveyor_feature_count(),
             }
@@ -404,22 +408,25 @@ class KillscreenEnv(gym.Env):
             seen["elevators"] = self._elevator_view.observe(state, last)
         if "rivets" in modes:
             seen["rivets"] = self._rivet_view.observe(state, last)
+        if "later_rivets" in modes:
+            # The view counts the steps it sees, so both nets get the one it gave.
+            seen["later_rivets"] = seen["rivets"]
         barrel_modes = [mode for mode in modes if mode in BARREL_VIEWS]
         if barrel_modes:
             barrels, actions = self._see_barrels(state), len(self.game.actions)
             seen |= {mode: barrels[: barrel_feature_count(mode, actions)] for mode in barrel_modes}
         if len(modes) == 1:
             return seen[self.obs_mode]
+        later = state["level"] > 1
         own = {
-            RIVET_SCREEN: "rivets",
+            RIVET_SCREEN: "later_rivets" if later and "later_rivets" in modes else "rivets",
             ELEVATOR_SCREEN: "elevators",
             CONVEYOR_SCREEN: "conveyors",
         }.get(state["screen"])
         if own in modes:
             turn = modes.index(own) + 1 if seen[own].any() else 0
         else:
-            later = state["screen"] == BARRELS and state["level"] > 1
-            turn = len(barrel_modes) if later else 1
+            turn = len(barrel_modes) if later and state["screen"] == BARRELS else 1
         return seen | {"turn": np.array([turn], dtype=np.float32)}
 
     def _bridge_step(

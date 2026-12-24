@@ -7,12 +7,14 @@ Costs are frames. All numbers were measured on MAME 0.289; x and y are Mario's R
 from __future__ import annotations
 
 import heapq
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
+import numpy as np
 
 from killscreen.dkong_route import State, playing
 from killscreen.near_death import NearDeathStarts
@@ -371,8 +373,11 @@ class Waited:
         return self.steps
 
 
-# States a training env keeps for each number of rivets left; the oldest goes first.
+# States a training env keeps for each level and number of rivets left; the oldest goes first.
 PARTLY_SLOTS = 6
+# A group of starts is drawn by the share of its episodes that lost the life, which each one
+# moves by NEWEST. A group never played counts as UNPLAYED, and none for less than FLOOR.
+NEWEST, UNPLAYED, FLOOR = 0.1, 0.5, 0.1
 
 
 class RivetScreen(NearDeathStarts):
@@ -384,6 +389,9 @@ class RivetScreen(NearDeathStarts):
     rivet went. A further share `start_prob` starts just before a life was lost: half from the
     `starts` files, half from states this env saved LEADS steps before it lost a life itself.
     After a death the game plays on to its next life while it has one, except in these.
+
+    The states of each kind but the env's own are drawn by group, the level and the rivets left:
+    more often the more lives were lately lost from the group.
     """
 
     def __init__(
@@ -397,11 +405,20 @@ class RivetScreen(NearDeathStarts):
     ) -> None:
         super().__init__(env)
         self.partly, self.start_prob = partly, start_prob if starts else 0.0
-        self.arrivals = [f"arrival{i}" for i in range(len(arrivals))]
-        self.starts = [f"start{i}" for i in range(len(starts))]
-        for name, path in zip(self.arrivals + self.starts, [*arrivals, *starts], strict=True):
-            env._bridge.add_state(name, path)
-        self.saved = dict.fromkeys(range(1, 8), 0)
+        self.groups: dict[str, dict[tuple[int, int], list[str]]] = {
+            "arrival": {},
+            "start": {},
+            "partly": {},
+        }
+        for kind, paths in (("arrival", arrivals), ("start", starts)):
+            for i, path in enumerate(paths):
+                name = f"{kind}{i}"
+                env._bridge.add_state(name, path)
+                env.reset(options={"state": name, "frames": 1})
+                self.groups[kind].setdefault(self._place(), []).append(name)
+        self.failing: dict[tuple[str, tuple[int, int]], float] = {}
+        self.group: tuple[str, tuple[int, int]] | None = None
+        self.saved: Counter[tuple[int, int]] = Counter()
         self.died = self.near_death = self.practice = False
 
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[Any, dict]:
@@ -411,6 +428,7 @@ class RivetScreen(NearDeathStarts):
         elif self.died and (start := self._next_life()):
             obs, info = start
             self.practice = False
+            self.group = "arrival", self._place()
             return self._started(obs, info)
         self.died = False
         while True:
@@ -422,28 +440,34 @@ class RivetScreen(NearDeathStarts):
         self.waited = Waited(self.env.last_state)
         return obs, info | {"cleared": 0, "practice_start": int(self.practice)}
 
+    def _place(self) -> tuple[int, int]:
+        state = self.env.last_state
+        return state["level"], state["rivets_left"]
+
+    def _draw(self, kind: str) -> str:
+        rng, groups = self.env.np_random, self.groups[kind]
+        places = list(groups)
+        odds = np.array([max(self.failing.get((kind, at), UNPLAYED), FLOOR) for at in places])
+        place = places[rng.choice(len(places), p=odds / odds.sum())]
+        self.group = kind, place
+        return groups[place][rng.integers(len(groups[place]))]
+
     def _start(self) -> dict[str, Any]:
         rng = self.env.np_random
         roll = rng.random()
         self.near_death = roll < self.start_prob
-        kept = [left for left, count in self.saved.items() if count]
         self.practice = self.near_death or bool(
-            kept and roll < self.start_prob + (1 - self.start_prob) * self.partly
+            self.saved and roll < self.start_prob + (1 - self.start_prob) * self.partly
         )
         if self.near_death:
             if self.own and rng.random() < 0.5:
-                name = self._own_start()
+                name, self.group = self._own_start(), None
             else:
-                name = self.starts[rng.integers(len(self.starts))]
+                name = self._draw("start")
             return {"state": name, "frames": 1}
         if self.practice:
-            left = int(rng.choice(kept))
-            slot = rng.integers(min(self.saved[left], PARTLY_SLOTS))
-            return {"state": f"partly{left}_{slot}", "frames": 1}
-        return {
-            "state": self.arrivals[rng.integers(len(self.arrivals))],
-            "frames": 1 + int(rng.integers(31)),
-        }
+            return {"state": self._draw("partly"), "frames": 1}
+        return {"state": self._draw("arrival"), "frames": 1 + int(rng.integers(31))}
 
     def _next_life(self) -> tuple[Any, dict] | None:
         for _ in range(1000):
@@ -466,11 +490,17 @@ class RivetScreen(NearDeathStarts):
         if not over:
             reward -= WAIT_COST * (self.waited.observe(state) > FREE_WAIT)
             if state["rivets_left"] < before["rivets_left"]:
-                left = state["rivets_left"]
-                self.env._bridge.save_state(f"partly{left}_{self.saved[left] % PARTLY_SLOTS}")
-                self.saved[left] += 1
+                level, left = place = self._place()
+                name = f"partly{level}_{left}_{self.saved[place] % PARTLY_SLOTS}"
+                self.env._bridge.save_state(name)
+                if self.saved[place] < PARTLY_SLOTS:
+                    self.groups["partly"].setdefault(place, []).append(name)
+                self.saved[place] += 1
         elif lost:
             self._keep()
+        if over and self.group:
+            rate = self.failing.get(self.group, UNPLAYED)
+            self.failing[self.group] = rate + NEWEST * (lost - rate)
         self.died = lost and not terminated and not self.near_death
         info = info | {"cleared": int(over and not lost), "practice_start": int(self.practice)}
         return obs, reward, over or terminated, truncated, info

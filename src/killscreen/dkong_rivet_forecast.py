@@ -6,6 +6,12 @@ fireball walks right (way 1) or left (way 2) at half a pixel a frame, or left mo
 (way 0), and turns back at gaps and floor ends. Every 86 frames it picks way 0 or way 1, even
 odds. On ways 1 and 2 it takes one in four of the ladders it passes, but goes down one only
 if Mario is on a lower floor. It never turns on a ladder, and leaves it on way 0.
+
+Those are the speeds at difficulty 1. The game moves the fireballs on 4 of 8 frames there, on 5
+at difficulty 2, 6 at 3 and 4, and 7 at 5 (code at $30FA), and `pace` is how much faster that
+is. From difficulty 3 on, the second and the fourth fireball are now and then marked to take
+every ladder and to stand still at the top for 255 moves if Mario is no higher ($31DD, $32D6).
+Standing shows, the mark does not, so the odds here leave the mark out.
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ LEFT_SLOW, RIGHT, LEFT, DOWN, UP = 0, 1, 2, 4, 8
 SPEED = {LEFT_SLOW: -0.375, RIGHT: 0.5, LEFT: -0.5}  # pixels a frame
 CLIMBING = {UP: -1 / 6, DOWN: 0.5}
 PICK_EVERY = 86
+MOVES_OF_8 = (4, 4, 5, 6, 6, 7)  # by difficulty
 TAKES_LADDER = 0.25
 # Where fireballs turn back, on each floor and at a gap from its left and its right.
 FIRE_X = ((16, 239), (24, 231), (32, 223), (40, 215), (48, 207))
@@ -65,8 +72,9 @@ class Fireball(NamedTuple):
     x: int
     base: int  # its y without the bobbing
     way: int
-    wait: int  # it picks a way again after twice as many frames
+    wait: int  # its own moves until it picks a way again: twice as many frames at difficulty 1
     end: int  # 8 more than the y at the end of the ladder it is on
+    frozen: int  # its own moves for which it still stands at a ladder top
 
 
 class Paths(NamedTuple):
@@ -75,9 +83,14 @@ class Paths(NamedTuple):
     y: np.ndarray
 
 
-def _at_times(points: list[Point]) -> tuple[np.ndarray, np.ndarray]:
+def pace(difficulty: int) -> float:
+    """How much faster fireballs are than at difficulty 1."""
+    return MOVES_OF_8[min(difficulty, 5)] / MOVES_OF_8[1]
+
+
+def _at_times(points: list[Point], times: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     frames, xs, ys = zip(*points, strict=True)
-    return np.interp(TIMES, frames, xs), np.interp(TIMES, frames, ys)
+    return np.interp(times, frames, xs), np.interp(times, frames, ys)
 
 
 def open_gaps(mask: int, floor: int) -> list[int]:
@@ -85,8 +98,10 @@ def open_gaps(mask: int, floor: int) -> list[int]:
 
 
 @lru_cache(maxsize=100_000)
-def fireball_paths(fire: Fireball, mask: int, mario_floor: int) -> Paths:
-    """Every way the fireball can go, with its odds."""
+def fireball_paths(fire: Fireball, mask: int, mario_floor: int, pace: float) -> Paths:
+    """Every way the fireball can go, with its odds. Works in frames of difficulty 1, of which
+    `pace` go by in each real one."""
+    horizon = HORIZON * pace
     found: list[tuple[float, list[Point]]] = []
 
     def walk(odds: float, points: list[Point], floor: int, way: int, pick: float) -> None:
@@ -99,7 +114,7 @@ def fireball_paths(fire: Fireball, mask: int, mario_floor: int) -> Paths:
             else:
                 low = max(low, gap + GAP_RIGHT)
         turn = now + max(0.0, (high - x if speed > 0 else x - low) / abs(speed))
-        until = min(turn, pick, HORIZON)
+        until = min(turn, pick, horizon)
         if way != LEFT_SLOW:
             ladders = [(at, UP) for at in LADDERS[floor]]
             if mario_floor < floor:
@@ -114,7 +129,7 @@ def fireball_paths(fire: Fireball, mask: int, mario_floor: int) -> Paths:
                 walk(odds * (1 - TAKES_LADDER), [*here, _past(here[-1], speed)], floor, way, pick)
                 return
         points = [*points, (until, x + speed * (until - now), y)]
-        if until >= HORIZON:
+        if until >= horizon:
             found.append((odds, points))
         elif until == pick:
             for picked in (LEFT_SLOW, RIGHT):
@@ -126,7 +141,7 @@ def fireball_paths(fire: Fireball, mask: int, mario_floor: int) -> Paths:
         now, x, y = points[-1]
         there = now + max(0.0, (end_y - y) / CLIMBING[way])
         points = [*points, (there, x, end_y)]
-        if there >= HORIZON:
+        if there >= horizon:
             found.append((odds, points))
         else:
             # The count to its next pick stands still on a ladder.
@@ -136,9 +151,13 @@ def fireball_paths(fire: Fireball, mask: int, mario_floor: int) -> Paths:
     pick = 2.0 * fire.wait
     if fire.way in CLIMBING:
         climb(1.0, start, fire.end - 8, fire.way, pick)
+    elif fire.frozen:
+        thaw = 2.0 * fire.frozen
+        start.append((min(thaw, horizon), float(fire.x), float(fire.base)))
+        walk(1.0, start, floor_at(fire.base), LEFT_SLOW, thaw + pick)
     else:
         walk(1.0, start, floor_at(fire.base), fire.way if fire.way in SPEED else LEFT_SLOW, pick)
-    places = [_at_times(points) for _, points in found]
+    places = [_at_times(points, TIMES * pace) for _, points in found]
     return Paths(
         np.array([odds for odds, _ in found]),
         np.array([x for x, _ in places]),
@@ -187,7 +206,7 @@ def mario_paths(state: State) -> tuple[np.ndarray, np.ndarray]:
             "up": (UP_COST * (y - FLOOR_Y[high]), x, float(FLOOR_Y[high])),
             "down": (DOWN_COST * (FLOOR_Y[low] - y), x, float(FLOOR_Y[low])),
         }
-        places = [_at_times([*before, climbs[p]] if p in climbs else before) for p in PLANS]
+        places = [_at_times([*before, climbs[p]] if p in climbs else before, TIMES) for p in PLANS]
         return np.array([a for a, _ in places]), np.array([b for _, b in places])
     if state["mario_jumping"] and state["mario_jump_frames"] < JUMP_FRAMES:
         speed = state["mario_jump_dx"]
@@ -223,7 +242,7 @@ def mario_paths(state: State) -> tuple[np.ndarray, np.ndarray]:
         "up": climb(LADDERS[floor], floor + 1, UP_COST),
         "down": climb(LADDERS[floor - 1], floor - 1, DOWN_COST) if floor else [],
     }
-    places = [_at_times(before + then[plan]) for plan in PLANS]
+    places = [_at_times(before + then[plan], TIMES) for plan in PLANS]
     return np.array([a for a, _ in places]), np.array([b for _, b in places])
 
 
@@ -234,7 +253,7 @@ class Forecast(NamedTuple):
     standing: list[tuple[float, float]]  # each fireball's odds and first frame if he stands
 
 
-def forecast(state: State, fires: list[Fireball]) -> Forecast:
+def forecast(state: State, fires: list[Fireball], pace: float) -> Forecast:
     x, y = mario_paths(state)
     mario_floor = floor_at(state["mario_y"])
     mask = rivet_mask(state)
@@ -242,7 +261,7 @@ def forecast(state: State, fires: list[Fireball]) -> Forecast:
     first = np.full(len(PLANS), float(HORIZON))
     standing = []
     for fire in fires:
-        paths = fireball_paths(fire, mask, mario_floor)
+        paths = fireball_paths(fire, mask, mario_floor, pace)
         hit = (np.abs(paths.x[None] - x[:, None]) <= REACH_X) & (
             np.abs(paths.y[None] - BOB - y[:, None]) <= REACH_Y
         )

@@ -352,6 +352,10 @@ def _recorded(tmp_path, monkeypatch, script, **options):
         log.elevators_see_luck = sees_luck
         return planner("elevators", 3)
 
+    def rivet_planner(env, seed, sees_luck):
+        log.rivets_see_luck = sees_luck
+        return planner("rivets", 1)
+
     def start_at(env, level, screen):
         log.started = (level, screen)
         return np.zeros(3), env._info()
@@ -360,7 +364,7 @@ def _recorded(tmp_path, monkeypatch, script, **options):
     monkeypatch.setattr(module, "KillscreenEnv", Env)
     monkeypatch.setattr(module, "start_at", start_at)
     monkeypatch.setattr(module, "DkongPlanner", barrel_planner)
-    monkeypatch.setattr(module, "RivetPlanner", lambda env, seed: planner("rivets", 1))
+    monkeypatch.setattr(module, "RivetPlanner", rivet_planner)
     monkeypatch.setattr(module, "ElevatorPlanner", elevator_planner)
     monkeypatch.setattr(module, "ConveyorPlanner", lambda env, seed, sees_luck: planner("pies", 6))
     if "view" in options:
@@ -421,7 +425,7 @@ def test_the_elevators_of_a_level_are_recorded_alone_until_the_clear(tmp_path, m
     script = [start, start, start | {"lives": 2}, start | {"step": 0x16, "lives": 2}, start]
     log = _recorded(tmp_path, monkeypatch, script, elevator_level=2, hide_luck=True)
     assert log.started == (2, 3)
-    assert not log.elevators_see_luck
+    assert not log.elevators_see_luck and not log.rivets_see_luck
     assert log.played == [3, 3, 3]
     assert log.result["events"] == [["died", 2, 0, 1], ["cleared_elevators", 2, 2, 2]]
 
