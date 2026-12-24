@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Donkey Kong - Killscreen</title>
-<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on levels 1 and 2 by screen, what each net does and sees, practice games on level 3, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
-<meta name="description" content="Donkey Kong status in Killscreen: four nets, switched by level and screen, clear level 2 in 145 of 200 full test games. With a fifth net for the conveyors, practice games clear level 3 in 15 of 100.">
+<meta name="claude:search" content="Donkey Kong status for Killscreen. Shows results on levels 1 to 4 by screen, what each net does and sees, gameplay screenshots, earlier agents, how the game behaves and what was tried. Blue arcade styling.">
+<meta name="description" content="Donkey Kong status in Killscreen: six nets, switched by level and screen, clear level 3 in 61 of 200 full test games and level 4 in 5. Practice games gave 42 of 200 on level 3.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -40,47 +40,59 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong</h1>
-    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best player clears level 2 in 145 of 200 full test games. It is four nets, switched by level and screen. With a fifth net for the conveyors, level 3 is cleared in 15 of 100 <a href="#conveyors">practice games</a>, with no final test yet.</p>
-    <p class="note">Results as of Dec 23, 2026. Donkey Kong is in progress.</p>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best player clears level 3 in 61 of 200 full test games, and level 4 in 5. It is six nets, switched by level and screen. Practice games gave 42 of 200 on level 3, so expect about 1 in 4.</p>
+    <p class="note">Results as of Dec 24, 2026. Donkey Kong is in progress.</p>
   </div>
 </div></section>
 
-<section class="band" id="level-2"><div class="in">
-  <h2>Level 2 falls in 145 of 200 games</h2>
-  <p>The final test was 200 full games from level 1 that the nets had never played, run once on Dec 23, 2026. The mark was 130, set before the test and after practice games had given 153 of 200. The standard error of either count is about 6 games.</p>
+<section class="band" id="level-3"><div class="in">
+  <h2>Level 3 falls in 61 of 200 games</h2>
+  <p>The final test was 200 full games from level 1 that the nets had never played, run once on Dec 24, 2026. The mark was 30, set by a rule written before the practice games.</p>
+  <p><b>Expect about 1 in 4, not 61 of 200.</b> The 200 practice games before the test cleared level 3 in 42. The two counts differ by more than usual. Together they are 103 of 400.</p>
   <table>
     <thead><tr><th>screen</th><th>reached</th><th>cleared</th><th>lives lost there</th></tr></thead>
     <tbody>
-      <tr><td>Level 1 barrels</td><td data-l="reached">200</td><td data-l="cleared">197</td><td data-l="lives lost there">91</td></tr>
-      <tr><td>Level 1 rivets</td><td data-l="reached">197</td><td data-l="cleared">187</td><td data-l="lives lost there">82</td></tr>
-      <tr><td>Level 2 barrels</td><td data-l="reached">187</td><td data-l="cleared">180</td><td data-l="lives lost there">85</td></tr>
-      <tr><td>Level 2 elevators</td><td data-l="reached">180</td><td data-l="cleared">170</td><td data-l="lives lost there">54</td></tr>
-      <tr><td><b>Level 2 rivets</b></td><td data-l="reached">170</td><td data-l="cleared"><b>145</b></td><td data-l="lives lost there">99</td></tr>
-      <tr><td>Level 3 barrels</td><td data-l="reached">145</td><td data-l="cleared">115</td><td data-l="lives lost there">113</td></tr>
-      <tr><td>Level 3 conveyors, which none of the four nets knows</td><td data-l="reached">115</td><td data-l="cleared">0</td><td data-l="lives lost there">263</td></tr>
+      <tr><td>Level 1 barrels</td><td data-l="reached">200</td><td data-l="cleared">190</td><td data-l="lives lost there">91</td></tr>
+      <tr><td>Level 1 rivets</td><td data-l="reached">190</td><td data-l="cleared">178</td><td data-l="lives lost there">80</td></tr>
+      <tr><td>Level 2 barrels</td><td data-l="reached">178</td><td data-l="cleared">172</td><td data-l="lives lost there">68</td></tr>
+      <tr><td>Level 2 elevators</td><td data-l="reached">172</td><td data-l="cleared">170</td><td data-l="lives lost there">32</td></tr>
+      <tr><td>Level 2 rivets</td><td data-l="reached">170</td><td data-l="cleared">154</td><td data-l="lives lost there">81</td></tr>
+      <tr><td>Level 3 barrels</td><td data-l="reached">154</td><td data-l="cleared">123</td><td data-l="lives lost there">118</td></tr>
+      <tr><td>Level 3 conveyors</td><td data-l="reached">123</td><td data-l="cleared">102</td><td data-l="lives lost there">82</td></tr>
+      <tr><td>Level 3 elevators</td><td data-l="reached">102</td><td data-l="cleared">90</td><td data-l="lives lost there">41</td></tr>
+      <tr><td><b>Level 3 rivets</b></td><td data-l="reached">90</td><td data-l="cleared"><b>61</b></td><td data-l="lives lost there">65</td></tr>
+      <tr><td>Level 4 barrels, first time</td><td data-l="reached">61</td><td data-l="cleared">47</td><td data-l="lives lost there">67, both times together</td></tr>
+      <tr><td>Level 4 conveyors</td><td data-l="reached">47</td><td data-l="cleared">31</td><td data-l="lives lost there">34</td></tr>
+      <tr><td>Level 4 barrels, second time</td><td data-l="reached">31</td><td data-l="cleared">14</td><td data-l="lives lost there">in the 67 above</td></tr>
+      <tr><td>Level 4 elevators</td><td data-l="reached">14</td><td data-l="cleared">14</td><td data-l="lives lost there">0</td></tr>
+      <tr><td><b>Level 4 rivets</b></td><td data-l="reached">14</td><td data-l="cleared"><b>5</b></td><td data-l="lives lost there">13</td></tr>
     </tbody>
   </table>
-  <p>It scored 27,048 on average. Every game that got past level 3's barrels ended on the conveyors, which these four nets do not know.</p>
-  <p><b>Level 1 is cleared in about 92 of 100 games.</b> The same barrel and rivet nets cleared it in 95 of 100 in an earlier final test, in 187 of 200 here, and in 178 of the 200 practice games. The 95 alone would promise too much.</p>
-  <h3>One practice game, up to level 3</h3>
+  <p>It scored 37,987 on average and 96,400 at best. Level 4 shows the barrels twice, before its conveyors and again before its elevators, and the second time stopped 17 of the 31 games that got there. The 5 games that cleared level 4 all ended on level 5.</p>
+  <p><b>On level 3 it is not shown to be better than the players before it.</b> With the older elevator net they cleared it in 117 of 500 practice games, which is within chance of 103 of 400. What did change is level 4's elevators: 1 of 24 games that got there cleared them before, and 23 of 23 do now, practice and test together.</p>
+  <p><b>Level 1 is cleared in about 92 of 100 games.</b> The same two nets play it as in the <a href="#level-2">four-net player</a>: 826 of 900 games in all.</p>
+  <h3>One practice game, up to level 5</h3>
   <ul class="shots">
-    <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 2, with Mario in the air between the second lift and a ledge, and a fireball on the ladders below" src="img/donkey-kong-lift-jump.png"><b>Off the lift</b><span>Mario rides one lift up, crosses to the one going down, and jumps off it here.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 2, with Mario on the top ledge next to the last ladder and a spring in the air right above him" src="img/donkey-kong-spring.png"><b>Under a spring</b><span>A spring passes right over Mario, next to the last ladder.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen on level 2, with Mario at the last rivet and a fireball just beyond it on the same floor" src="img/donkey-kong-level-2-last-rivet.png"><b>The last rivet of level 2</b><span>The next step takes it and clears the level.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong screenshot: the conveyor screen on level 3, with Mario standing at the bottom right and three fireballs above him" src="img/donkey-kong-conveyors.png"><b>Level 3, the conveyors</b><span>The four nets do not know this screen. Mario stands at the bottom right.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 4, with Mario on the top ledge next to the last ladder, and a spring in the air just ahead of him" src="img/donkey-kong-level-4-ledge.png"><b>Level 4, the top ledge</b><span>Mario walks to the last ladder while springs cross the ledge.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen on level 4, with Mario next to the last rivet on the top floor, a fireball just beyond it and four more on the floor below" src="img/donkey-kong-level-4-last-rivet.png"><b>The last rivet of level 4</b><span>All five fireballs are out. The next steps take the rivet.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario and Pauline on the top floor of level 4 under a heart, with Kong upside down on the fallen floors and a bonus of 4,000" src="img/donkey-kong-level-4-cleared.png"><b>Level 4 cleared</b><span>No life lost up to here.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong screenshot: the rivet screen on level 5, with Mario in the air on the top floor, two rivets left and a fireball below him" src="img/donkey-kong-level-5-rivets.png"><b>Level 5, two rivets left</b><span>The last life is lost here moments later.</span></li>
   </ul>
-  <p class="note">Practice seed 159115. It lost no life before the conveyors, and all of them there.</p>
-  <h3>Four nets, and what each one is</h3>
-  <p>There is one net for the elevators, one for the rivets and two for the barrels. The conveyors have none here; the <a href="#conveyors">fifth net</a> came later. The level and the screen decide which one plays. All of them play from views made from the game's memory, not from the screen.</p>
+  <p class="note">Practice seed 410129, the best of the 200 practice games, with 117,700 points. It is the only one that got to level 5's rivets.</p>
+  <h3>Six nets, and what each one is</h3>
+  <p>The level and the screen decide which one plays. All of them play from views made from the game's memory, not from the screen.</p>
   <p><b>Level 1 barrels.</b> The <a href="#barrels">barrel net</a> of Dec 22.</p>
   <p><b>Later barrels.</b> Trained further on the barrel screens of levels 2 to 5.</p>
-  <p><b>Elevators.</b> A copy of a look-ahead planner. It is given the move of hand-written rules, which alone cleared 198 of 200 screens started directly, against its 200. So the rules do most of the work there.</p>
-  <p><b>Rivets.</b> The <a href="#level-1">rivet net</a>, trained on level 1 only. On level 2 it lost 99 lives, 84 of them to fireballs.</p>
+  <p><b>Conveyors</b> and <b>elevators.</b> Copies of look-ahead planners. Both are given the move of hand-written rules, which do much of the work there (see <a href="#later-screens">the later screens</a>).</p>
+  <p><b>Level 1 rivets.</b> The <a href="#level-1">rivet net</a>, trained on level 1 only.</p>
+  <p><b>Later rivets.</b> Trained further from that net on levels 2 and 3, where fireballs are faster. Started there with one life, it cleared 446 of 800 practice screens against 400 for the net it came from.</p>
+  <h3 id="level-2">The four-net player before it</h3>
+  <p>On Dec 23, 2026, four nets cleared level 2 in 145 of 200 full games in their own final test (mark 130). They had no net for the conveyors, and every game that got past level 3's barrels ended there. The new player's 154 on level 2 is within chance of that.</p>
   <h3>What they know before a player can</h3>
   <p><b>Barrels:</b> that Kong's next throw is a wild barrel, 12 steps before the screen shows it. Both barrel nets have this. The later one also gets the game's difficulty counter, which is not drawn but follows from the level and the time.</p>
-  <p><b>Rivets:</b> how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.</p>
+  <p><b>Rivets, both nets:</b> how long until each fireball next picks a direction, and the clock that brings the next fireball. A new fireball can also be in memory one step before it is drawn.</p>
   <p><b>Elevators:</b> the same difficulty counter, and a new spring one frame early. The memory holds new springs up to 11 frames early and the fireballs' next turns, and the view leaves those out.</p>
-  <p><b>Conveyors, the fifth net:</b> the same difficulty counter, and when the lower belt turns and the two moving ladders sink. Those clocks are not drawn, but they are regular, so a player could count them. The memory holds new pies up to 6 frames early and the fireballs' next turns, and the view leaves those out.</p>
+  <p><b>Conveyors:</b> the same difficulty counter, and when the lower belt turns and the two moving ladders sink. Those clocks are not drawn, but they are regular, so a player could count them. The memory holds new pies up to 6 frames early and the fireballs' next turns, and the view leaves those out.</p>
   <p>Hiding this has been tested on level 1 alone, where it made little or no difference. The numbers are in the sections below.</p>
 </div></section>
 
@@ -108,9 +120,9 @@
     </tbody>
   </table>
   <p class="note">Run once on Dec 23, 2026. The difference in lives lost is within chance.</p>
-  <p>On level 3 the same net cleared 35 of 40. On level 4 springs come faster, and it cleared 1 of 40.</p>
-  <p>A newer net gets past them. In its final test on Dec 24, 2026, started directly on level 4's elevators with one life, it cleared 182 of 200. The mark set beforehand was 160. The way over the top ledge is worked out from the springs on the screen, and the net is shown what each move is worth. It has not played full games yet.</p>
-  <h3 id="conveyors">The conveyors, and a fifth net</h3>
+  <p>This is the older elevator net. On level 3 it cleared 35 of 40. On level 4 springs come faster, and it cleared 1 of 40.</p>
+  <p>The net that plays now gets past them. In its final test on Dec 24, 2026, started directly on level 4's elevators with one life, it cleared 182 of 200. The mark set beforehand was 160. The way over the top ledge is worked out from the springs on the screen, and the net is shown what each move is worth. In the full test games it cleared them 14 times out of 14.</p>
+  <h3 id="conveyors">The conveyors</h3>
   <table>
     <thead><tr><th>level 3 conveyors</th><th>cleared</th><th>lives lost</th></tr></thead>
     <tbody>
@@ -120,12 +132,12 @@
   </table>
   <p class="note">Run once on Dec 23, 2026. The difference in clears is within chance. The net does lose fewer lives.</p>
   <p>The net copied a look-ahead planner and is given the move of the rules, which do most of the work here too.</p>
-  <p><b>Practice, not a final test:</b> together with the four nets above it played 100 full games. 62 reached the conveyors of level 3 and 45 cleared them, 32 cleared the elevators after that, and 15 cleared the rivets and with them level 3. None got past level 4's elevators.</p>
+  <p>Joined with the nets of the four-net player, it cleared level 3 in 15 of its first 100 full practice games.</p>
   <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the conveyor screen on level 3, with Mario on the left ladder just below the top belt, Kong and a fireball above him and pies on the belts" src="img/donkey-kong-conveyor-ladder.png"><b>Waiting under Kong</b><span>Mario waits on the left moving ladder, just below Kong.</span></li>
     <li><img width="224" height="256" alt="Donkey Kong screenshot: Mario and Pauline on the top floor of level 3 under a heart, with Kong upside down on the fallen floors and a bonus of 4,100" src="img/donkey-kong-level-3-cleared.png"><b>Level 3 cleared</b><span>The same game, two screens later. It ended on the conveyors of level 4.</span></li>
   </ul>
-  <p class="note">The five nets on practice seed 159001, which is not one of the 100 games.</p>
+  <p class="note">Those five nets on practice seed 159001, which is not one of the 100 games.</p>
   <p>An earlier four-net player, with an older later-barrel net and the first rivet net, cleared level 2 in 24 of 100 full games on the same day.</p>
 </div></section>
 
