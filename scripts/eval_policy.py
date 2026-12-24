@@ -1,10 +1,12 @@
-"""Evaluate a random policy or a PPO checkpoint; optionally record a video.
+"""Evaluate a random policy or a PPO checkpoint; optionally record a video or MAME inputs.
 
 Usage:
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
       --policy random --seeds 10000-10019
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
       --policy checkpoints/pacman_champion.pt --seeds 10000-10019 --video runs/champion.mp4
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_policy.py \
+      --policy checkpoints/pacman_champion.pt --seeds 10000-10019 --record data/inputs
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from killscreen.eval import (
     evaluate_policy,
     parse_seeds,
     random_policy,
+    recording_file,
     summarize,
 )
 from killscreen.features import BARREL_VIEWS
@@ -31,14 +34,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _eval_seeds(job: tuple) -> list[dict]:
-    """Worker for --workers: one env per process, episodes over a seed chunk."""
+    """Worker for --workers: the episodes of a seed chunk."""
     import torch
 
-    from killscreen.env import KillscreenEnv
-    from killscreen.eval import checkpoint_policy, random_policy, run_episode
-    from killscreen.ppo import load_checkpoint
-
-    policy, seeds, game, env_kwargs, limits = job
+    policy, seeds, game, env_kwargs, options = job
     if policy == "random":
         game_def = resolve_game(game)
         policy_factory = lambda seed: random_policy(len(game_def.actions), seed=seed)  # noqa: E731
@@ -46,11 +45,7 @@ def _eval_seeds(job: tuple) -> list[dict]:
         torch.set_num_threads(1)
         model, _ = load_checkpoint(policy, device="cpu")
         policy_factory = lambda seed: checkpoint_policy(model, device="cpu")  # noqa: E731
-    env = KillscreenEnv(game, **env_kwargs)
-    try:
-        return [run_episode(env, policy_factory(seed), seed, **limits) for seed in seeds]
-    finally:
-        env.close()
+    return evaluate_policy(game, policy_factory, seeds, **options, **env_kwargs)["episodes"]
 
 
 def main() -> None:
@@ -67,6 +62,13 @@ def main() -> None:
         "--video", default=None, help="mp4 output path (first seed or --video-seed)"
     )
     parser.add_argument("--video-seed", type=int, default=None)
+    parser.add_argument(
+        "--record",
+        type=Path,
+        metavar="DIR",
+        help="write each game to DIR/GAME_SEED.inp for MAME's -playback. Each game gets a new MAME "
+        "process and no soft reset, so a Donkey Kong seed plays another game than without this",
+    )
     parser.add_argument("--out", default=None, help="optional JSON summary path")
     # Used only for the random policy; checkpoints carry their own env settings.
     parser.add_argument(
@@ -80,6 +82,12 @@ def main() -> None:
     args = parser.parse_args()
 
     seeds = parse_seeds(args.seeds)
+    if args.record:
+        if len(set(seeds)) < len(seeds):
+            raise SystemExit("--record needs every seed only once")
+        files = [recording_file(args.record, args.game, seed) for seed in seeds]
+        if taken := [str(file) for file in files if file.exists()]:
+            raise SystemExit(f"--record does not overwrite: {', '.join(taken)}")
     obs_h, obs_w = (int(x) for x in args.obs_size.split("x"))
 
     if args.policy == "random":
@@ -105,12 +113,16 @@ def main() -> None:
         start_delay_max_frames=args.start_delay_max_frames,
     )
 
-    limits = {"max_steps": args.max_steps, "stop_after_level": args.stop_after_level}
+    options = {
+        "max_steps": args.max_steps,
+        "stop_after_level": args.stop_after_level,
+        "record_dir": args.record,
+    }
     if args.workers > 1:
         if args.video:
             raise SystemExit("--video needs --workers 1")
         chunks = [seeds[i :: args.workers] for i in range(args.workers)]
-        jobs = [(args.policy, chunk, args.game, env_kwargs, limits) for chunk in chunks if chunk]
+        jobs = [(args.policy, chunk, args.game, env_kwargs, options) for chunk in chunks if chunk]
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
             episodes = [episode for group in pool.map(_eval_seeds, jobs) for episode in group]
         episodes.sort(key=lambda e: e["seed"])
@@ -121,7 +133,7 @@ def main() -> None:
             args.game,
             policy_factory,
             seeds,
-            **limits,
+            **options,
             video_path=args.video,
             video_seed=args.video_seed,
             **env_kwargs,
