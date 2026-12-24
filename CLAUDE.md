@@ -954,44 +954,50 @@ Verified API details (0.289):
   `data/frogger_plans` (seeds 65000-65099, 85,536 rows) took 75 minutes with two workers on a
   busy machine.
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
-  games. 66000-66099 were the final test (Dec 23, 2026): do not use them again. 68300-68339 are the
+  games. 66000-66099 (first agent) and 78000-78099 (level 15) were the final tests (Dec 23, 2026): do not
+  use them again. 68300-68339 are the
   whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
   are the correction rounds.
 - Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
   frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
   `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
   `until_ready` plays as it always did. A new view with its own step only needs a line there.
-- The best copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
+- Known result (Dec 23, 2026): `checkpoints/frogger/ahead.pt` (view `frogger_ahead`; kept as
+  `checkpoints/frogger_ahead_best.pt` in the main checkout) cleared level 15 in 70 of 100 games on seeds
+  78000-78099 (mark set beforehand: 50), run once, stopped after level 15, `--record`. Levels 1 to 9 in 100, 10 in
+  88, 14 in 86; score 58,631; 203 frogs lost: 92 on level 10, 53 on 15, 21 on 5 (the fifth lane layout) and 37
+  on the other twelve. 16 games ended on level 15 and 12 on 10. Never call level 15 the furthest it can get: the
+  games stop there. Seed 990060, played to game over, ended on level 15 with 61,030.
+- The first copy is `checkpoints/frogger/copy.pt`: the planner's games and three correction rounds
   (seeds 251000-251099, 252000-252099, 253000-253099; `--policy-share 0.8`), 10,000 updates of 1,024,
   lr 1e-3, weight decay 0.01, 22 whole games held out. The top-row scores of the planner's games
   and of round 1 were worked out again after the planner was mended
   (`data/tools/frogger_train/rescore.py`).
-- Final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
+- Its final test, stopped after level 4: levels 1 to 3 cleared in 100 of 100, level 4 in 99, 36 frogs lost
   (marks set beforehand: 60 for level 1, 30 for level 2). The file is also
   `checkpoints/frogger_best.pt`.
-- Whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
+- Its whole games (seeds 68300-68339, none cut): 35 of 40 end on level 5, best 10, mean score 19,265.
   Of 124 frogs lost, 98 were on level 5. Its recordings stop after level 4, so
   it never saw the fifth lane layout. Started on written levels, 10 games each, it cleared 5,
   10 and 15 in 8, 6 and 5, and every other level from 4 to 14 in all 10. With the second set of lane
   speeds too, which 35 of the 39 games that got there had, it cleared level 5 in 0, 6 in 10 and 9 in
   9. The planner cleared level 5 in 20 of 20.
-- Level 15 is where Frogger stops (snakes and the otter are most frequent there). The copy for it is
+- Level 15 is where the tests stop (snakes and the otter are most frequent there). The first copy for it is
   `checkpoints/frogger/level15.pt`: all the games above, 48 planner games to the end of level 15 (seeds
   254000-254047) and three correction rounds (255000-255035, 256000-256034, 257000-257035;
   `--policy-share 0.8 --keep-lives --stop-after-level 15`), 20,000 updates of 1,024. On 76000-76099, which
   chose it, it clears level 15 in 42 of 100; on 77000-77099 in 46, level 10 in 64, level 5 in 97. Level 4
   on 68000-68099: 100.
-- The best copy for level 15 is `checkpoints/frogger/ahead.pt` (view `frogger_ahead`): the same 555 games and
+- `ahead.pt` learned from the same 555 games and
   settings as `level15.pt`, 20,000 updates from scratch, `--seed 2`, no new recordings. Practice: level 15 in 39
   of 50 on 74000-74049, which chose it (seed 1: 38, `level15.pt`: 24), and in 145 of 200 on 75000-75199, level 10
   in 167, level 5 in 199, level 4 in 200.
-- Its final test on 78000-78099 (mark: 50 of 100 for level 15) has not been run; keep those seeds for it. Also not
-  done, to save time and not because of a result: `level15.pt` on 75000-75199, level 4 on 68000-68099, and a
-  correction round with the new view.
+- Level 4 on 68000-68099, just before its final test: 100 of 100, 13 frogs lost. Not done, to save time and not
+  because of a result: `level15.pt` on 75000-75199, and a correction round with the new view.
 - Lane speeds: a set is loaded from a list (ROM 0x1801-0x1840, index at 0x81B3) each time a counter of
   frames with the first car at x 0 runs out. Sets carry on across levels, so late levels come with
   sets 0 to 4 depending on how the game went. Play on from level 1 to record them; do not write the level in.
-- Two thirds of its lost frogs fall on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
+- Two thirds of `level15.pt`'s lost frogs fell on levels 5, 10 and 15 (the fifth layout). Most big mistakes there are hops
   the `frogger` view calls safe to land but with a bad way on, which only `frogger_ahead` shows.
 - `obs_mode="frogger_ahead"` (`killscreen.frogger_ahead`, 193 values) is the `frogger` view and ten values: what
   noop, up, down, left and right are worth 100 frames on (0 where there is no such hop), then how far each is
