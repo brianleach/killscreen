@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from killscreen.dkong_route import playing
-from killscreen.env import KillscreenEnv
+from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.frogger_route import cause_of_death
 from killscreen.qbert_route import lives_lost_to
 
@@ -318,6 +318,10 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def recording_file(folder: Path, game: str, seed: int) -> Path:
+    return folder / f"{resolve_game(game).name}_{seed}.inp"
+
+
 def evaluate_policy(
     game: str,
     policy_factory: Callable[[int], PolicyFn],
@@ -335,42 +339,46 @@ def evaluate_policy(
     stop_after_level: int | None = None,
     video_path: str | None = None,
     video_seed: int | None = None,
+    record_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Evaluate a policy on held-out seeds (deterministic by default).
 
     video_path records one episode: video_seed, or the first seed if unset.
+    record_dir gets a MAME input recording of every game, each played by its own MAME process.
     """
     if video_seed is None:
         video_seed = seeds[0]
-    env = KillscreenEnv(
-        game,
-        obs_mode=obs_mode,
-        frame_skip=frame_skip,
-        until_ready=until_ready,
-        stack_frames=stack_frames,
-        obs_size=obs_size,
-        downscale=downscale,
-        sticky_action_prob=sticky_action_prob,
-        start_delay_max_frames=start_delay_max_frames,
-        render_mode="rgb_array" if video_path is not None else None,
-    )
     episodes = []
-    try:
-        for seed in seeds:
-            policy = policy_factory(seed)
-            record = video_path if seed == video_seed else None
-            episodes.append(
-                run_episode(
+    for group in [seeds] if record_dir is None else [[seed] for seed in seeds]:
+        recording = None if record_dir is None else recording_file(record_dir, game, group[0])
+        env = KillscreenEnv(
+            game,
+            obs_mode=obs_mode,
+            frame_skip=frame_skip,
+            until_ready=until_ready,
+            stack_frames=stack_frames,
+            obs_size=obs_size,
+            downscale=downscale,
+            sticky_action_prob=sticky_action_prob,
+            start_delay_max_frames=start_delay_max_frames,
+            render_mode="rgb_array" if video_path is not None else None,
+            record=recording,
+        )
+        try:
+            for seed in group:
+                episode = run_episode(
                     env,
-                    policy,
+                    policy_factory(seed),
                     seed,
                     max_steps=max_steps,
                     stop_after_level=stop_after_level,
-                    video_path=record,
+                    video_path=video_path if seed == video_seed else None,
                 )
-            )
-    finally:
-        env.close()
+                if recording is not None:
+                    episode["recording"] = str(recording)
+                episodes.append(episode)
+        finally:
+            env.close()
     return summarize(episodes)
 
 

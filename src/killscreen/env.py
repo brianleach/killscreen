@@ -138,6 +138,9 @@ class KillscreenEnv(gym.Env):
     until_ready=True makes a step last until the player can act again: the action for one
     ordinary step, then ordinary steps of the first action (noop), sticky actions included,
     until the game's [[ready]] conditions hold. The reward is the sum over them.
+
+    record=PATH writes the env's first game there as a MAME input recording, played from power-on
+    without the usual soft reset. A second reset raises.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 60}
@@ -158,6 +161,7 @@ class KillscreenEnv(gym.Env):
         include_vram: bool = False,
         practice_prob: float = 0.0,
         until_ready: bool = False,
+        record: Path | None = None,
     ) -> None:
         super().__init__()
         if frame_skip < 1:
@@ -239,6 +243,7 @@ class KillscreenEnv(gym.Env):
             inputs=self.game.inputs,
             axes=self.game.axes,
             blank_roms=self.game.blank_roms,
+            record=record,
         )
         self._bridge.start()
         try:

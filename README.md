@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 1008 tests; some need the ROMs or torch
+uv run pytest                          # 1017 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -70,6 +70,40 @@ uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --s
 level 1 dots, and accepts `--workers N` to evaluate seeds in parallel. For the
 100-game tests use `--sticky-action-prob 0.25 --start-delay-max-frames 30
 --max-steps 30000 --workers 26`.
+
+`--record DIR` writes every game to `DIR/<game>_<seed>.inp`, a MAME input recording: the inputs of
+the game from power-on, 55 to 115 KB for the games of about two to four minutes tried. Stock MAME
+plays it back:
+
+```sh
+uv run python scripts/eval_policy.py --policy checkpoints/pacman_ahead_best.pt --seeds 990010-990011 \
+    --sticky-action-prob 0.25 --start-delay-max-frames 30 --workers 2 --record data/inputs
+mame pacman -rompath "$KILLSCREEN_ROM_PATH" -input_directory data/inputs \
+    -playback pacman_990010.inp -exit_after_playback \
+    -nvram_directory data/playback -cfg_directory data/playback -nonvram_save
+```
+
+The last line keeps your own MAME settings and saved memory out of the playback. Q*bert also needs
+a blank file in place of its speech chip's ROM, on the ROM path:
+
+```sh
+mkdir -p data/blank_roms/votrsc01a
+head -c 512 /dev/zero > data/blank_roms/votrsc01a/sc01a.bin
+mame qbert -rompath "$KILLSCREEN_ROM_PATH;data/blank_roms" -input_directory data/inputs \
+    -playback qbert_990010.inp -exit_after_playback \
+    -nvram_directory data/playback -cfg_directory data/playback -nonvram_save
+```
+
+On MAME 0.289 two games each of Pac-Man, Donkey Kong, Frogger and Q*bert, played by the best agents
+for up to 1,500 steps (Q*bert 300), replayed with the same state at every step. The commands above
+were tried on one game of each without a window or sound (`-video none -sound none -nothrottle`), and
+the score on the screen at the end was right. Keep the recordings under `data/`, which git ignores.
+A file that already exists is never overwritten: the script stops before it plays.
+
+Each recorded game gets a new MAME process and starts from power-on, because playback does not
+make the soft reset that starts a game otherwise. A Donkey Kong seed therefore plays another game
+than without `--record`, so do not mix the two results. The Pac-Man, Frogger and Q*bert seeds above gave the same results both ways.
+Centipede is refused: its recordings do not hold the trackball moves the bridge makes.
 
 `scripts/train_ppo.py` saves checkpoints under `checkpoints/<run>/` and runs a
 champion/candidate gate after each one: the candidate replaces
@@ -174,7 +208,7 @@ scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
 scripts/jobs.py                  heavy jobs one at a time, and a list of them
 scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
-scripts/eval_policy.py           eval a checkpoint or random policy, record mp4, headline level-lives counts
+scripts/eval_policy.py           eval a checkpoint or random policy, record mp4 or MAME inputs, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
 scripts/flywheel_scorer.py       Flywheel eval.metric: command scorer
@@ -1528,7 +1562,8 @@ first wave in 4 of them.
   should not matter, but episode length still varies. In Donkey Kong Jr.,
   Centipede and Ms. Pac-Man a seed often plays differently after a reset too, and a Q*bert
   seed can differ slightly. The same seeds in the same order in a new process repeat exactly.
-- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games.
+- **Recordings do not cover the trackball.** `import_recordings.py` cannot read Centipede games,
+  and `eval_policy.py --record` refuses them.
 - **Vector scaling is limited by AsyncVectorEnv IPC**, not by MAME.
 - **MAME version pinning.** The Lua API is not stable across MAME releases; the
   bridge is verified on 0.289.
