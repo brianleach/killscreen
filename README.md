@@ -592,7 +592,8 @@ it is not in the repository.
 
 ### December 24: ghosts that turn when the real ones do
 
-The `maze_turns` view (150 values) starts with the maze view. The rules for each step below were
+The `maze_turns` view (150 values) starts with the maze view, in which the ghosts now take their heading
+and reach from their eyes. The rules for each step below were
 written down before its games were played.
 
 **What was measured in the game**, one frame at a time or over 100 games of the December 23 agent:
