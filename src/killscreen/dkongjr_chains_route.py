@@ -55,9 +55,13 @@ FLOCK = (6, 8, 10)
 JAW_REACH, BIRD_REACH = ((-3, 13), (-9, 7)), ((-5, 17), (-11, 10))
 SPARE = 3  # pixels kept from an enemy
 LOOK, LOOK_STEP = 80, 4  # frames he looks ahead for one in his way
+FAR = 4  # places he looks to each side for a way out
+# What the critic learns: a frame of the shortest way done, a lost life and the clear.
+FRAME, LOST, CLEARED = 0.01, -5.0, 10.0
 
 Keys = tuple[int | None, ...]
 Reach = tuple[tuple[int, int], tuple[int, int]]
+Paths = list[list[tuple[float, float, Reach]]]
 Way = Callable[[int], tuple[float, float]]  # where an enemy is so many frames on
 
 
@@ -277,7 +281,7 @@ def enemies(state: State) -> list[tuple[Way, Reach]]:
     ]
 
 
-def _paths(state: State) -> list[list[tuple[float, float, Reach]]]:
+def paths(state: State) -> Paths:
     """The enemies' x, y and reach every LOOK_STEP frames, from now on."""
     around = enemies(state)
     return [[(*way(frame), reach) for way, reach in around] for frame in range(0, LOOK, LOOK_STEP)]
@@ -294,45 +298,55 @@ def _met(x: int, y: float, body: int, others: list[tuple[float, float, Reach]], 
     return False
 
 
-def met_after(
-    state: State, move: str, places: int, paths: list[list[tuple[float, float, Reach]]], spare: int
-) -> int:
+def met_after(state: State, move: str, places: int, others: Paths, spare: int) -> int:
     """Frames until an enemy is on a Junior on the chains who keeps to `move`, or goes so many
     places to that side; at most LOOK."""
     y0, at = state["junior_y"], place(state)
     two = at % 3 == 2
     climb = {"up": -1 / (CLIMB if two else CLIMB_ONE), "down": 1 / (CLIMB if two else SLIDE)}
     side = {"left": -1, "right": 1}.get(move, 0)
-    for step, others in enumerate(paths):
+    for step, near in enumerate(others):
         frame = step * LOOK_STEP
         y = max(y0 + climb.get(move, 0.0) * frame, TOP_Y - 4)
         # A shift takes SHIFT frames at most, and fewer if he has hung still before it.
         for shifts in {frame // SHIFT, (frame + SHIFT - LOOK_STEP) // SHIFT}:
             now = at + side * min(places, shifts)
             x = CHAIN_X[0] + 24 * (now // 3) + 12 * (now % 3 == 2)
-            if _met(x, y, (-1, 1, 0)[now % 3], others, spare):
+            if _met(x, y, (-1, 1, 0)[now % 3], near, spare):
                 return frame
     return LOOK
+
+
+def sideways(at: int) -> list[tuple[str, int]]:
+    """The moves of one to FAR places that keep him off the outer sides, where he would let go."""
+    left, right = min(FAR, at - 1), min(FAR, LAST_PLACE - 1 - at)
+    return [("left", n + 1) for n in range(left)] + [("right", n + 1) for n in range(right)]
 
 
 def dodge(move: str, state: State) -> str:
     """A guarded move, unless it runs into an enemy: then the one that meets none for longest."""
     if not state["junior_on_vine"]:
         return move
-    paths = _paths(state)
+    others = paths(state)
     # The common case, and a planner's tries ask at every step.
-    if met_after(state, move, 1, paths, SPARE) == LOOK:
+    if met_after(state, move, 1, others, SPARE) == LOOK:
         return move
-    at = place(state)
-    ways = [(way, 1) for way in (move, "noop", "down", "up")]
-    ways += [("left", n) for n in range(1, min(4, at - 1) + 1)]
-    ways += [("right", n) for n in range(1, min(4, LAST_PLACE - 1 - at) + 1)]
+    ways = [(way, 1) for way in (move, "noop", "down", "up")] + sideways(place(state))
     return max(
         ways,
-        key=lambda way: (met_after(state, *way, paths, SPARE), met_after(state, *way, paths, 0)),
+        key=lambda way: (met_after(state, *way, others, SPARE), met_after(state, *way, others, 0)),
     )[0]
 
 
 def plain_walk(state: State, last: str) -> str:
     """The shortest way with the guard, minding the enemies in sight."""
     return dodge(guard(next_move(state, next_stand(state), last), state), state)
+
+
+def chains_reward(before: State, state: State) -> tuple[float, bool]:
+    """What a step from a state in play earned, and whether it ended the life or the screen."""
+    if on_chains(state):
+        return FRAME * (frames_left(before) - frames_left(state)), False
+    # The count of keys is 0 as well while a new life is set up.
+    cleared = state["keys_left"] == 0 and state["lives"] == before["lives"]
+    return (CLEARED if cleared else LOST), True

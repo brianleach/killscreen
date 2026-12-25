@@ -1,0 +1,103 @@
+"""Record Donkey Kong Jr.'s chains with the plain way's move as the label, for pretrain.py.
+
+Writes the folders of plan_games.py, one per seed: actions (what the plain way would do), held (what
+the game was last given), scores (none), states and keys. A game starts at the chains of level 1
+and ends when they are cleared or the lives are out. For a while at a time the moves can come from
+--policy, or be one random move held, so that the net learns the way out of what its own mistakes
+lead to.
+
+Usage: python scripts/record_plain.py --seeds 622000-622099 --out data/jr_chains/plain \
+           --random-share 0.2
+"""
+
+import argparse
+import json
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from functools import partial
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+
+from killscreen.dkongjr_chains_route import on_chains, plain_walk
+from killscreen.dkongjr_start import CHAINS, start_at
+from killscreen.env import KillscreenEnv
+from killscreen.ppo import greedy_action, load_checkpoint
+
+VIEW = "jr_chains"
+TURN = 12  # steps one player has the stick at most
+
+
+def play(
+    seed: int, *, out: Path, policy: Path | None, policy_share: float, random_share: float
+) -> dict:
+    act = None
+    if policy:
+        model, meta = load_checkpoint(str(policy))
+        if meta["obs_mode"] != VIEW:
+            raise ValueError(f"{policy} plays from {meta['obs_mode']}, not {VIEW}")
+        act = partial(greedy_action, model)
+    env = KillscreenEnv("dkongjr", obs_mode=VIEW)
+    names, keys = env.game.action_names(), env.game.state_keys()
+    turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
+    env.reset(seed=seed)
+    obs, _ = start_at(env, 1, CHAINS)
+    states, actions, held = [env.last_state], [], []
+    player, left, stray, over, cleared = "plain", 0, 0, False, False
+    while not (over or cleared):
+        state = states[-1]
+        if not left:
+            shares = [random_share, policy_share, 1 - random_share - policy_share]
+            player = turns.choice(["random", "policy", "plain"], p=shares)
+            left, stray = int(turns.integers(1, TURN + 1)), int(turns.integers(len(names)))
+        left -= 1
+        last = env._last_action
+        wanted = names.index(plain_walk(state, names[last])) if on_chains(state) else 0
+        actions.append(wanted)
+        held.append(last)
+        move = {"random": stray, "plain": wanted}[player] if player != "policy" else act(obs)
+        obs, _, over, _, info = env.step(move)
+        states.append(env.last_state)
+        cleared = info["level"] > state["level"]
+    env.close()
+    folder = out / str(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = {
+        "actions": np.array(actions, dtype=np.int64),
+        "held": np.array(held, dtype=np.int64),
+        "scores": np.full((len(actions), len(names)), np.nan, dtype=np.float32),
+        "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
+        "keys": np.array(keys),
+    }
+    for name, values in rows.items():
+        np.save(folder / f"{name}.npy", values)
+    return {"seed": seed, "steps": len(actions), "cleared": cleared, "lives": info["lives"]}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seeds", required=True, help="first-last")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--policy", type=Path)
+    parser.add_argument("--policy-share", type=float, default=0.0)
+    parser.add_argument("--random-share", type=float, default=0.0)
+    parser.add_argument("--workers", type=int, default=4)
+    args = parser.parse_args()
+    if bool(args.policy) != (args.policy_share > 0):
+        parser.error("--policy and --policy-share go together")
+    first, last = map(int, args.seeds.split("-"))
+    work = partial(
+        play,
+        out=args.out,
+        policy=args.policy,
+        policy_share=args.policy_share,
+        random_share=args.random_share,
+    )
+    with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
+        games = [pool.submit(work, seed) for seed in range(first, last + 1)]
+        for done in as_completed(games):
+            print(json.dumps(done.result()), flush=True)
+
+
+if __name__ == "__main__":
+    main()
