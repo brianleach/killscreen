@@ -72,6 +72,6 @@ agreement, and `scripts/gameplay_eval.py` measures actual play.
   3,045; PPO teacher 3,980 / 182 dots / 5 ghosts / 1,125 steps. Highest level
   1 for all; no level clears.
 - Lessons: Flywheel runs `eval.command` from the config's `root`, and its row
-  normalizer moves extra top-level keys into `row.meta`; both are documented
-  in the repo's README and were fixed in `flywheel/pacman.yaml` and
+  normalizer moves extra top-level keys into `row.meta`; both were fixed, and
+  are noted in comments, in `flywheel/pacman.yaml` and
   `scripts/flywheel_scorer.py`.

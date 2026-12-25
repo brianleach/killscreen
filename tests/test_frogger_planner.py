@@ -180,6 +180,7 @@ def test_the_planner_needs_its_timing():
 
 
 def test_a_policy_trained_on_other_steps_is_refused(monkeypatch):
+    pytest.importorskip("torch")
     meta = {"obs_mode": "frogger", "frame_skip": 5, "until_ready": True}
     monkeypatch.setattr("killscreen.ppo.load_checkpoint", lambda path: (None, meta))
     assert load_policy("a.pt", ("frogger",))[1] == "frogger"
