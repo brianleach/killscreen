@@ -16,13 +16,13 @@ from __future__ import annotations
 import heapq
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
-from functools import cached_property, lru_cache
+from functools import cache, cached_property
 from typing import NamedTuple
 
 State = dict[str, int]
 
 JUNGLE, CHAINS = 2, 3
-PLAYING = 0x0C
+PLAYING, DYING = 0x0C, 0x0D
 
 # Frames. A vine move starts only once `junior_wait` has run down, which takes up to 10 more.
 WALK = 4 / 3  # a pixel
@@ -30,6 +30,7 @@ ABOUT = 4  # to turn round on a floor
 # He climbs and slides in jumps of a few pixels: on one vine, then on two.
 UP_STEP, UP_FRAMES = (2, 3), (7, 5)
 DOWN_STEP, DOWN_FRAMES = 3, (2, 4)
+SLIDE = 6  # pixels he slides on one vine in a step of the env, 4 frames
 TURN = 13  # to the other side of the vine
 REACH = 18  # from the side he hangs on to the next vine, or into the air
 SWING = 9  # from two vines to one of them, or off
@@ -126,6 +127,13 @@ def vines_of(state: State) -> tuple[Vine, ...]:
 
 def in_play(state: State) -> bool:
     return state["step"] == PLAYING and state["junior_alive"] == 1
+
+
+def died(before: State, after: State) -> bool:
+    """Whether the step between two states cost the life. `lives` drops only much later."""
+    if not in_play(before):
+        return False
+    return after["step"] == DYING or (after["step"] == PLAYING and not after["junior_alive"])
 
 
 def _toward(side: int) -> str:
@@ -226,7 +234,24 @@ class Terrain:
 
     # -- moves --------------------------------------------------------------
 
-    def moves(self, place: Place) -> Iterator[Move]:
+    def moves(self, place: Place) -> tuple[Move, ...]:
+        return self._moves[place]
+
+    @cached_property
+    def _moves(self) -> dict[Place, tuple[Move, ...]]:
+        places: list[Place] = [
+            Stand(i, x, side)
+            for i, floor in enumerate(self.floors)
+            for x in range(floor.left, floor.right + 1)
+            for side in (-1, 1)
+        ]
+        for i, (high, low) in enumerate(self.spans):
+            for y in range(high, low + 1):
+                places += [Hang(i, y, side) for side in (-1, 1)]
+                places += {self._stretch(i, y, side) for side in (-1, 1)}
+        return {place: tuple(self._from(place)) for place in places}
+
+    def _from(self, place: Place) -> Iterator[Move]:
         if isinstance(place, Stand):
             yield from self._from_floor(place)
         elif isinstance(place, Hang):
@@ -269,8 +294,10 @@ class Terrain:
         if (up := y - UP_STEP[0]) >= high and not self._blocked(x - 1, up):
             yield Move("up", Hang(vine, up, side), UP_FRAMES[0])
         down = y + DOWN_STEP
+        # Where the bottom is too high to let go, two steps of the env have to end above it.
+        deadly = self.drop(x, low + DOWN_STEP, -side) is None
         if down <= low:
-            if not self._blocked(x, down):
+            if not self._blocked(x, down) and not (deadly and y + 2 * SLIDE > low):
                 yield Move("down", Hang(vine, down, side), DOWN_FRAMES[0])
         elif fall := self.drop(x, down, -side):
             yield Move("down", *fall)
@@ -301,40 +328,30 @@ class Terrain:
         return frozenset(Hang(vine, y, side) for y in range(high, low + 1) for side in (-1, 1))
 
     @cached_property
-    def _into(self) -> dict[Place, list[tuple[Place, float]]]:
-        """For every place the moves that end there."""
-        places: list[Place] = [
-            Stand(i, x, side)
-            for i, floor in enumerate(self.floors)
-            for x in range(floor.left, floor.right + 1)
-            for side in (-1, 1)
-        ]
-        for i, (high, low) in enumerate(self.spans):
-            for y in range(high, low + 1):
-                places += [Hang(i, y, side) for side in (-1, 1)]
-                places += {self._stretch(i, y, side) for side in (-1, 1)}
-        into: dict[Place, list[tuple[Place, float]]] = {place: [] for place in places}
-        for place in into:
-            for move in self.moves(place):
-                into[move.to].append((place, move.frames))
-        return into
+    def _into(self) -> tuple[dict[Place, int], list[list[tuple[int, float]]]]:
+        """A number for every place, and for each of them the moves that end there."""
+        number = {place: i for i, place in enumerate(self._moves)}
+        into: list[list[tuple[int, float]]] = [[] for _ in number]
+        for place, moves in self._moves.items():
+            for move in moves:
+                into[number[move.to]].append((number[place], move.frames))
+        return number, into
 
-    @lru_cache(maxsize=64)  # noqa: B019 - one Terrain a screen, kept as long as the program
+    @cache  # noqa: B019 - one Terrain a screen, kept as long as the program
     def frames_to(self, goals: frozenset[Place]) -> dict[Place, float]:
         """Frames of the shortest way to the nearest goal, for every place that has one."""
-        left: dict[Place, float] = {}
-        heap = [(0.0, i, goal) for i, goal in enumerate(goals)]
-        count = len(heap)
+        number, into = self._into
+        left: dict[int, float] = {}
+        heap = [(0.0, number[goal]) for goal in goals]
         while heap:
-            frames, _, place = heapq.heappop(heap)
-            if place in left:
+            frames, at = heapq.heappop(heap)
+            if at in left:
                 continue
-            left[place] = frames
-            for before, more in self._into[place]:
+            left[at] = frames
+            for before, more in into[at]:
                 if before not in left:
-                    count += 1
-                    heapq.heappush(heap, (frames + more, count, before))
-        return left
+                    heapq.heappush(heap, (frames + more, before))
+        return {place: left[i] for place, i in number.items() if i in left}
 
     def follow(self, state: State, left: dict[Place, float], last: str) -> str:
         """The action to hold next on the shortest way. In the air there is none to choose, and
