@@ -50,7 +50,7 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 1176 tests; some need the ROMs or torch
+uv run pytest                          # 1180 tests; some need the ROMs or torch
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
@@ -603,7 +603,7 @@ written down before its games were played.
 - Between the mouths of the tunnel lie 32 more pixels, off the screen. Ghosts are slow on five tiles
   at each side, not six, and not off the screen.
 - After a lost life Blinky does not hurry until Clyde has left the house.
-- Of 7,700 turns the agent wanted where Pac-Man could also run straight on, 12% were missed: 5% when
+- Of 7,700 turns the agent wanted where Pac-Man could also run straight on, 12% were missed: 5.5% when
   first wanted with 7 or 8 pixels left in the tile, 21% with 5.
 
 **The view's ghosts.** They start with the turn their eyes show and use these numbers. The two views'
@@ -661,6 +661,11 @@ of 10,000 frames they matched the eyes in the next picture in 17,339 of 17,652 l
 **What it still leaves out.** Ghosts in the house and frightened ghosts stand still in it, Pac-Man never
 turns back later in a run, and he does not speed up while ghosts are frightened. The share of missed turns is
 fixed at what sticky actions of 0.25 cost.
+
+**A known fault, left in.** The chance for a turn back that comes a step late is worked out from runs that
+begin with that way. A run among them that comes round to its first tile again can only leave it by the same way,
+or ends there and counts as lost. Mended, the value was another in 43 of 85,532 steps of 16 games of the agent
+(seeds 508000-508015), by 0.22 at most. The agent was trained on the values as they are, so the view stays as it is.
 
 **The old games had no eyes in them.** Their files hold no tilemap, no `mode_timer` and no pictures. The
 dots were followed from the moves, the clock from Blinky's first steps, and the eyes from where each ghost went

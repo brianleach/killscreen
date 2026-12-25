@@ -145,7 +145,7 @@ Verified API details (0.289):
   the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
   `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
 - `obs_mode="maze_turns"` (Pac-Man only, `killscreen.pacman_turns.TurnsView`, 150 values) is the maze
-  view, then for up, down, left and right the four values of `maze_ahead` and two chances to live 24
+  view with the ghosts' headings and reach taken from their eyes, then for up, down, left and right the four values of `maze_ahead` and two chances to live 24
   tiles when turns are missed (if he takes the way now, if he only tries to), the way each ghost's
   eyes show (4 each), and the two about the clock. It needs the `<ghost>_sprite` fields. 3.9 ms a call
   on a busy machine (`maze_ahead` 1.8) and up to about 45 MB per env. `tests/fixtures/pacman_turns.npz` pins it
@@ -158,6 +158,14 @@ Verified API details (0.289):
   sprite slots are swapped.
 - `MISSED` and `MISS` in that view are measured with the usual 4 frames a step and sticky 0.25. They are fixed,
   whatever the env is given.
+- Known fault, left in because `pacman_turns_best.pt` was trained on these values: `TurnsView._tree(start, only)`
+  hides the other ways out of `start` for the whole run, so a run that comes round to `start` again leaves it only by
+  `only` or ends there and counts as lost. It touches only the way back's chance "if he only tries to". Mended, the view differed in
+  43 of 85,532 steps (0.22 at most) of 16 games of that net on 508000-508015; do not mend it without training again.
+- Checked in review on those 16 games: the view worked out again from the saved states gave the recorded values in
+  every step, also with its caches emptied before each step (16,817 steps), and `maze` and `maze_ahead` gave
+  master's values in all 85,532. The games reached level 7, so the speeds from level 9 on were only run on made-up
+  states (no crash, finite values). Seeds 508000-508015 are played.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -305,8 +313,10 @@ Verified API details (0.289):
   afterwards. The nets as trained are in `data/nets` of the `killscreen-pacview` worktree.
 - To judge a view before training: take a net's lost lives, set a threshold that flags 5% of ordinary
   stretches of 14 steps, and count the lives flagged 15 to 2 steps before. `maze_turns` flagged 84% of 645 and
-  `maze_ahead` 48%, and the copies followed. Scripts, rules and results are in the same worktree's
-  `data/tools/pacman_turns` (gitignored), also those that work the view out for old games.
+  `maze_ahead` 48%, and the copies followed. Scripts and rules are in the same worktree's
+  `data/tools/pacman_turns` (gitignored), also those that work the view out for old games, and the games' results in
+  `data/nets`. The recorded games and the output of the view's own tests (the flags, the ghosts' places, missed turns)
+  were not kept, so those figures cannot be checked again without playing new games.
 - The agent before `pacman_ahead_best.pt` (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two

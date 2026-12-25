@@ -140,7 +140,7 @@ class TurnsView(AheadView):
             # Not seen moving: eyes along the lane show the way, others a turn at the middle ahead.
             way = eyes if eyes in ways else ways[off[axis] < 0]
         past = off[axis] if way in (LEFT, DOWN) else -off[axis]
-        if eyes < 0 or eyes == (way + 2) % 4 or (eyes == way and 0 <= past <= LATE):
+        if eyes == (way + 2) % 4 or (eyes == way and 0 <= past <= LATE):
             return way, -1
         return way, eyes if past < 0 or past >= LATE else -1
 
@@ -183,7 +183,7 @@ class TurnsView(AheadView):
                 first[to] = 4 + abs((x if to % 2 == 0 else y) % 8 - 4)
             if self.mouth[start] and to in (LEFT, RIGHT):
                 first[to] = self._through_tunnel(start, to, x)
-        first = np.maximum(first, 1) / (PERCENT * speeds[0])
+        first = first / (PERCENT * speeds[0])
 
         ghosts, out = self._ghosts(state, start, max(facing, 0))
         found = np.zeros((4, EACH))
@@ -206,11 +206,11 @@ class TurnsView(AheadView):
         if facing >= 0:
             back = (facing + 2) % 4
             if self.ways[start, facing] >= 0:
-                left = min(int(8 - 8 * _along(facing, x, y)), 8)
+                left = int(8 - 8 * _along(facing, x, y))
                 sides = [way for way in range(4) if way % 2 != facing % 2]
                 sides = [way for way in sides if self.ways[start, way] >= 0]
                 found[sides, 5] += MISSED[left] * (taken[facing] - taken[sides])
-            if self.ways[start, back] >= 0 and taken[back] > 0:
+            if taken[back] > 0:
                 tree = self._tree(start, back)
                 food = dots[tree.runs.tile] & tree.runs.fresh
                 alive = self._play(state, tree, first + LATE_FRAMES, ghosts, out, food, energizers)
@@ -231,8 +231,10 @@ class TurnsView(AheadView):
         ways = self.ways[start].copy()
         if only is not None:
             self.ways[start, np.arange(4) != only] = -1
-        runs = self._runs_from(start)
-        self.ways[start] = ways
+        try:
+            runs = self._runs_from(start)
+        finally:
+            self.ways[start] = ways
         count = len(runs.tile)
         origin = np.full(count, start)
         straight, turns = np.full(count, count), np.full((count, 2), count)
