@@ -87,11 +87,11 @@ class Ghosts(NamedTuple):
 
 
 class TurnsView(AheadView):
-    """The maze view, then for up, down, left and right: the share of runs alive half way and at
-    the end, how far the longest got, the most dots a surviving one ate, and the chance to live
-    to the end if he takes this way now, and if he only tries to; the way each ghost's eyes show;
-    then whether the ghosts scatter, and the time until that changes. The runs and the clock are
-    zeros while play is stopped."""
+    """The maze view with the ghosts' headings and reach from their eyes, then for up, down, left
+    and right: the share of runs alive half way and at the end, how far the longest got, the most
+    dots a surviving one ate, and the chance to live to the end if he takes this way now, and if
+    he only tries to; the way each ghost's eyes show; then whether the ghosts scatter, and the
+    time until that changes. The runs and the clock are zeros while play is stopped."""
 
     def _build(self, vram: bytes) -> None:
         super()._build(vram)
