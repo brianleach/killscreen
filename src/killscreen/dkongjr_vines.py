@@ -30,7 +30,7 @@ ABOUT = 4  # to turn round on a floor
 # He climbs and slides in jumps of a few pixels: on one vine, then on two.
 UP_STEP, UP_FRAMES = (2, 3), (7, 5)
 DOWN_STEP, DOWN_FRAMES = 3, (2, 4)
-SLIDE = 6  # pixels he slides on one vine in a step of the env, 4 frames
+SLIDE = 9  # pixels he slides at most on one vine in a step of the env, 4 frames
 TURN = 13  # to the other side of the vine
 REACH = 18  # from the side he hangs on to the next vine, or into the air
 SWING = 9  # from two vines to one of them, or off
