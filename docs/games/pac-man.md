@@ -207,10 +207,10 @@ In order:
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
-never reached earlier steps. This affects the first agent, every LLM number in the
+never reached earlier steps. This affects the first agent and every LLM and
+Donkey Kong number in the
 [distillation results](../distillation.md#distillation-results-pac-man-seeds-10000-10002-greedy-max-2000-steps)
-and the first two PPO rows of Donkey Kong's
-[earlier agents](donkey-kong.md#earlier-agents). The first agent was also published at 3,980:
+and on the [Donkey Kong page](donkey-kong.md). The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
 
 ## December 23: showing where the ghosts will go
