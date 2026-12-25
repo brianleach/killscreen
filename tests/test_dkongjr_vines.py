@@ -10,6 +10,7 @@ from killscreen.dkongjr_vines import (
     Stretch,
     Terrain,
     Vine,
+    died,
     in_play,
     vines_of,
 )
@@ -57,6 +58,21 @@ PARTS = (("pos", "x"), ("y0", "y"), ("y1", "y"))
 )
 def test_in_play(step, alive, wanted):
     assert in_play({"step": step, "junior_alive": alive}) is wanted
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "wanted"),
+    [
+        ((12, 1), (12, 0), True),
+        ((12, 1), (13, 1), True),  # out of time, or in the water
+        ((12, 1), (12, 1), False),
+        ((12, 1), (22, 0), False),  # the screen is cleared
+        ((12, 0), (13, 0), False),  # told already
+    ],
+)
+def test_died(before, after, wanted):
+    states = [{"step": step, "junior_alive": alive} for step, alive in (before, after)]
+    assert died(*states) is wanted
 
 
 @pytest.mark.parametrize(
@@ -134,6 +150,13 @@ def test_floors_stop_him_on_a_vine(jungle):
     assert jungle.next_vine(V187, 1, 139) == V211
     assert jungle.next_vine(V187, 1, 140) is None
     assert "up" not in moves(jungle, Stretch(V163, 97, 1))
+
+
+def test_he_does_not_slide_off_a_vine_too_high_to_let_go(jungle):
+    # A stuck action after the slide from 194 would take him off the end, into the water.
+    assert "down" in moves(jungle, Hang(V163, 193, 1))
+    assert "down" not in moves(jungle, Hang(V163, 194, 1))
+    assert "down" in moves(jungle, Hang(V107, 202, 1))  # an island is just below
 
 
 def test_two_vines_end_where_the_shorter_one_does(jungle):
