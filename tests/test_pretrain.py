@@ -72,6 +72,7 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
         rivet_screen=False,
         elevator_screen=False,
         conveyor_screen=False,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -252,6 +253,7 @@ def test_dkong_rows_hold_the_view_and_the_barrel_screen_reward(tmp_path):
         rivet_screen=False,
         elevator_screen=False,
         conveyor_screen=False,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -273,6 +275,7 @@ def test_a_wider_barrel_view_is_worked_out_with_the_held_actions(tmp_path, mode)
         "rivet_screen": False,
         "elevator_screen": False,
         "conveyor_screen": False,
+        "jr_screen": None,
     }
     with pytest.raises(SystemExit, match="without the held actions"):
         pretrain.load_game_rows(
@@ -316,6 +319,7 @@ def test_dkong_recordings_with_frames_keep_the_game_reward(tmp_path):
         rivet_screen=False,
         elevator_screen=False,
         conveyor_screen=False,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -359,6 +363,7 @@ def test_rivet_rows_hold_the_view_and_the_rivet_screen_reward(tmp_path):
         rivet_screen=True,
         elevator_screen=False,
         conveyor_screen=False,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -390,6 +395,7 @@ def test_elevator_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_p
         "rivet_screen": False,
         "elevator_screen": True,
         "conveyor_screen": False,
+        "jr_screen": None,
     }
     with pytest.raises(SystemExit, match="without the held actions the elevator view"):
         pretrain.load_game_rows(
@@ -420,6 +426,7 @@ def test_conveyor_rows_hold_the_view_and_pay_only_the_clear_and_lost_lives(tmp_p
         DKONG,
         **options,
         conveyor_screen=True,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -442,6 +449,7 @@ def test_moves_that_do_nothing_on_a_ladder_are_one_label(tmp_path):
         DKONG,
         **options,
         conveyor_screen=True,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -458,6 +466,7 @@ def test_games_recorded_without_the_held_actions_cannot_train_the_rivets(tmp_pat
             rivet_screen=True,
             elevator_screen=False,
             conveyor_screen=False,
+            jr_screen=None,
             barrel_view="dkong",
             frogger_view="frogger",
         )
@@ -615,6 +624,7 @@ def test_frogger_rows_hold_the_view_with_the_held_action_and_the_game_reward(tmp
         "rivet_screen": False,
         "elevator_screen": False,
         "conveyor_screen": False,
+        "jr_screen": None,
     }
     rows = pretrain.load_game_rows(
         tmp_path / "a", FROGGER, **options, barrel_view="dkong", frogger_view="frogger"
@@ -691,6 +701,7 @@ def test_qbert_rows_skip_steps_without_scores_and_count_a_long_round_for_less(
         rivet_screen=False,
         elevator_screen=False,
         conveyor_screen=False,
+        jr_screen=None,
         barrel_view="dkong",
         frogger_view="frogger",
     )
@@ -779,3 +790,57 @@ def test_shares_need_one_number_for_each_folder(tmp_path, monkeypatch):
     _maze_examples(tmp_path / "games", resolve_game("pacman"))
     with pytest.raises(SystemExit, match="one number for each"):
         _pretrain(monkeypatch, tmp_path, None, extra=["--shares", "1", "2"])
+
+
+def test_a_screen_of_donkey_kong_jr_trains_from_states_and_held_actions(
+    tmp_path, monkeypatch, capsys
+):
+    from test_dkongjr_chains_route import state_at
+
+    from killscreen.dkongjr_chains_view import ChainsView, chains_feature_count
+    from killscreen.ppo import load_checkpoint
+
+    game, start = resolve_game("dkongjr"), state_at(103, 230)
+    changes = [
+        {},
+        {"junior_y": 227},
+        {"junior_jumping": 1},
+        {"junior_alive": 0},
+        {"junior_alive": 1, "lives": 2, "junior_jumping": 0},
+        {"keys_left": 0},
+    ]
+    states, state = [], dict.fromkeys(game.state_keys(), 0) | start
+    for change in changes:
+        state = state | change
+        states.append(state)
+    held = np.array([0, 3, 3, 0, 4])
+    for name in ("a", "b"):
+        folder = tmp_path / "games" / name
+        folder.mkdir(parents=True)
+        np.save(folder / "keys.npy", np.array(list(state)))
+        np.save(folder / "states.npy", np.array([list(s.values()) for s in states]))
+        np.save(folder / "actions.npy", np.array([3, 3, 0, 0, 3]))
+        np.save(folder / "held.npy", held)
+    rows = pretrain.load_game_rows(
+        tmp_path / "games" / "a",
+        game,
+        gamma=0.5,
+        rivet_screen=False,
+        elevator_screen=False,
+        conveyor_screen=False,
+        jr_screen="jr_chains",
+        barrel_view="dkong",
+        frogger_view="frogger",
+    )
+    names, view = game.action_names(), ChainsView()
+    shown = [view.observe(s, names[h]) for s, h in zip(states[:-1], held, strict=True)]
+    assert np.array_equal(rows["jr_chains"], shown)
+    assert rows["live"].tolist() == [True, True, True, False, True]
+    assert rows["weight"].tolist() == pytest.approx([1, 1, 0.1, 0.1, 1])
+    # Three pixels with two hands, then the life, and the next one's clear.
+    assert rows["returns"].tolist() == pytest.approx([0.05 - 1.25, -2.5, -5, 0, 10])
+    extra = ["--game", "dkongjr", "--jr-screen", "jr_chains"]
+    _pretrain(monkeypatch, tmp_path, None, updates=2, extra=extra)
+    assert "2 games, 4 training steps, 4 test steps" in capsys.readouterr().out
+    _, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"]) == ("jr_chains", [chains_feature_count()])
