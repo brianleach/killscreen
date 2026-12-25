@@ -151,8 +151,8 @@ Verified API details (0.289):
   on a busy machine (`maze_ahead` 1.8) and up to about 45 MB per env. `tests/fixtures/pacman_turns.npz` pins it
   to the last bit; `maze_ahead` is unchanged.
 - How Pac-Man's ghosts move, measured frame by frame: at the middle of a tile (`x & 7 == 4` and
-  `y & 7 == 4`) a ghost chooses how to leave the next tile, and its picture shows that two frames
-  later. Told to turn back by the clock, it does so at the next middle. Speed is percent / 80 pixels a
+  `y & 7 == 4`) a ghost chooses how to leave the next tile, and its picture shows that two or three
+  frames later. Told to turn back by the clock, it does so at the next middle. Speed is percent / 80 pixels a
   frame. Ghosts are slow on tunnel columns 0-4 and 23-27, and the lane has 32 more pixels off the screen. Blinky
   hurries only once Clyde is out of the house. While an energizer works, Blinky's and Pac-Man's
   sprite slots are swapped.
@@ -292,7 +292,8 @@ Verified API details (0.289):
   spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
   386 of 600 against `maze3`'s 190.
 - Practice, no final test (Dec 24, 2026): a copy of the same 789 games with `maze_turns`
-  (`data/nets/turns_s2.pt` of the `killscreen-pacview` worktree, sha256 ee7fa71e...) cleared levels 1 to 6 in 300, 272,
+  (`data/nets/turns_s2.pt` of the `killscreen-pacview` worktree, sha256 ee7fa71e...; play `turns_s2_pub.pt`, 4327c3ba..., the same net with
+  `game` set to `pacman`, as `pacman_near.toml` has no sprite fields) cleared levels 1 to 6 in 300, 272,
   221, 205, 124 and 63 of 300 whole games on 502000-502299, `pacman_ahead_best.pt` in 295, 189, 77, 37, 7
   and 0; score 14,484 against 8,607. To level 2 on 501000-501299: the two seeds 269 and 283 of 300,
   `pacman_ahead_best.pt` 189, `view_old_s1_pub.pt` 202. Used seeds: 500000-500020, 500100-500499,
