@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+[![CI](https://github.com/brianleach/killscreen/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/brianleach/killscreen/actions/workflows/ci.yml)
+
 Gymnasium-compatible reinforcement learning environments for golden-age arcade
 games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
@@ -50,9 +52,12 @@ its parent `puckman`).
 ```sh
 export KILLSCREEN_ROM_PATH=/path/to/your/mame/roms
 uv sync                                # env + tests (no torch needed)
-uv run pytest                          # 1180 tests; some need the ROMs or torch
+uv run pytest                          # tests that need ROMs, MAME or torch skip without them
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
+
+CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. There 949 tests pass
+and 133 are skipped, because they need one of those.
 
 Train a PPO agent (needs the `train` group: torch, from AMD's gfx1151 index on
 a Strix Halo box; see `pyproject.toml` for CUDA/macOS overrides):
