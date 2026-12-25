@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from functools import cache
 
+from killscreen.dkongjr_chains_route import CLEARED, FRAME, LOST
 from killscreen.dkongjr_vines import (
     EDGE_COST,
     FLOORS,
@@ -113,3 +114,15 @@ def goals(terrain: Terrain) -> list[frozenset[Place]]:
         for x in range(floor.left + 10, floor.right - 8, 24):
             found.append(frozenset(Stand(i, x + d, side) for d in range(4) for side in (-1, 1)))
     return found
+
+
+def jungle_reward(before: State, state: State) -> tuple[float, bool]:
+    """What a step from a state in play earned, and whether it ended the life or the screen. In the
+    air no way is known, and nothing is paid."""
+    if on_jungle(state):
+        terrain = jungle(state)
+        left = terrain.frames_to(terrain.on_vine(KEY_VINE))
+        then, now = (left.get(terrain.place(s)) for s in (before, state))
+        return (0.0 if then is None or now is None else FRAME * (then - now)), False
+    cleared = state["junior_has_key"] or state["screen"] != JUNGLE
+    return (CLEARED if cleared else LOST), True

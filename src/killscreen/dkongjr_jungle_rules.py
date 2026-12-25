@@ -361,35 +361,43 @@ class Worth:
 
     def __init__(self, moves: Moves, danger: Danger) -> None:
         self.moves = moves
-        self.risk, self.slip = danger.of(moves, LOOKS, False), danger.slip(moves, moves.spot)
+        self.risk, self.slip = (
+            danger.of(moves, LOOKS, False).T.copy(),
+            danger.slip(moves, moves.spot),
+        )
         self.size = len(moves.left)
         self.best = np.tile(AFTER * moves.left, (TICKS + MOST_TICKS + 1, 1))
         self.idle = self.best + WAIT
+        self.held, self.late = (
+            np.flatnonzero(~moves.waits & ~moves.late),
+            np.flatnonzero(moves.late),
+        )
+        self.begin, self.home = moves.start[moves.first], np.flatnonzero(moves.left <= 0)
+        self.waits = np.flatnonzero(moves.waits)
 
-    def of(self, moves: Moves, risk: np.ndarray, slip: np.ndarray, tick: int) -> np.ndarray:
-        """What each chain is worth if it starts at the tick."""
+    def of(
+        self, moves: Moves, held: np.ndarray, risk: np.ndarray, slip: np.ndarray, tick: int
+    ) -> np.ndarray:
+        """What each chain is worth if it starts at the tick; an action that sticks carries the
+        `held` ones on."""
+        lost = DEATH + AFTER * moves.back
         ends = (tick + moves.ticks) * self.size
-        on = self.best.ravel()[ends + moves.to]
-        held = ~moves.waits & ~moves.late
-        looks = np.minimum((tick + moves.ticks) * TICK // SLICE, TIMES - 1)
-        hit = slip[np.arange(len(looks)), looks]
-        further = hit * (DEATH + AFTER * moves.back)
-        further += (1 - hit) * self.idle.ravel()[ends + moves.beyond]
-        on = np.where(held, on + STUCK * (further - on), on)
-        return moves.cost + risk * (DEATH + AFTER * moves.back) + (1 - risk) * on
+        on = self.best.ravel().take(ends + moves.to)
+        looks = np.minimum((tick + moves.ticks[held]) * TICK // SLICE, TIMES - 1)
+        hit = slip[held, looks]
+        further = hit * lost[held]
+        further += (1 - hit) * self.idle.ravel().take(ends[held] + moves.beyond[held])
+        on[held] += STUCK * (further - on[held])
+        return moves.cost + risk * lost + (1 - risk) * on
 
     def fill(self, tick: int) -> None:
-        moves = self.moves
-        value = self.of(moves, self.risk[:, tick * TICK // SLICE], self.slip, tick)
-        idle = np.minimum.reduceat(value, moves.first)
-        begin = moves.start[moves.first]
-        self.idle[tick, begin] = idle
-        self.idle[tick, moves.start[moves.waits]] = value[moves.waits]
-        late = moves.late
+        moves, late = self.moves, self.late
+        value = self.of(moves, self.held, self.risk[tick * TICK // SLICE], self.slip, tick)
+        self.idle[tick, self.begin] = np.minimum.reduceat(value, moves.first)
+        self.idle[tick, moves.start[self.waits]] = value[self.waits]
         value[late] += STUCK * (self.idle[tick, moves.start[late]] - value[late])
-        self.best[tick, begin] = np.minimum.reduceat(value, moves.first)
-        home = moves.left <= 0
-        self.best[tick, home] = self.idle[tick, home] = 0.0
+        self.best[tick, self.begin] = np.minimum.reduceat(value, moves.first)
+        self.best[tick, self.home] = self.idle[tick, self.home] = 0.0
 
 
 def _place(terrain: Terrain, state: State) -> Place | None:
@@ -400,9 +408,27 @@ def _place(terrain: Terrain, state: State) -> Place | None:
     return terrain.place(state)
 
 
+# All that is looked at.
+FIELDS = ("difficulty",)
+FIELDS += tuple(
+    f"junior_{name}" for name in ("x", "y", "wait", "on_vine", "faces_right", "jumping", "falling")
+)
+FIELDS += tuple(
+    name for i in range(21) for name in (f"vine_pos_{i}_x", f"vine_y0_{i}_y", f"vine_y1_{i}_y")
+)
+FIELDS += tuple(f"snapjaw_{i}_{part}" for i in range(5) for part in ("active", "x", "y", "dir"))
+FIELDS += tuple(f"release_{i}_{part}" for i in range(10) for part in ("active", "x", "y"))
+
+
 def worths(state: State) -> dict[str, float]:
     """Frames to the key, with a life lost counted as DEATH, by the best way that begins with each
     action. Empty where nothing can be chosen."""
+    return _worths(tuple(state[field] for field in FIELDS))
+
+
+@lru_cache(maxsize=1)  # the view and whoever plays ask for the same state
+def _worths(values: tuple[int, ...]) -> dict[str, float]:
+    state = dict(zip(FIELDS, values, strict=True))
     terrain = jungle(state)
     place = _place(terrain, state)
     if place is None:
@@ -426,14 +452,19 @@ def worths(state: State) -> dict[str, float]:
         to=np.searchsorted(nodes, first.to), beyond=net.local(nodes, first.beyond, first.to)
     )
     risk, slip = danger.of(first, LOOKS[:1], True)[:, 0], danger.slip(first, moves.spot)
-    value = worth.of(first, risk, slip, 0)
+    held = np.flatnonzero(~first.waits & ~first.late)
+    value = worth.of(first, held, risk, slip, 0)
     return dict(zip([chain.action for chain in own], value.tolist(), strict=True))
 
 
-def rules_way(state: State, last: str) -> str:
-    """The next move, given the action the game was last given."""
-    worth = worths(state)
+def open_worths(state: State, last: str) -> dict[str, float]:
+    """The worths of what he can do, given the action the game was last given."""
     if last.startswith("jump"):
         # The game sees only the button go down.
-        worth = {move: w for move, w in worth.items() if not move.startswith("jump")}
+        return {move: w for move, w in worths(state).items() if not move.startswith("jump")}
+    return worths(state)
+
+
+def rules_way(state: State, last: str) -> str:
+    worth = open_worths(state, last)
     return min(worth, key=worth.get, default="noop")

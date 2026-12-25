@@ -15,6 +15,8 @@ from gymnasium import spaces
 
 from killscreen.dkongjr_chains_route import State, chains_reward, on_chains
 from killscreen.dkongjr_chains_view import ChainsView, chains_feature_count
+from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
+from killscreen.dkongjr_jungle_view import JungleView, jungle_feature_count
 
 
 class View(Protocol):
@@ -30,6 +32,7 @@ class JrScreen(NamedTuple):
 
 
 JR_SCREENS = {
+    "jr_jungle": JrScreen(JungleView, jungle_feature_count(), on_jungle, jungle_reward),
     "jr_chains": JrScreen(ChainsView, chains_feature_count(), on_chains, chains_reward),
 }
 
