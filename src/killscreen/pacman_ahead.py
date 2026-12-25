@@ -141,14 +141,21 @@ class AheadView(MazeView):
 
     def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
         seen = super().observe(state, vram)
+        return np.concatenate([seen, self._more(state, vram)])
+
+    def _more(self, state: dict[str, int], vram: bytes) -> np.ndarray:
         more = np.zeros(4 * EACH + 2, dtype=np.float32)
         playing = state["level_substate"] == 3 and not state["death_flag"]
         if playing and state["dots_remaining"]:
             more[: 4 * EACH] = self._runs(state, vram)[VIEW_ORDER].reshape(-1)
-            ends = np.append(phase_ends(state["level"]), 1e9)
-            phase = int(np.searchsorted(ends, state["mode_timer"], side="right"))
-            more[-2:] = phase % 2 == 0, min(ends[phase] - state["mode_timer"], 600) / 600
-        return np.concatenate([seen, more])
+            more[-2:] = self._clock(state)
+        return more
+
+    def _clock(self, state: dict[str, int]) -> tuple[bool, float]:
+        """Whether the ghosts scatter, and the time until that changes."""
+        ends = np.append(phase_ends(state["level"]), 1e9)
+        phase = int(np.searchsorted(ends, state["mode_timer"], side="right"))
+        return phase % 2 == 0, min(ends[phase] - state["mode_timer"], 600) / 600
 
     def _runs(self, state: dict[str, int], vram: bytes) -> np.ndarray:
         """The values for each way, as (4, EACH)."""
