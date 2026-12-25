@@ -570,8 +570,9 @@ What seems to be in the way:
   near a lost life outlived 60 steps while the actor was frozen, 69% up to step 700,000 and 64%
   after it. The starts change with the agent, so these shares are not the same test.
 
-What this left to do in the view is in the next section but one: ghosts that choose their turn a tile
-earlier, real headings on the first step, and runs that miss a turn.
+This left three things to do in the view: ghosts that choose their turn a tile earlier, real headings on
+the first step, and runs that miss a turn. They are in the
+[next section](#december-24-ghosts-that-turn-when-the-real-ones-do).
 
 ```sh
 OMP_NUM_THREADS=4 uv run python scripts/train_ppo.py --game pacman --obs-mode maze_ahead \
@@ -593,7 +594,7 @@ written down before its games were played.
 **What was measured in the game**, one frame at a time or over 100 games of the December 23 agent:
 
 - A ghost chooses at the middle of a tile how it will leave the *next* one, and its eyes turn to that
-  way two frames later. So the turn at the next middle can be seen about five pixels ahead.
+  way two or three frames later. So the turn at the next middle can be seen about five pixels ahead.
 - Speeds are 1/80 of a pixel a frame for each percent in the game's table. `maze_ahead` has 1% more.
 - Between the mouths of the tunnel lie 32 more pixels, off the screen. Ghosts are slow on five tiles
   at each side, not six, and not off the screen.
