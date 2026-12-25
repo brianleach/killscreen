@@ -153,9 +153,9 @@ def test_floors_stop_him_on_a_vine(jungle):
 
 
 def test_he_does_not_slide_off_a_vine_too_high_to_let_go(jungle):
-    # A stuck action after the slide from 194 would take him off the end, into the water.
-    assert "down" in moves(jungle, Hang(V163, 193, 1))
-    assert "down" not in moves(jungle, Hang(V163, 194, 1))
+    # A stuck action after the slide from 188 would take him off the end, into the water.
+    assert "down" in moves(jungle, Hang(V163, 187, 1))
+    assert "down" not in moves(jungle, Hang(V163, 188, 1))
     assert "down" in moves(jungle, Hang(V107, 202, 1))  # an island is just below
 
 

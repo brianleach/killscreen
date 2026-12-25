@@ -67,7 +67,7 @@ def test_snapjaws_are_mario_s_and_the_ones_that_patrol():
         (_jaw(35, 230), "snapjaw"),
         (_jaw(100, 232) | {"timeout": 3}, "time"),
         ({"junior_y": 246, "junior_falling": 1}, "water"),
-        ({"junior_y": 216, "junior_fell_too_far": 1}, "fall"),
+        (_jaw(48, 216) | {"junior_y": 216, "junior_fell_too_far": 1}, "fall"),
     ],
 )
 def test_cause_of_death(fields, cause):
