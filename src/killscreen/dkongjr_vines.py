@@ -234,6 +234,9 @@ class Terrain:
 
     # -- moves --------------------------------------------------------------
 
+    def places(self) -> Iterable[Place]:
+        return self._moves
+
     def moves(self, place: Place) -> tuple[Move, ...]:
         return self._moves[place]
 
