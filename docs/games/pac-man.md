@@ -161,7 +161,7 @@ In order:
   random moves from at least 60 steps before the first death, got past it in all 16 games
   tried and cleared level 1 on the first life in 6. It can retry bad luck, so
   this shows that a way through exists; it is not a score to compare with the agents.
-- **A planner clears level 2.** The look-ahead planner above played 87 games of up to
+- **A planner clears level 2.** The [look-ahead planner](../training.md#training-and-evaluation) played 87 games of up to
   3,000 steps (seeds 100000-100086, sticky 0.25, start delay 0-30). A 160-game recording
   was stopped early, and these are all the games that had finished: no seed is missing
   from the range. It cleared level 1 in all 87, 37 of them without dying, and cleared
@@ -207,8 +207,10 @@ In order:
 
 **Older results predate a PPO fix.** The trainer used to read the done flag one
 step late, so the last reward of an episode, including the final death penalty,
-never reached earlier steps. This affects the first agent and every LLM and
-Donkey Kong number below. The first agent was also published at 3,980:
+never reached earlier steps. This affects the first agent, every LLM number in the
+[distillation results](../distillation.md#distillation-results-pac-man-seeds-10000-10002-greedy-max-2000-steps)
+and the first two PPO rows of Donkey Kong's
+[earlier agents](donkey-kong.md#earlier-agents). The first agent was also published at 3,980:
 that was one game, repeated on every seed because all randomness was off.
 
 ## December 23: showing where the ghosts will go
