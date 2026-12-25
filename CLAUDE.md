@@ -144,6 +144,20 @@ Verified API details (0.289):
   ghost counts as going up, which was right in 3 of 22 cases. `SPEEDS` and `FRIGHTENED` follow
   the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
   `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
+- `obs_mode="maze_turns"` (Pac-Man only, `killscreen.pacman_turns.TurnsView`, 150 values) is the maze
+  view, then for up, down, left and right the four values of `maze_ahead` and two chances to live 24
+  tiles when turns are missed (if he takes the way now, if he only tries to), the way each ghost's
+  eyes show (4 each), and the two about the clock. It needs the `<ghost>_sprite` fields. 3.9 ms a call
+  on a busy machine (`maze_ahead` 1.8) and up to about 45 MB per env. `tests/fixtures/pacman_turns.npz` pins it
+  to the last bit; `maze_ahead` is unchanged.
+- How Pac-Man's ghosts move, measured frame by frame: at the middle of a tile (`x & 7 == 4` and
+  `y & 7 == 4`) a ghost chooses how to leave the next tile, and its picture shows that two frames
+  later. Told to turn back by the clock, it does so at the next middle. Speed is percent / 80 pixels a
+  frame. Ghosts are slow on tunnel columns 0-4 and 23-27, and the lane has 32 more pixels off the screen. Blinky
+  hurries only once Clyde is out of the house. While an energizer works, Blinky's and Pac-Man's
+  sprite slots are swapped.
+- `MISSED` and `MISS` in that view are measured with the usual 4 frames a step and sticky 0.25. They are fixed,
+  whatever the env is given.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -277,6 +291,16 @@ Verified API details (0.289):
   50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
   spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
   386 of 600 against `maze3`'s 190.
+- Practice, no final test (Dec 24, 2026): a copy of the same 789 games with `maze_turns`
+  (`data/nets/turns_s2.pt` of the `killscreen-pacview` worktree, sha256 ee7fa71e...) cleared levels 1 to 6 in 300, 272,
+  221, 205, 124 and 63 of 300 whole games on 502000-502299, `pacman_ahead_best.pt` in 295, 189, 77, 37, 7
+  and 0; score 14,484 against 8,607. To level 2 on 501000-501299: the two seeds 269 and 283 of 300,
+  `pacman_ahead_best.pt` 189, `view_old_s1_pub.pt` 202. Used seeds: 500000-500020, 500100-500499,
+  500900-500915, 501000-501299 and 502000-502299. 151000-151099 are kept for its final test.
+- To judge a view before training: take a net's lost lives, set a threshold that flags 5% of ordinary
+  stretches of 14 steps, and count the lives flagged 15 to 2 steps before. `maze_turns` flagged 84% of 645 and
+  `maze_ahead` 48%, and the copies followed. Scripts, rules and results are in that worktree's
+  `data/tools/pacman_turns` (gitignored), also those that work the view out for old games.
 - The best agent before it (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
@@ -317,7 +341,7 @@ Verified API details (0.289):
   Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
   level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
   lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
-  actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
+  actions (`maze_turns` was made for both; the 82% was not measured again). Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
 - `eval_policy.py --mark COUNT GAMES` starts no more games once the mark is out of reach and ends
   with `STOPPED EARLY`: never quote such a result. A mark takes the counts of `eval.game_counts`,
   to which each game adds 0 or 1. Workers keep their own seeds in the same order, so the games
