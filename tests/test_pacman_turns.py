@@ -217,7 +217,38 @@ def test_off_the_screen_the_tunnel_is_five_tiles_long():
     assert (ghosts.tile[0, 1], ghosts.next[0, 1], ghosts.part[0, 1]) == (left, right, 0.5)
 
 
-@pytest.mark.parametrize("stopped", [{"level_substate": 2}, {"death_flag": 1}])
+def test_only_a_ghost_going_along_the_tunnel_is_between_its_mouths():
+    rows = [" " * 28] + ["#" * 28] * 13 + [" " * 28] + ["#" * 28] * 16
+    # Off the screen at a mouth, blue and not seen moving: its way is not known.
+    view, _ = _view(rows, _state({"pinky": None}, pinky=(27, 14)) | {"pinky_x": 252})
+    ghosts, _ = view._ghosts(view.now, 0, RIGHT)
+    assert ghosts.tile[0, 1] == ghosts.next[0, 1] == view._tile((27, 14))
+    # Parked above the maze, where x is off the screen too.
+    view, _ = _view(rows, _state({"pinky": LEFT}, pinky=(0, 0)) | {"pinky_x": 0, "pinky_y": 0})
+    ghosts, _ = view._ghosts(view.now, 0, RIGHT)
+    assert not view.mouth[[ghosts.tile[0, 1], ghosts.next[0, 1]]].any()
+
+
+def test_a_ghost_with_a_wall_behind_it_starts_from_its_own_tile():
+    # Not seen moving, below the middle of a tile in the top lane: it counts as going up.
+    view, _ = _view(RING, _state({"blinky": None}, blinky=(4, 0, 0, 2)))
+    ghosts, _ = view._ghosts(view.now, 0, RIGHT)
+    assert view.facing["blinky"] == 1
+    assert ghosts.tile[0, 0] == ghosts.next[0, 0] == view._tile((4, 0))
+
+
+def test_the_maze_is_whole_again_if_a_tree_cannot_be_made(monkeypatch):
+    view, _ = _view(RINGS, _state(pacman=(6, 0)))
+    ways = view.ways.copy()
+    monkeypatch.setattr(view, "_runs_from", lambda start: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        view._tree(view._tile((6, 0)), DOWN)
+    assert np.array_equal(view.ways, ways)
+
+
+@pytest.mark.parametrize(
+    "stopped", [{"level_substate": 2}, {"death_flag": 1}, {"dots_remaining": 0}]
+)
 def test_while_play_is_stopped_only_the_eyes_are_seen(stopped):
     state = _state({"blinky": LEFT}, pacman=(4, 0), blinky=(4, 4)) | stopped
     vram = _vram(RING)
