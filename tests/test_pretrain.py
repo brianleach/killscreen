@@ -194,7 +194,7 @@ def test_recorded_frames_still_train_a_pixel_policy(tmp_path, monkeypatch, capsy
     assert meta["downscale"] == "area"
 
 
-@pytest.mark.parametrize("view", ["maze", "maze_ahead"])
+@pytest.mark.parametrize("view", ["maze", "maze_ahead", "maze_turns"])
 def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys, view):
     from killscreen.ppo import greedy_action, load_checkpoint
 

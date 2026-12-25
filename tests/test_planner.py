@@ -4,10 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from killscreen.env import KillscreenEnv, resolve_game
-from killscreen.features import feature_count
+from killscreen.env import MAZE_VIEWS, KillscreenEnv, resolve_game
 from killscreen.maze import Maze
-from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.planner import Planner, follow
 
 GAME = resolve_game("pacman")
@@ -181,7 +179,7 @@ def test_every_load_runs_its_frame_holding_the_live_action():
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 @pytest.mark.parametrize(
     ("view", "values"),
-    [("maze", feature_count(GAME)), ("maze_ahead", ahead_feature_count(GAME))],
+    [(view, count(GAME)) for view, (_, count, _) in MAZE_VIEWS.items()],
 )
 def test_plan_games_writes_rows_pretrain_can_read(tmp_path, view, values):
     import importlib.util

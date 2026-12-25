@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
 
-from killscreen.env import resolve_game, view_timing
+from killscreen.env import MAZE_MODES, resolve_game, view_timing
 from killscreen.eval import (
     Mark,
     checkpoint_policy,
@@ -110,8 +110,7 @@ def main() -> None:
         choices=[
             "pixels",
             "pixels+ram",
-            "maze",
-            "maze_ahead",
+            *MAZE_MODES,
             *BARREL_VIEWS,
             *FROGGER_VIEWS,
             "qbert",
