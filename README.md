@@ -109,7 +109,7 @@ mame qbert -rompath "$KILLSCREEN_ROM_PATH;data/blank_roms" -input_directory data
     -nvram_directory data/playback -cfg_directory data/playback -nonvram_save
 ```
 
-On MAME 0.289 two games each of Pac-Man, Donkey Kong, Frogger and Q*bert, played by the best agents
+On MAME 0.289 two games each of Pac-Man, Donkey Kong, Frogger and Q*bert, played by trained agents
 for up to 1,500 steps (Q*bert 300), replayed with the same state at every step. The commands above
 were tried on one game of each without a window or sound (`-video none -sound none -nothrottle`), and
 the score on the screen at the end was right. Keep the recordings under `data/`, which git ignores.
@@ -265,33 +265,36 @@ verified MAME 0.289 API notes.
 
 ## Results (Pac-Man)
 
-**Final test, December 23, 2026.** The best agent was played once on 100 games it had never
-seen (seeds 50000-50099, sticky actions 0.25, start delay 0-30). It cleared level 1 in 98,
-level 2 in 66, level 3 in 35, level 4 in 19 and level 5 in 9. The mark set beforehand was 50
-level 2 clears. It copied the planner from the `maze_ahead` view; no reinforcement
-learning made it. The agent before it, `maze3`, is compared on its own final test and on 600
+**Final test, December 24, 2026.** The best agent, `checkpoints/pacman_turns_best.pt`, was played once
+on 100 games it had never seen (seeds 151000-151099, sticky actions 0.25, start delay 0-30), each to
+game over. It cleared level 2 in **95 of 100**; the mark set beforehand was 80. It copied the planner
+from the `maze_turns` view, and no reinforcement learning made it. Games that cleared each level:
+
+| agent | games | level 1 | level 2 | level 3 | level 4 | level 5 | level 6 | level 7 | level 8 | mean score |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **best agent, final test** | 100 | 100 | **95** | 76 | 66 | 40 | 22 | 5 | 0 | 14,530 ± 495 |
+| best agent, practice | 300 | 300 | 272 | 221 | 205 | 124 | 63 | 22 | 9 | 14,484 ± 300 |
+| December 23 agent, practice | 300 | 295 | 189 | 77 | 37 | 7 | 0 | 0 | 0 | 8,607 ± 182 |
+
+In the final test 97 games had two or more of the starting lives left after level 1, 67 cleared it
+without dying, and the best score was 26,950. The practice rows are the same 300 games for both agents
+(seeds 502000-502299, which chose nothing), so they are the fair comparison: 272 against 189. What changed is under
+[December 24](#december-24-ghosts-that-turn-when-the-real-ones-do).
+
+**The December 23 agent** (`checkpoints/pacman_ahead_best.pt`, the `maze_ahead` view) had its own final
+test on other games: level 1 in 98 of 100, level 2 in 66 (mark 50), level 3 in 35, level 4 in 19 and
+level 5 in 9. The agent before it, `maze3`, is compared on its own final test and on 600
 practice games that both played:
 
 | agent | seeds | games | level 1 cleared | level 2 cleared | level 3 cleared | level 2 with 2+ lives | level 1 without dying | mean score |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | `maze3`, final test | 70000-70099 | 100 | 96 | 38 | | 63 | 17 | 6,803 |
-| **new agent, final test** | 50000-50099 | 100 | 98 | **66** | 35 | 73 | 25 | 9,370 |
+| December 23 agent, final test | 50000-50099 | 100 | 98 | 66 | 35 | 73 | 25 | 9,370 |
 | `maze3`, practice games | 99000-99599 | 600 | 553 | 190 | 26 | 344 | 88 | 6,403 |
-| new agent, practice games | 99000-99599 | 600 | 588 | 386 | 173 | 454 | 181 | 8,953 |
+| December 23 agent, practice games | 99000-99599 | 600 | 588 | 386 | 173 | 454 | 181 | 8,953 |
 
 The two final tests are different games; the practice rows are the same ones. What the gain
 came from is under [December 23](#december-23-showing-where-the-ghosts-will-go).
-
-**Practice, not a final test, December 24, 2026.** A copy trained on the `maze_turns` view plays far
-better on 300 whole games that chose nothing (seeds 502000-502299, the same for both):
-
-| agent | level 1 | level 2 | level 3 | level 4 | level 5 | level 6 | mean score |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| the December 23 agent | 295 | 189 | 77 | 37 | 7 | 0 | 8,607 ± 182 |
-| **copy with the new view** | 300 | **272** | 221 | 205 | 124 | 63 | 14,484 ± 300 |
-
-Its furthest game cleared level 8. What changed is under
-[December 24](#december-24-ghosts-that-turn-when-the-real-ones-do).
 
 The results below are from December 21, 2026 and earlier.
 
@@ -342,7 +345,8 @@ file name). Three of them promote a checkpoint on the gate's 20 games, a gain th
 100-game tests below did not show. The furthest any agent got in these 100-game
 tests to December 21 is level 5. Training logs (`runs/<run>/train.jsonl`) and checkpoints are kept
 locally and gitignored; gate comparisons are tracked in `reports/`. The best local
-checkpoint with a final test is `checkpoints/pacman_ahead_best.pt`, the December 23 agent. `maze3` is
+checkpoint is `checkpoints/pacman_turns_best.pt`, the December 24 agent. The December 23 agent is
+`checkpoints/pacman_ahead_best.pt`. `maze3` is
 `checkpoints/pacman_best_maze.pt`; the
 second PPO run's best is `checkpoints/ppo_maze_practice/step_9996288.pt` (also copied
 to `checkpoints/pacman_best_rl.pt`).
@@ -488,7 +492,7 @@ that was one game, repeated on every seed because all randomness was off.
   view has too). How much either helps on its own was not tested.
 - **What it does not model.** Ghosts in the house and frightened ghosts stand still in it,
   Pac-Man does not speed up while they are frightened, and every turn he tries works, although
-  sticky actions sometimes repeat the last move. In the final test it also kept level 5's
+  sticky actions sometimes repeat the last move. In its final test it also kept level 5's
   tables from level 6 on, so Blinky sped up later in it than in the game. The tables now follow
   the game's own at `$0796` for every level.
 - **How well its ghosts match the real ones.** Not exactly. In 18 games played for the review
@@ -510,7 +514,7 @@ that was one game, repeated on every seed because all randomness was off.
 - **It did not come from corrections.** Games were restarted 2, 4 or 8 seconds before a death or
   late in a level, with the agent playing 80% and the planner labelling every step. With 1,631
   of these stretches the agent cleared level 2 in 197 of the same 300 games, 5 more than without
-  them (95% interval -17 to +27). That is the agent in the final test. After a second round,
+  them (95% interval -17 to +27). That is the December 23 agent. After a second round,
   2,532 in all, two weightings got 189 and 200 of 300 on seeds 99300-99599, where the agent they
   corrected got 189 and `maze3` 91.
 - **No reinforcement learning.** The agent only copies the planner. PPO from it is the next section.
@@ -645,8 +649,8 @@ practice games on seeds 501000-501299, stopped after level 2:
 | `maze_turns`, seed 1 | 300 | 172 | 269 |
 | `maze_turns`, seed 2 | 300 | 186 | 283 |
 
-One standard error of a difference is about 10 games. Seed 2 was chosen and played the 300 whole games in the
-[results](#results-pac-man), where it cleared level 2 in 272. What each change to the view is worth on its own was not
+One standard error of a difference is about 10 games. Seed 2 was chosen: it is
+`checkpoints/pacman_turns_best.pt`, the agent in the [results](#results-pac-man). What each change to the view is worth on its own was not
 tested.
 
 **What the view knows that a player could not.** The two exact clocks, as in `maze_ahead`: `mode_timer`
@@ -1902,9 +1906,9 @@ first wave in 4 of them.
 
 ## Known limitations
 
-- **The kill screen is far off.** In its final test the best Pac-Man agent cleared level 2 in 66 of
-  100 games and level 5 in 9, and none got past level 6. In practice games a newer copy cleared level 5
-  in 124 of 300 and level 8 in 9. Level 256 takes 255 of them.
+- **The kill screen is far off.** In its final test the best Pac-Man agent cleared level 2 in 95 of
+  100 games, level 5 in 40 and level 7 in 5, and none cleared level 8. In 300 practice games 9 did, and
+  ended on level 9. Level 256 takes 255 of them.
 - **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
   and PPO work from any game file. The maze view, text view and planner need a tilemap maze
   with dots and ghosts, and use Pac-Man's field names.

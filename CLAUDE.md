@@ -291,18 +291,23 @@ Verified API details (0.289):
   50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
   spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
   386 of 600 against `maze3`'s 190.
-- Practice, no final test (Dec 24, 2026): a copy of the same 789 games with `maze_turns`
-  (`data/nets/turns_s2.pt` of the `killscreen-pacview` worktree, sha256 ee7fa71e...; play `turns_s2_pub.pt`, 4327c3ba..., the same net with
-  `game` set to `pacman`, as `pacman_near.toml` has no sprite fields) cleared levels 1 to 6 in 300, 272,
-  221, 205, 124 and 63 of 300 whole games on 502000-502299, `pacman_ahead_best.pt` in 295, 189, 77, 37, 7
-  and 0; score 14,484 against 8,607. To level 2 on 501000-501299: the two seeds 269 and 283 of 300,
-  `pacman_ahead_best.pt` 189, `view_old_s1_pub.pt` 202. Used seeds: 500000-500020, 500100-500499,
-  500900-500915, 501000-501299 and 502000-502299. 151000-151099 are kept for its final test.
+- Best player (Dec 24, 2026): `checkpoints/pacman_turns_best.pt` (view `maze_turns`, sha256 4327c3ba...), a copy
+  of the same 789 games. Final test, run once on 151000-151099, whole games: levels 1 to 7 cleared in 100, 95,
+  76, 66, 40, 22 and 5 of 100, level 8 in none (mark: level 2 in 80); 97 with two or more lives, 67 clean, score 14,530.
+  Do not use those seeds again.
+- Practice before it, 300 whole games on 502000-502299: levels 1 to 8 in 300, 272, 221, 205, 124, 63, 22 and 9,
+  `pacman_ahead_best.pt` in 295, 189, 77, 37, 7 and 0 from level 6; score 14,484 against 8,607. Compare the two
+  on these, not on their final tests, which are other games. To level 2 on 501000-501299, which chose the
+  net: the two seeds 269 and 283 of 300, `pacman_ahead_best.pt` 189, `view_old_s1_pub.pt` 202. Which change to
+  the view gave the gain was not tested. Used seeds: 500000-500020, 500100-500499, 500900-500915, 501000-501299
+  and 502000-502299.
+- `pretrain.py` was given `pacman_near.toml`, which has no sprite fields, so the net's `game` was set to `pacman`
+  afterwards. The nets as trained are in `data/nets` of the `killscreen-pacview` worktree.
 - To judge a view before training: take a net's lost lives, set a threshold that flags 5% of ordinary
   stretches of 14 steps, and count the lives flagged 15 to 2 steps before. `maze_turns` flagged 84% of 645 and
-  `maze_ahead` 48%, and the copies followed. Scripts, rules and results are in that worktree's
+  `maze_ahead` 48%, and the copies followed. Scripts, rules and results are in the same worktree's
   `data/tools/pacman_turns` (gitignored), also those that work the view out for old games.
-- The best agent before it (`maze3`) uses the maze view, copied the planner and had three
+- The agent before `pacman_ahead_best.pt` (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
   or more lives in 63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
