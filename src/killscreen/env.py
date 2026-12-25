@@ -34,13 +34,20 @@ from killscreen.game import FieldSpec, GameDef, SumSpec, TotalByField, load_game
 from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
 from killscreen.pacman_ahead import AheadView, ahead_feature_count
+from killscreen.pacman_turns import TurnsView, turns_feature_count
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
 _ROT_K = {0: 0, 90: -1, 180: 2, 270: 1}
 # Saved states kept per environment; the oldest is overwritten first.
 PRACTICE_SLOTS = 40
-MAZE_MODES = ("maze", "maze_ahead")
+# Each with the size of its view and, if it needs one, a RAM field that only Pac-Man's file has.
+MAZE_VIEWS = {
+    "maze": (MazeView, feature_count, None),
+    "maze_ahead": (AheadView, ahead_feature_count, "mode_timer"),
+    "maze_turns": (TurnsView, turns_feature_count, "blinky_sprite"),
+}
+MAZE_MODES = tuple(MAZE_VIEWS)
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
     f"{barrels}+{others}{later}"
@@ -112,7 +119,8 @@ class KillscreenEnv(gym.Env):
     With obs_mode="maze" it is a float32 vector of corridor distances to dots and
     ghosts (killscreen.features), and no screen is read unless it is rendered.
     obs_mode="maze_ahead" adds how each way holds up if the ghosts keep to their rules
-    (killscreen.pacman_ahead); it is for Pac-Man alone.
+    (killscreen.pacman_ahead); it is for Pac-Man alone. "maze_turns" has ghosts closer to the
+    real ones and counts turns missed to sticky actions (killscreen.pacman_turns).
     obs_mode="dkong" is a float32 vector of Mario's place on the way up the barrel
     screen and the barrels and fireballs near it, and reads no screen either.
     "dkong_wide" is the same with more values after those, and "dkong_levels" that with more
@@ -195,8 +203,9 @@ class KillscreenEnv(gym.Env):
         self.game = resolve_game(game)
         if (obs_mode in ("text", *MAZE_MODES) or include_vram) and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} has no [text] section")
-        if obs_mode == "maze_ahead" and "mode_timer" not in self.game.ram:
-            raise ValueError(f"game {self.game.name!r} has no mode_timer field")
+        needs = MAZE_VIEWS[obs_mode][2] if obs_mode in MAZE_VIEWS else None
+        if needs and needs not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no {needs} field")
         if obs_mode in DKONG_MODES and "mario_x" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no mario_x field")
         if obs_mode in FROGGER_VIEWS and "frog_x" not in self.game.ram:
@@ -310,7 +319,7 @@ class KillscreenEnv(gym.Env):
                 max_length=max_len, min_length=0, charset=string.printable
             )
         elif self.obs_mode in MAZE_MODES:
-            count = feature_count if self.obs_mode == "maze" else ahead_feature_count
+            _, count, _ = MAZE_VIEWS[self.obs_mode]
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(count(self.game),), dtype=np.float32
             )
@@ -536,7 +545,7 @@ class KillscreenEnv(gym.Env):
             assert vram is not None
             self._last_frame = pixels
             if self._maze_view is None:
-                view = MazeView if self.obs_mode == "maze" else AheadView
+                view, _, _ = MAZE_VIEWS[self.obs_mode]
                 self._maze_view = view(self.game, vram)
             self._maze_view.forget()
             self._maze_obs = self._maze_view.observe(state, vram)

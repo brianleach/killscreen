@@ -157,16 +157,24 @@ class MazeView:
             return self.number[at]
         return int(np.abs(self.where - at).sum(axis=1).argmin())
 
+    def _follow(self, state: dict[str, int]) -> None:
+        """Take everyone's heading from how they moved since the step before."""
+        if self.before is not None:
+            for name, way in self.facing.items():
+                dx, dy = (state[f"{name}_{axis}"] - self.before[f"{name}_{axis}"] for axis in "xy")
+                self.facing[name] = heading(dx, dy, way)
+
+    def _ghost_reach(self, name: str, at: tuple[int, int]) -> np.ndarray:
+        """Tiles from the ghost at `at` to every tile, as it cannot turn back."""
+        return self._reach(self._tile(at), self.facing[name], turns_back=False)
+
     def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
         spec = self.game.text
         assert spec is not None
         if self.before is not None and any(state[k] != self.before[k] for k in ("level", "lives")):
             # Everyone goes back to a start position, facing a way not seen yet.
             self.forget()
-        if self.before is not None:
-            for name, way in self.facing.items():
-                dx, dy = (state[f"{name}_{axis}"] - self.before[f"{name}_{axis}"] for axis in "xy")
-                self.facing[name] = heading(dx, dy, way)
+        self._follow(state)
         self.before = state
         if self._new_maze(vram):
             self._build(vram)
@@ -185,7 +193,7 @@ class MazeView:
             away = at not in self.number and (0 <= at[0] < spec.grid_width or at[1] < 0)
             out = state[f"{name}_state"] == 0 and not away
             scared = bool(state[f"{name}_frightened"])
-            reach = self._reach(self._tile(at), self.facing[name], turns_back=False)
+            reach = self._ghost_reach(name, at)
             if out and not scared:
                 hunters = np.minimum(hunters, reach)
             ghosts.append((name, at, out, scared, reach))

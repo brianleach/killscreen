@@ -18,7 +18,7 @@ from pathlib import Path
 from killscreen.dkong_rivet_route import RivetScreen
 from killscreen.dkong_rivet_view import rivet_feature_count, rivet_feature_counts
 from killscreen.dkong_route import BarrelScreen, BarrelStarts
-from killscreen.env import resolve_game, view_timing
+from killscreen.env import MAZE_MODES, MAZE_VIEWS, resolve_game, view_timing
 from killscreen.eval import (
     checkpoint_policy,
     compare_summaries,
@@ -32,12 +32,10 @@ from killscreen.eval import (
 from killscreen.features import (
     BARREL_VIEWS,
     barrel_feature_count,
-    feature_count,
     qbert_feature_count,
     widens_to,
 )
 from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
-from killscreen.pacman_ahead import ahead_feature_count
 from killscreen.pacman_lives import PacmanLives
 from killscreen.ppo import (
     PPOConfig,
@@ -74,8 +72,7 @@ def training_parser() -> argparse.ArgumentParser:
         choices=[
             "pixels",
             "pixels+ram",
-            "maze",
-            "maze_ahead",
+            *MAZE_MODES,
             *BARREL_VIEWS,
             "rivets",
             *FROGGER_VIEWS,
@@ -311,10 +308,8 @@ def main() -> None:
         if args.obs_mode in FROGGER_VIEWS
         else [qbert_feature_count()]
         if args.obs_mode == "qbert"
-        else [feature_count(game_def)]
-        if args.obs_mode == "maze"
-        else [ahead_feature_count(game_def)]
-        if args.obs_mode == "maze_ahead"
+        else [MAZE_VIEWS[args.obs_mode][1](game_def)]
+        if args.obs_mode in MAZE_VIEWS
         else [args.stack_frames, *env_kwargs["obs_size"]],
         "ram_dim": len(game_def.feature_fields()) if args.obs_mode == "pixels+ram" else 0,
         "n_actions": len(game_def.actions),

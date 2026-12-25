@@ -38,11 +38,12 @@ def test_pacman_definition_loads():
         assert expected in keys
 
 
-def test_the_ghost_clock_is_not_in_the_vector_older_checkpoints_were_trained_on():
+def test_the_clock_and_the_pictures_are_not_in_the_vector_older_checkpoints_were_trained_on():
     game = load_game(PACMAN_TOML)
-    assert "mode_timer" in game.state_keys()
+    left_out = {"mode_timer"} | {key for key in game.state_keys() if key.endswith("_sprite")}
+    assert len(left_out) == 6 and left_out <= set(game.state_keys())
     assert [key for key, _ in game.feature_fields()] == [
-        key for key in game.state_keys() if key != "mode_timer"
+        key for key in game.state_keys() if key not in left_out
     ]
     assert len(game.feature_fields()) == 29
 

@@ -385,7 +385,7 @@ def main() -> None:
     )
     # A saved dkong.npy holds an old view, so the other screens come first.
     screens = ("rivets", "elevators", "conveyors")
-    kinds = ("maze_ahead", "maze", *screens, *BARREL_VIEWS, *FROGGER_VIEWS, "qbert")
+    kinds = ("maze_turns", "maze_ahead", "maze", *screens, *BARREL_VIEWS, *FROGGER_VIEWS, "qbert")
     feature_kind = next((k for k in kinds if k in games[0]), None)
     if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
         raise SystemExit(

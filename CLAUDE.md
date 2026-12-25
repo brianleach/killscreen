@@ -144,6 +144,28 @@ Verified API details (0.289):
   ghost counts as going up, which was right in 3 of 22 cases. `SPEEDS` and `FRIGHTENED` follow
   the game's level table at `$0796`. Until the `near_deaths` training they stopped at level 5, so
   `pacman_ahead_best.pt` was trained and had its final test with level 5's hurry counts on level 6.
+- `obs_mode="maze_turns"` (Pac-Man only, `killscreen.pacman_turns.TurnsView`, 150 values) is the maze
+  view with the ghosts' headings and reach taken from their eyes, then for up, down, left and right the four values of `maze_ahead` and two chances to live 24
+  tiles when turns are missed (if he takes the way now, if he only tries to), the way each ghost's
+  eyes show (4 each), and the two about the clock. It needs the `<ghost>_sprite` fields. 3.9 ms a call
+  on a busy machine (`maze_ahead` 1.8) and up to about 45 MB per env. `tests/fixtures/pacman_turns.npz` pins it
+  to the last bit; `maze_ahead` is unchanged.
+- How Pac-Man's ghosts move, measured frame by frame: at the middle of a tile (`x & 7 == 4` and
+  `y & 7 == 4`) a ghost chooses how to leave the next tile, and its picture shows that two or three
+  frames later. Told to turn back by the clock, it does so at the next middle. Speed is percent / 80 pixels a
+  frame. Ghosts are slow on tunnel columns 0-4 and 23-27, and the lane has 32 more pixels off the screen. Blinky
+  hurries only once Clyde is out of the house. While an energizer works, Blinky's and Pac-Man's
+  sprite slots are swapped.
+- `MISSED` and `MISS` in that view are measured with the usual 4 frames a step and sticky 0.25. They are fixed,
+  whatever the env is given.
+- Known fault, left in because `pacman_turns_best.pt` was trained on these values: `TurnsView._tree(start, only)`
+  hides the other ways out of `start` for the whole run, so a run that comes round to `start` again leaves it only by
+  `only` or ends there and counts as lost. It touches only the way back's chance "if he only tries to". Mended, the view differed in
+  43 of 85,532 steps (0.22 at most) of 16 games of that net on 508000-508015; do not mend it without training again.
+- Checked in review on those 16 games: the view worked out again from the saved states gave the recorded values in
+  every step, also with its caches emptied before each step (16,817 steps), and `maze` and `maze_ahead` gave
+  master's values in all 85,532. The games reached level 7, so the speeds from level 9 on were only run on made-up
+  states (no crash, finite values). Seeds 508000-508015 are played.
 - `feature = false` on a `[ram]` field keeps it in `env.last_state` and out of the
   `pixels+ram` vector, so checkpoints trained before the field was added still fit.
 - `killscreen.eval.run_episode` records `lives_by_level` (lives when each display level
@@ -277,7 +299,25 @@ Verified API details (0.289):
   50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
   spent; 73 with two or more lives, 25 clean, score 9,370. On 99000-99599 it cleared level 2 in
   386 of 600 against `maze3`'s 190.
-- The best agent before it (`maze3`) uses the maze view, copied the planner and had three
+- Best player (Dec 24, 2026): `checkpoints/pacman_turns_best.pt` (view `maze_turns`, sha256 4327c3ba...), a copy
+  of the same 789 games. Final test, run once on 151000-151099, whole games: levels 1 to 7 cleared in 100, 95,
+  76, 66, 40, 22 and 5 of 100, level 8 in none (mark: level 2 in 80); 97 with two or more lives, 67 clean, score 14,530.
+  Do not use those seeds again.
+- Practice before it, 300 whole games on 502000-502299: levels 1 to 8 in 300, 272, 221, 205, 124, 63, 22 and 9,
+  `pacman_ahead_best.pt` in 295, 189, 77, 37, 7 and 0 from level 6; score 14,484 against 8,607. Compare the two
+  on these, not on their final tests, which are other games. To level 2 on 501000-501299, which chose the
+  net: the two seeds 269 and 283 of 300, `pacman_ahead_best.pt` 189, `view_old_s1_pub.pt` 202. Which change to
+  the view gave the gain was not tested. Used seeds: 500000-500020, 500100-500499, 500900-500915, 501000-501299
+  and 502000-502299.
+- `pretrain.py` was given `pacman_near.toml`, which has no sprite fields, so the net's `game` was set to `pacman`
+  afterwards. The nets as trained are in `data/nets` of the `killscreen-pacview` worktree.
+- To judge a view before training: take a net's lost lives, set a threshold that flags 5% of ordinary
+  stretches of 14 steps, and count the lives flagged 15 to 2 steps before. `maze_turns` flagged 84% of 645 and
+  `maze_ahead` 48%, and the copies followed. Scripts and rules are in the same worktree's
+  `data/tools/pacman_turns` (gitignored), also those that work the view out for old games, and the games' results in
+  `data/nets`. The recorded games and the output of the view's own tests (the flags, the ghosts' places, missed turns)
+  were not kept, so those figures cannot be checked again without playing new games.
+- The agent before `pacman_ahead_best.pt` (`maze3`) uses the maze view, copied the planner and had three
   correction rounds (`checkpoints/teach/maze3.pt`, also copied to
   `checkpoints/pacman_best_maze.pt`). On seeds 70000-70099 it reaches level 2 with two
   or more lives in 63 of 100 games and clears level 2 in 38. PPO from it (lr 5e-5, the
@@ -317,7 +357,7 @@ Verified API details (0.289):
   Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
   level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
   lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
-  actions. Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
+  actions (`maze_turns` was made for both; the 82% was not measured again). Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
 - `eval_policy.py --mark COUNT GAMES` starts no more games once the mark is out of reach and ends
   with `STOPPED EARLY`: never quote such a result. A mark takes the counts of `eval.game_counts`,
   to which each game adds 0 or 1. Workers keep their own seeds in the same order, so the games
