@@ -1,13 +1,14 @@
-"""Record Donkey Kong Jr.'s chains with the plain way's move as the label, for pretrain.py.
+"""Record a screen of Donkey Kong Jr. with the move of its plain way as the label, for pretrain.py:
+the jungle's rules_way or the chains' plain_walk.
 
 Writes the folders of plan_games.py, one per seed: actions (what the plain way would do), held (what
-the game was last given), scores (none), states and keys. A game starts at the chains of level 1
-and ends when they are cleared or the lives are out. For a while at a time the moves can come from
+the game was last given), scores (none), states and keys. A game starts at the screen on level 1
+and ends when it is cleared or the lives are out. For a while at a time the moves can come from
 --policy, or be one random move held, so that the net learns the way out of what its own mistakes
 lead to.
 
-Usage: python scripts/record_plain.py --seeds 622000-622099 --out data/jr_chains/plain \
-           --random-share 0.2
+Usage: python scripts/record_plain.py --screen jr_chains --seeds 622000-622099 \
+           --out data/jr_chains/plain --random-share 0.2
 """
 
 import argparse
@@ -19,29 +20,39 @@ from pathlib import Path
 
 import numpy as np
 
-from killscreen.dkongjr_chains_route import on_chains, plain_walk
+from killscreen.dkongjr_chains_route import plain_walk
+from killscreen.dkongjr_jungle_rules import rules_way
 from killscreen.dkongjr_start import CHAINS, start_at
+from killscreen.dkongjr_views import JR_SCREENS
+from killscreen.dkongjr_vines import JUNGLE
 from killscreen.env import KillscreenEnv
 from killscreen.ppo import greedy_action, load_checkpoint
 
-VIEW = "jr_chains"
+SCREENS = {"jr_jungle": (JUNGLE, rules_way), "jr_chains": (CHAINS, plain_walk)}
 TURN = 12  # steps one player has the stick at most
 
 
 def play(
-    seed: int, *, out: Path, policy: Path | None, policy_share: float, random_share: float
+    seed: int,
+    *,
+    view: str,
+    out: Path,
+    policy: Path | None,
+    policy_share: float,
+    random_share: float,
 ) -> dict:
-    act = None
+    (screen, way), in_play, act = SCREENS[view], JR_SCREENS[view].in_play, None
     if policy:
         model, meta = load_checkpoint(str(policy))
-        if meta["obs_mode"] != VIEW:
-            raise ValueError(f"{policy} plays from {meta['obs_mode']}, not {VIEW}")
+        if meta["obs_mode"] != view:
+            raise ValueError(f"{policy} plays from {meta['obs_mode']}, not {view}")
         act = partial(greedy_action, model)
-    env = KillscreenEnv("dkongjr", obs_mode=VIEW)
+    env = KillscreenEnv("dkongjr", obs_mode=view)
     names, keys = env.game.action_names(), env.game.state_keys()
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
-    env.reset(seed=seed)
-    obs, _ = start_at(env, 1, CHAINS)
+    obs, _ = env.reset(seed=seed)
+    if env.last_state["screen"] != screen:
+        obs, _ = start_at(env, 1, screen)
     states, actions, held = [env.last_state], [], []
     player, left, stray, over, cleared = "plain", 0, 0, False, False
     while not (over or cleared):
@@ -52,13 +63,13 @@ def play(
             left, stray = int(turns.integers(1, TURN + 1)), int(turns.integers(len(names)))
         left -= 1
         last = env._last_action
-        wanted = names.index(plain_walk(state, names[last])) if on_chains(state) else 0
+        wanted = names.index(way(state, names[last])) if in_play(state) else 0
         actions.append(wanted)
         held.append(last)
         move = {"random": stray, "plain": wanted}[player] if player != "policy" else act(obs)
         obs, _, over, _, info = env.step(move)
         states.append(env.last_state)
-        cleared = info["level"] > state["level"]
+        cleared = env.last_state["screen"] != screen
     env.close()
     folder = out / str(seed)
     folder.mkdir(parents=True, exist_ok=True)
@@ -76,6 +87,7 @@ def play(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--screen", required=True, choices=list(SCREENS))
     parser.add_argument("--seeds", required=True, help="first-last")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--policy", type=Path)
@@ -88,6 +100,7 @@ def main() -> None:
     first, last = map(int, args.seeds.split("-"))
     work = partial(
         play,
+        view=args.screen,
         out=args.out,
         policy=args.policy,
         policy_share=args.policy_share,

@@ -140,8 +140,9 @@ class KillscreenEnv(gym.Env):
     each hop lead to in the next second or two.
     obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
     pyramid, also without a screen.
-    obs_mode="jr_chains" is a float32 vector of Donkey Kong Jr.'s chains (killscreen.dkongjr_views),
-    zeros off that screen.
+    obs_mode="jr_jungle" and "jr_chains" are float32 vectors of those screens of Donkey Kong Jr.
+    (killscreen.dkongjr_views), zeros off their screen, and "jr_jungle+jr_chains" is a Dict of both
+    and whose turn it is.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
