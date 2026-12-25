@@ -51,13 +51,11 @@ def snapjaws(state: State) -> list[tuple[int, int]]:
 
 def cause_of_death(state: State) -> str:
     """What a life was lost to, from the first state in which he is dead."""
-    x, y = state["junior_x"], state["junior_y"]
-    # A step is 4 frames, in which both move.
-    if any(abs(jx - x) <= HIT_X + 8 and abs(jy - y) <= HIT_Y + 8 for jx, jy in snapjaws(state)):
-        return "snapjaw"
-    if state["timeout"]:
-        return "time"
-    return "water" if y > max(floor.y for floor in FLOORS[JUNGLE]) else "fall"
+    if state["junior_y"] > max(floor.y for floor in FLOORS[JUNGLE]):
+        return "water"
+    if state["junior_fell_too_far"]:
+        return "fall"
+    return "time" if state["timeout"] else "snapjaw"
 
 
 def frames_left(terrain: Terrain, place: Place) -> float:
