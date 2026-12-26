@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Donkey Kong Jr. - Killscreen</title>
-<meta name="claude:search" content="Donkey Kong Jr. status for Killscreen. The environment is set up and no agent is trained. Shows the four screens, what is read from memory and how the game behaves. Blue arcade styling.">
-<meta name="description" content="Donkey Kong Jr. in Killscreen: the environment is set up and no agent is trained on it yet. Its four screens, and the bonus counter that wraps at level 22.">
+<meta name="claude:search" content="Donkey Kong Jr. results for Killscreen. The agent, two nets that copied hand-written rules, clears level 1 in 100 of 100 test games and 196 of 200 practice games, and never clears level 2. Table, screenshots, what it sees, what is not done and how the game behaves. Blue arcade styling.">
+<meta name="description" content="Donkey Kong Jr. in Killscreen: an agent that copied hand-written rules clears level 1 in 100 of 100 test games and 196 of 200 practice games. What it sees, and why it stops on level 2.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -40,33 +40,67 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong Jr.</h1>
-    <p>Donkey Kong Jr. is set up to play, but no agent has been trained on it. Junior climbs vines and chains to free his father, whom Mario has locked in a cage.</p>
-    <p class="note">As of Dec 22, 2026.</p>
+    <p>Junior climbs vines and chains to free his father, whom Mario has locked in a cage. In a final test on 100 games, our agent cleared level 1 in all of them. In practice it was 196 of 200. It never clears level 2, whose second screen it was not taught.</p>
+    <p class="note">Results as of Dec 25, 2026.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>What it looks like</h2>
+  <h2>Level 1 in 296 of 300 games</h2>
+  <p>Level 1 has two screens, the jungle and the chains. The final test was 100 games the agent had never played, run once. The mark set beforehand was level 1 in 95 of them. A clean 100 is a little lucky, so the 200 practice games before it are shown too.</p>
+  <table>
+    <thead><tr><th>games</th><th>final test</th><th>practice</th><th>together</th></tr></thead>
+    <tbody>
+      <tr><td>played</td><td data-l="final test">100</td><td data-l="practice">200</td><td data-l="together">300</td></tr>
+      <tr><td><b>cleared level 1</b></td><td data-l="final test"><b>100</b></td><td data-l="practice"><b>196</b></td><td data-l="together"><b>296</b></td></tr>
+      <tr><td>cleared the jungle</td><td data-l="final test">100</td><td data-l="practice">199</td><td data-l="together">299</td></tr>
+      <tr><td>cleared the chains, of those that got there</td><td data-l="final test">100 of 100</td><td data-l="practice">196 of 199</td><td data-l="together">296 of 299</td></tr>
+      <tr><td>lost no life on level 1</td><td data-l="final test">79</td><td data-l="practice">146</td><td data-l="together">225</td></tr>
+      <tr><td>cleared level 1 with two or more of the three lives</td><td data-l="final test">96</td><td data-l="practice">189</td><td data-l="together">285</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The practice games chose nothing about the agent. They only set the mark. The average score was 13,127 in the test and 12,741 in practice.</p>
+  <p>In all 300 games the agent lost 47 lives in the jungle, 44 of them to snapjaws. It lost 47 on the chains: 21 to snapjaws, 19 to birds and 7 because time ran out.</p>
+  <h3>The agent on level 1</h3>
   <ul class="shots">
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle, with Junior in the air below the key at the top and Mario next to the cage" src="img/donkey-kong-jr-jungle.png"><b>The jungle</b><span>Junior leaps for the key. This is the one screen cleared in play.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the chains, with Junior at the far left next to a key halfway up its chain, and five more keys at the bottom" src="img/donkey-kong-jr-chains.png"><b>The chains</b><span>Six keys go up into six locks. None was opened in this game.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior on a short vine at the right" src="img/donkey-kong-jr-springboard.png"><b>The springboard</b><span>Level 2, with moving platforms and birds.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the electric screen on level 3, with Junior in the air between pink platforms and sparks" src="img/donkey-kong-jr-electric.png"><b>The electric screen</b><span>Level 3, with sparks running along the platforms.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle, with Junior on the vines at the right, red snapjaws on the platforms and vines, and two blue ones at the top next to Mario" src="img/donkey-kong-jr-climb.png"><b>The jungle</b><span>Red snapjaws patrol. Mario sends out the blue ones.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the top of the jungle, with Junior holding on to the key and Mario and a blue snapjaw below him" src="img/donkey-kong-jr-key.png"><b>The key</b><span>Reaching it ends the jungle.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the chains, with four of the six keys in their locks and Junior pushing the last two up to theirs" src="img/donkey-kong-jr-four-keys.png"><b>Four keys home</b><span>Junior climbs two chains at once and pushes both keys.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the chains, with five keys in their locks, the last one high up on the chain at the right and birds all around" src="img/donkey-kong-jr-last-key.png"><b>One key left</b><span>Birds and snapjaws are still around him.</span></li>
   </ul>
-  <p class="note">All four screens are from a rough look-ahead player, not a trained agent, and that player is not part of the repository. The jungle and the chains are from one game played in two parts, with its route corrected by hand in between. For the springboard and the electric screen the game was put there by writing to its memory.</p>
+  <p class="note">From two games played to take pictures, not from the test.</p>
+  <h3>How it learned</h3>
+  <p>The agent is two nets, one for each screen. Each copied a set of hand-written rules. The jungle's rules look about 2.7 seconds ahead and weigh every way to go against where the snapjaws may be by then. The rules for the chains take the shortest way to push all six keys up, and dodge when an enemy will be in the way. No reinforcement learning was used.</p>
+  <p>The nets are not better than the rules they copied. In the jungle the net cleared 199 of 200 games and lost 35 lives, and the rules cleared 200 and lost 32. On the chains the net cleared 199 and the rules 200, with 28 lives lost each.</p>
+  <h3>What the agent sees</h3>
+  <p>It plays from numbers worked out from the game's memory, not from the screen. In the jungle these already include what the rules think of each move, so that net has little left to work out by itself.</p>
+  <p>It knows some things a player cannot see: when Junior's next move on a vine can start, the game's difficulty setting, whether a snapjaw going left is a slow one, and how high each bird will turn. It does not see the game's random number or which way a snapjaw will turn.</p>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Where it stops</h2>
+  <p>Level 2 starts with the jungle again. In these 300 games 296 got there and 242 cleared it. The other 54 ended there. The nets learned from level 1 only and no mark was set for this, so it says what happened in these games and no more.</p>
+  <p>Next comes the springboard, and there is no net for it. Junior stands still until the time runs out, so no game cleared level 2. No screen from level 3 on was tried.</p>
+  <ul class="shots">
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle on level 2, with Junior low on the vine at the left and red snapjaws at the right" src="img/donkey-kong-jr-level-2.png"><b>Level 2, the jungle</b><span>The agent, just after the start.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior standing at the lower left where he began" src="img/donkey-kong-jr-waiting.png"><b>The springboard</b><span>The agent does nothing here.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior on a short vine at the right" src="img/donkey-kong-jr-springboard.png"><b>Further on</b><span>It has moving platforms and birds. Not the agent.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the electric screen on level 3, with Junior in the air between pink platforms and sparks" src="img/donkey-kong-jr-electric.png"><b>The electric screen</b><span>Level 3, with sparks running along the platforms. Not the agent.</span></li>
+  </ul>
+  <p class="note">The last two are from a rough look-ahead player that is not part of the repository. The game was put on those screens by writing to its memory.</p>
 </div></section>
 
 <section class="band soft"><div class="in two">
   <div>
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/dkongjr.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level, screen and bonus, Junior and what he holds, and the place of every snapjaw, bird, egg, spark, platform, rope, vine, key and fruit.</p>
-    <p>An agent can play from the screen, or from the screen plus those memory values. As a baseline, random play scored 0 in all 20 games.</p>
-    <p>Not done: there is no view made for this game like the ones for Pac-Man and Donkey Kong, no planner and no text view, and the reward weights are untested.</p>
+    <p>An agent can play from the screen, from the screen plus those memory values, or from the views made for the jungle and the chains. As a baseline, random play scored 0 in all 20 games.</p>
+    <p>Not done: rules and nets for the springboard and the electric screen, a second training run of each net to see how much luck is in it, reinforcement learning and a text view. The reward weights are untested.</p>
   </div>
   <div>
     <h2>The bonus runs out at level 22</h2>
     <p>The bonus is the time limit, and it grows with the level. By the game's code it no longer fits its one byte at level 22 and drops to 400.</p>
-    <p>With the game set to that level by writing to its memory, the bonus on the jungle ran out after 713 frames and Junior died. The one game that cleared the jungle took over 2,000. The other three screens were not tried there.</p>
+    <p>With the game set to that level by writing to its memory, the bonus on the jungle ran out after 713 frames and Junior died. On level 1 our agent's quickest jungle took 1,732 frames, up to the start of the next screen. The other three screens were not tried there.</p>
   </div>
 </div></section>
 
