@@ -328,7 +328,7 @@ def dodge(move: str, state: State) -> str:
     if not state["junior_on_vine"]:
         return move
     others = paths(state)
-    # Asked first: among ways that all meet nothing, the one below could be another.
+    # The common case, asked first.
     if met_after(state, move, 1, others, SPARE) == LOOK:
         return move
     ways = [(way, 1) for way in (move, "noop", "down", "up")] + sideways(place(state))

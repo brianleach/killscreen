@@ -1010,8 +1010,9 @@ Verified API details (0.289):
   round it, the jungle planner does not.
 - Known fault, left in because `jr_chains` and `plain_walk` give these values and the chains net was trained on them: for the
   bird that turns at Junior's height (slot 4 on level 1) `bird_way` takes its rows from Junior's y now, also once it has
-  left its first row. Going down from that row or along the next ones it is forecast up to 32 px too high or low, and on
-  its last row it drifts up or down. Do not mend it without training again.
+  left its first row. Going down from the first or the second row it is forecast to turn up to 32 px too high or low, and on
+  its last row it drifts up or down; along the second row it is right. Seen on made-up states only: how often it
+  mattered in games was not measured. Do not mend it without training again.
 - `dkongjr_start.start_at(env, level, screen)` works as Donkey Kong's does. The chains reached by playing cost 0.161 lives a game
   against 0.140 from `start_at` (standard error 0.042).
 - Scripts, rules set beforehand, recorded games and results are in `data/` of the `killscreen-jrchains` worktree (gitignored):
