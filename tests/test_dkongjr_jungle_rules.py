@@ -87,7 +87,10 @@ def test_a_stuck_action_carries_him_on_only_where_it_does_something():
     assert net.beyond(by_action["noop"]) == by_action["noop"].to
     down = by_action["down"].to
     assert net.beyond(by_action["down"]).place.y > down.place.y > place.y
-    assert net.beyond(by_action["left"]) == by_action["left"].to  # he has to wait there
+    # He has to wait where a move to the side ends, though the same action would go on.
+    reaching = chains(TERRAIN, Node(Stretch(6, 150, 1), 0))
+    left = next(chain for chain in reaching if chain.action == "left")
+    assert left.to == Node(Hang(6, 150, 1), SETTLE) and net.beyond(left) == left.to
 
 
 def test_the_nodes_near_him_are_those_of_the_whole_screen():
@@ -139,3 +142,32 @@ def test_the_risk_of_a_step_too_far_counts_only_what_touches_him_there():
     slip = danger.slip(net.all, net.all.spot)
     idle = net.all.waits | net.all.late
     assert slip.shape == (len(idle), len(LOOKS)) and not slip[idle].any() and slip[~idle].any()
+
+
+def test_on_a_floor_there_is_nothing_to_wait_for():
+    assert worths(_state(150, 72, junior_wait=3)) == worths(_state(150, 72))
+
+
+def test_a_snapjaw_on_a_vine_without_known_stops_stays_there():
+    _, ways = tracks(_state(**_jaw(100, 100), snapjaw_0_dir=4), False)
+    assert (ways == np.array([100, 100])[:, None]).all()
+
+
+def test_only_the_ones_that_are_out_are_followed():
+    for gone in ({"release_0_x": 120, "release_0_y": 64}, {"release_0_active": 1}):
+        assert not len(forecast(_state(**gone))[0])
+
+
+def test_a_next_one_that_comes_after_the_look_is_left_out():
+    weights, ways = tracks(_state(**marios(*HAND)), True)
+    later = ways[:, 0, 0] == 0
+    assert weights[later].sum() == pytest.approx(2 / 3)
+
+
+def test_no_more_ways_than_bits_are_followed():
+    many = {}
+    for i in range(10):
+        many |= _jaw(90 + 6 * i, 64, f"release_{i}")
+    for i in range(5):
+        many |= _jaw(150 + 9 * i, 72, f"snapjaw_{i}") | {f"snapjaw_{i}_dir": 1}
+    assert len(forecast(_state(**many))[0]) == 64

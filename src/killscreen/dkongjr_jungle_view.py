@@ -2,10 +2,10 @@
 move the game was last given.
 
 Most of it is what each move is worth by the rules of dkongjr_jungle_rules. Not on the screen, but
-in it or in those worths: the frames until his next move on a vine can start (`junior_wait`), and
-`difficulty`, which shows only in how fast the snapjaws go. Where a snapjaw turns and when Mario
-lets the next one go are odds measured in recorded games. The random number is left out, and so is
-which way a snapjaw will turn.
+in it or in those worths: the frames until his next move on a vine can start (`junior_wait`);
+`difficulty`; and whether a snapjaw going left is a slow one (its `dir` is 0, not 2). The last two
+show only in how fast they go. Where a snapjaw turns and when Mario lets the next one go are odds
+measured in recorded games. The random number is left out, and so is which way a snapjaw will turn.
 """
 
 from __future__ import annotations

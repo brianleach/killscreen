@@ -158,7 +158,7 @@ def chains(terrain: Terrain, node: Node) -> Iterator[Chain]:
         to, cost, moves = move.to, move.frames, [move]
         for _ in range(times - 1):
             on = next((m for m in terrain.moves(to) if m.action == move.action), None)
-            if on is None or type(on.to) is not type(place) or not _holds(terrain, on.to):
+            if on is None or type(on.to) is not type(place):
                 break
             if isinstance(on.to, Stand) and on.to.floor != place.floor:
                 break
@@ -226,11 +226,11 @@ class Web:
     def beyond(self, chain: Chain) -> Node:
         """Where he is a step after the end of a chain whose action is held on."""
         (place, delay), action = chain.to, chain.action
-        if delay or action == "noop" or action.startswith("jump"):
+        if delay:
             return chain.to
         same = (more.to for more in chains(self.terrain, chain.to) if more.action == action)
         to = next(same, chain.to)
-        return to if type(to.place) is type(place) and to in self.nodes else chain.to
+        return to if type(to.place) is type(place) else chain.to
 
     @staticmethod
     def late(node: Node, chain: Chain) -> bool:
@@ -259,7 +259,7 @@ class Web:
             found.append(at)
             for to, more in self.on[at]:
                 then = frames + more
-                if then < LOOK and then < far.get(to, LOOK):
+                if then < far.get(to, LOOK):
                     far[to] = then
                     heapq.heappush(heap, (then, to))
         nodes = np.sort(np.array(found))
@@ -403,9 +403,7 @@ class Worth:
 def _place(terrain: Terrain, state: State) -> Place | None:
     """Junior's place. After a let go at the height of a floor he stands on it, and can walk, while
     the game still has him falling."""
-    if state["junior_falling"] and not (state["junior_on_vine"] or state["junior_jumping"]):
-        state = {**state, "junior_falling": 0}
-    return terrain.place(state)
+    return terrain.place({**state, "junior_falling": 0})
 
 
 # All that is looked at.

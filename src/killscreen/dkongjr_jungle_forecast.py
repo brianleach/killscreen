@@ -79,7 +79,7 @@ def _red(state: State, slot: int) -> Iterator[Track]:
     ways = [(1.0, 0.0, float(x), float(y), way, walk, [(0.0, float(x), float(y))])]
     while ways:
         weight, frame, x, y, way, walk, corners = ways.pop()
-        if frame >= LOOK or len(corners) > 20:
+        if frame >= LOOK:
             yield weight, _lay(corners)
             continue
         if way in (DOWN, UP):
