@@ -10,8 +10,9 @@ from killscreen.dkongjr_jungle_route import on_jungle
 from killscreen.dkongjr_jungle_rules import rules_way
 from killscreen.env import resolve_game
 
+pytest.importorskip("torch")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import record_plain
+import record_plain  # noqa: E402
 
 
 def test_a_policy_needs_a_share_and_the_view(monkeypatch, tmp_path, capsys):

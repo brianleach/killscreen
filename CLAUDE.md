@@ -403,8 +403,8 @@ Verified API details (0.289):
   those seeds again.
 - Practice 410000-410199 gave 42 on level 3 and 5 on level 4. Quote it with the 61, or 103 of 400: the two
   differ by about 2.2 standard errors. The mark was the practice count less two standard errors, rounded
-  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt` of the
-  `killscreen-dkrivets4` worktree, with both result files). Script: `data/tools/dkconvey/full.py`.
+  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt` in
+  `/workspace/killscreen-backup/worktrees/killscreen-dkrivets4`, with both result files). Script: `data/tools/dkconvey/full.py`.
 - Level 3 is not shown to be better than before: the five nets of `dkong_level3_candidate.pt` (older
   elevator net, one rivet net) cleared it in 15 of 100 (164000-164099) and 49 of 200 (406100-406299), and 53
   of 200 with the later rivet net. Level 4's elevators went from 1 of 24 arrivals in those 500 games to 23 of 23.
@@ -983,7 +983,37 @@ Verified API details (0.289):
 - The random policy scored 98 ± 35 over 20 games (seeds 50000-50019) and cleared no level.
 - 168 of the 419 state fields are the map and do not change within a level.
 
-## Donkey Kong Jr. (environment only, nothing trained)
+## Donkey Kong Jr. (level 1 by two copied nets)
+
+- Best player (Dec 25, 2026): `checkpoints/dkongjr_level1_best.pt` (sha256 5596947d...), `jr_jungle+jr_chains`, joined
+  from `checkpoints/dkongjr_nets/dkongjr_jungle.pt` (a5710451...) and `dkongjr_chains.pt` (b8ab1f2e...). Final test, run
+  once on 600000-600099, whole games: level 1 cleared in 100 of 100 (mark 95), 79 without losing a life, 10 lives lost in
+  the jungle and 15 on the chains, score 13,127. Practice 630000-630199, which chose nothing: 196 of 200. Quote both, or 296
+  of 300 together.
+- After level 1, 242 of the 296 games cleared level 2's jungle. No mark was set for that. Every one of them ended on
+  the springboard, where the turn is 0 and Junior stands still until the time runs out.
+- The nets copied hand-written rules, not a planner, and are not better than them: jungle 199 of 200 and 35 lives lost
+  against 200 and 32 (619000-619199), chains 199 and 28 against 200 and 28 (626000-626199, from `start_at`). The jungle
+  rules alone: 199 of 200 (615000-615199). The rules were not played in whole games. One training run for each kept net.
+- `dkongjr_jungle_rules.rules_way` weighs all chains of whole moves over 160 frames against the snapjaws' ways of
+  `dkongjr_jungle_forecast` (measured odds). `dkongjr_chains_route.plain_walk` is the chains'. Neither reads `$6018` or
+  searches in MAME. `dkongjr_vines.Terrain` has the whole moves on vines and floors.
+- `obs_mode="jr_jungle"` (96 values) and `"jr_chains"` (200), pinned by fixtures; new values only as a part at the end. The jungle view
+  holds the rules' worth of every move, so it changes when the rules do, and costs about 25 ms a step. Not on the screen: `junior_wait`,
+  `difficulty` and a slow snapjaw's `dir` in the jungle; the birds' rows and `difficulty` on the chains.
+- To add a screen: a route module with who is in play and the reward, rules to copy, a view that is all zeros off
+  its screen, one line in `dkongjr_views.JR_SCREENS` and one in `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`,
+  `join_nets.py --jr` and the env then take it. The springboard comes first: no game gets past it.
+- `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) and `dkongjr_chains_planner` (used by its tests only) search in MAME
+  and taught nothing. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
+  round it, the jungle planner does not.
+- `dkongjr_start.start_at(env, level, screen)` works as Donkey Kong's does. The chains reached by playing cost 0.161 lives a game
+  against 0.140 from `start_at` (standard error 0.042).
+- Scripts, rules set beforehand, recorded games and results are in `data/` of the `killscreen-jrchains` worktree (gitignored):
+  `tools/level1.py` played practice and the final test, `RULES.md` and `REPORT.md` have the rest.
+- Seeds spent: 600000-600099, 615000-615199, 619000-619199, 621000-621029, 626000-626199, 630000-630199. Used to build or choose:
+  614000-614107, 618000-618199, 620000-620503, 625000-625199. Recorded for training: 616000-616199, 622000-622299, 623000-623199.
+  Tries: 629900-629999, 631000-631020.
 
 - `games/dkongjr.toml` holds the RAM map, read out of the game's Z80 code. Score, level and
   bonus matched the digits on the screen in all 1,967 sampled frames from five starts, on all
@@ -993,9 +1023,9 @@ Verified API details (0.289):
 - `screen` is 1 springboard, 2 jungle, 3 chains, 4 electric. Level 1 is jungle, chains; level 2
   jungle, springboard, chains; level 3 jungle, electric, chains; from level 4 all four.
   `level` goes up only after the chains, so `level_clear_bonus` pays only there.
-- Only the jungle was cleared in play, once, on level 1. The other screens were reached by
+- For the RAM map only the jungle was cleared in play. The other screens were reached by
   writing the screen and level into RAM, and their endings by writing Junior's place or
-  `keys_left`. The jungle, springboard and electric screens end at the key at the top, the
+  `keys_left`. The nets have since cleared the chains in play. The jungle, springboard and electric screens end at the key at the top, the
   chains when `keys_left` is 0.
 - A jump lasts 42 frames, rises 14 px and cannot be steered. A drop of 24 px or more kills. In
   60 frames he climbs 16 px on one vine and 33 px holding two; in 24 frames he slides 33 px on
@@ -1003,8 +1033,8 @@ Verified API details (0.289):
 - `release_*` is used only on the jungle and electric screens; on the other two it holds copies
   of the eggs. Unused `fruit_*` slots keep old values.
 - Kill screen: at level 22 the one-byte bonus sum wraps and gives 4. With the level written to
-  22 the jungle bonus ran out after 713 frames and Junior died at 872; the one cleared jungle
-  took over 2,000. The other three screens of level 22 were not tried.
+  22 the jungle bonus ran out after 713 frames and Junior died at 872; on level 1 the net's quickest
+  jungle took 1,732 frames to the start of the chains. The other three screens of level 22 were not tried.
 - The random number (0x6018) adds up a count of idle loops, as in Donkey Kong. The same seeds in
   the same order repeat exactly in a new process (4 of 4 games), but a seed played again after
   a reset does not, so results depend on `--workers`.

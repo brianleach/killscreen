@@ -12,9 +12,9 @@ games (early 1980s), running on stock [MAME](https://www.mamedev.org/) through
 its Lua scripting API.
 
 The games: [Pac-Man](docs/games/pac-man.md), [Donkey Kong](docs/games/donkey-kong.md),
-[Q*bert](docs/games/qbert.md) and
-[Frogger](docs/games/frogger.md) have trained agents.
-[BurgerTime](docs/games/burgertime.md), [Donkey Kong Jr.](docs/games/donkey-kong-jr.md),
+[Q*bert](docs/games/qbert.md), [Frogger](docs/games/frogger.md) and
+[Donkey Kong Jr.](docs/games/donkey-kong-jr.md) have trained agents.
+[BurgerTime](docs/games/burgertime.md),
 [Centipede](docs/games/centipede.md) and [Ms. Pac-Man](docs/games/ms-pac-man.md) are set up
 to play, with nothing trained on them.
 
@@ -56,8 +56,8 @@ uv run pytest                          # tests that need ROMs, MAME or torch ski
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
-CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. There 949 tests pass
-and 133 are skipped, because they need one of those.
+CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. There 1,152 tests pass
+and 143 are skipped, because they need one of those.
 
 [Training and evaluation](docs/training.md) has the commands to train an agent, test it, record its
 games and queue heavy jobs. Training needs PyTorch, and the pinned build is for one AMD chip, so read
@@ -74,10 +74,13 @@ actions on.
 | [Donkey Kong](docs/games/donkey-kong.md) | 200 | level 1: 178, level 2: 154, level 3: 61, level 4: 5 | six nets that copied planners, some then trained with PPO |
 | [Q*bert](docs/games/qbert.md) | 100 | level 1: 99, level 2: 28, level 3: 0 | copied a planner |
 | [Frogger](docs/games/frogger.md) | 100 | levels 1 to 9: 100, level 15: 70 | copied a planner |
+| [Donkey Kong Jr.](docs/games/donkey-kong-jr.md) | 100 | level 1: 100, level 2: 0 | two nets that copied hand-written rules |
 
 - Donkey Kong did better in this test than in practice, where 42 of 200 games cleared level 3. Expect
   about 1 in 4.
 - Frogger games stop once level 15 is cleared, so the test does not say how far that agent can get.
+- Donkey Kong Jr. cleared level 1 in 196 of 200 practice games, so 296 of 300 together. It never
+  clears level 2, whose second screen no net plays.
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 
