@@ -19,10 +19,11 @@ from dataclasses import dataclass, replace
 from functools import cache, cached_property
 from typing import NamedTuple
 
+from killscreen.dkongjr_start import JUNGLE, PLAYING
+
 State = dict[str, int]
 
-JUNGLE, CHAINS = 2, 3
-PLAYING, DYING = 0x0C, 0x0D
+DYING = 0x0D
 
 # Frames. A vine move starts only once `junior_wait` has run down, which takes up to 10 more.
 WALK = 4 / 3  # a pixel
@@ -79,7 +80,6 @@ FLOORS = {
         Floor(72, 140, 210),
         Floor(64, 12, 154),
     ),
-    CHAINS: (Floor(240, 12, 242), Floor(64, 12, 242)),
 }
 
 

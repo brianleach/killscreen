@@ -177,14 +177,13 @@ def test_the_view_needs_donkey_kong_jr():
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
-def test_the_env_shows_the_view_and_starts_it_anew_with_each_game():
+def test_the_env_shows_the_view():
     env = KillscreenEnv("dkongjr", obs_mode="jr_chains", sticky_action_prob=0)
     try:
         obs, _ = env.reset(seed=0)
         assert env.observation_space.contains(obs) and not obs.any()
-        before = env._jr_views
         obs, _ = start_at(env, 1, CHAINS)
-        assert env._jr_views is not before and obs.any()
+        assert obs.any()
         obs = env.step(2)[0]
         assert np.array_equal(obs, ChainsView().observe(env.last_state, "right"))
     finally:

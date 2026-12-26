@@ -999,14 +999,19 @@ Verified API details (0.289):
   `dkongjr_jungle_forecast` (measured odds). `dkongjr_chains_route.plain_walk` is the chains'. Neither reads `$6018` or
   searches in MAME. `dkongjr_vines.Terrain` has the whole moves on vines and floors.
 - `obs_mode="jr_jungle"` (96 values) and `"jr_chains"` (200), pinned by fixtures; new values only as a part at the end. The jungle view
-  holds the rules' worth of every move, so it changes when the rules do, and costs about 25 ms a step. Not on the screen: `junior_wait`,
+  holds the rules' worth of every move, so it changes when the rules do, and costs about 25 ms a state (27 to 38 ms a step in play). Not on the screen: `junior_wait`,
   `difficulty` and a slow snapjaw's `dir` in the jungle; the birds' rows and `difficulty` on the chains.
 - To add a screen: a route module with who is in play and the reward, rules to copy, a view that is all zeros off
   its screen, one line in `dkongjr_views.JR_SCREENS` and one in `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`,
   `join_nets.py --jr` and the env then take it. The springboard comes first: no game gets past it.
-- `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) and `dkongjr_chains_planner` (used by its tests only) search in MAME
-  and taught nothing. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
+- `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) searches in MAME and taught nothing. A planner for the chains was
+  taken out again, as only its tests used it (`dkongjr_chains_planner.py`, last in commit 0a745ca): on 621000-621029 it cleared 30 of
+  30 and lost 2 lives without the luck and 3 with it, `plain_walk` 30 and 2. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
   round it, the jungle planner does not.
+- Known fault, left in because `jr_chains` and `plain_walk` give these values and the chains net was trained on them: for the
+  bird that turns at Junior's height (slot 4 on level 1) `bird_way` takes its rows from Junior's y now, also once it has
+  left its first row. Going down from that row or along the next ones it is forecast up to 32 px too high or low, and on
+  its last row it drifts up or down. Do not mend it without training again.
 - `dkongjr_start.start_at(env, level, screen)` works as Donkey Kong's does. The chains reached by playing cost 0.161 lives a game
   against 0.140 from `start_at` (standard error 0.042).
 - Scripts, rules set beforehand, recorded games and results are in `data/` of the `killscreen-jrchains` worktree (gitignored):
