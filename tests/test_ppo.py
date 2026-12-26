@@ -133,8 +133,8 @@ def test_joined_nets_play_by_turn_as_they_do_alone(tmp_path, barrels):
 
 def _join_nets(monkeypatch, tmp_path, **nets):
     argv = ["join_nets.py", "--out", str(tmp_path / "both.pt")]
-    for flag, name in nets.items():
-        argv += [f"--{flag.replace('_', '-')}", str(tmp_path / name)]
+    for flag, names in nets.items():
+        argv += [f"--{flag.replace('_', '-')}", *(str(tmp_path / name) for name in names.split())]
     monkeypatch.setattr("sys.argv", argv)
     path = Path(__file__).resolve().parents[1] / "scripts" / "join_nets.py"
     runpy.run_path(str(path), run_name="__main__")
@@ -211,6 +211,43 @@ def test_a_second_rivet_net_is_joined_beside_the_first(tmp_path, monkeypatch):
             assert alone == greedy_action(joined, obs | {"turn": np.array([turn], np.float32)})
     with pytest.raises(ValueError, match="barrels.pt plays from dkong_wide, not rivets"):
         _join_nets(monkeypatch, tmp_path, **files | {"later_rivets": "barrels.pt"})
+
+
+def test_donkey_kong_jrs_nets_are_joined_in_the_order_of_their_views(tmp_path, monkeypatch):
+    nets = {
+        "jr_jungle": _vector_checkpoint(tmp_path / "jungle.pt", "jr_jungle", 6),
+        "jr_chains": _vector_checkpoint(tmp_path / "chains.pt", "jr_chains", 9),
+    }
+    _join_nets(monkeypatch, tmp_path, jr="chains.pt jungle.pt")
+    joined, meta = load_checkpoint(str(tmp_path / "both.pt"))
+    assert meta["obs_mode"] == "jr_jungle+jr_chains"
+    assert meta["obs_shape"] == {"jr_jungle": [6], "jr_chains": [9]}
+    rng = np.random.default_rng(0)
+    for _ in range(50):
+        obs = {
+            name: rng.normal(size=n).astype(np.float32) for name, (n,) in meta["obs_shape"].items()
+        }
+        for turn, (name, net) in enumerate(nets.items(), start=1):
+            both = greedy_action(joined, obs | {"turn": np.array([turn], np.float32)})
+            assert both == greedy_action(net, obs[name])
+
+
+def test_join_nets_refuses_what_is_not_one_net_a_screen(tmp_path, monkeypatch, capsys):
+    _vector_checkpoint(tmp_path / "jungle.pt", "jr_jungle", 6)
+    _vector_checkpoint(tmp_path / "chains.pt", "jr_chains", 6)
+    _vector_checkpoint(tmp_path / "rivets.pt", "rivets", 6)
+    for wrong in ("jungle.pt", "jungle.pt jungle.pt", "jungle.pt chains.pt rivets.pt"):
+        with pytest.raises(SystemExit, match="two or more of jr_jungle, jr_chains, not jr_jungle"):
+            _join_nets(monkeypatch, tmp_path, jr=wrong)
+    for flags, said in (
+        ({"jr": "jungle.pt chains.pt", "elevators": "rivets.pt"}, "--jr does not go with"),
+        ({"rivets": "rivets.pt"}, "give --barrels and --rivets, or --jr"),
+        ({"barrels": "rivets.pt"}, "give --barrels and --rivets, or --jr"),
+    ):
+        with pytest.raises(SystemExit):
+            _join_nets(monkeypatch, tmp_path, **flags)
+        assert said in capsys.readouterr().err
+    assert not (tmp_path / "both.pt").exists()
 
 
 def test_nets_that_do_not_fit_together_are_not_joined(tmp_path):
