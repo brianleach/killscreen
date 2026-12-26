@@ -55,12 +55,14 @@ def test_in_the_air_there_is_no_move():
 
 def test_the_nearest_snapjaws_come_first():
     jaws = _jaw(100, 232, "snapjaw_0") | _jaw(60, 232, "snapjaw_3") | _jaw(24, 220, "release_9")
-    parts = seen(_state(**jaws, snapjaw_0_dir=1, snapjaw_3_dir=2, release_1_active=1))
+    parts = seen(
+        _state(**jaws, snapjaw_0_dir=1, snapjaw_3_dir=2, release_1_active=1, snapjaw_1_x=30)
+    )
     first, second, *others = parts["red"].reshape(SEEN, -1)
     assert first.tolist() == pytest.approx([1, 36 / 128, 1, 0, 0, 1, 0, 0, 0])
     assert second.tolist() == pytest.approx([1, 76 / 128, 1, 0, 0, 0, 1, 0, 0])
     assert not np.any(others)
-    # One of Mario's at x 0 is not out yet.
+    # One of Mario's at x 0 is not out yet, and a red one that is not active is not there.
     assert parts["marios"][:5].tolist() == pytest.approx([1, 0, 0, -12 / 128, -0.5])
     assert not parts["marios"][5:].any()
 
