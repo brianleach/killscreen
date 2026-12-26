@@ -18,6 +18,7 @@ from killscreen.dkong_elevator_view import ElevatorView, elevator_feature_count
 from killscreen.dkong_rivet_route import RIVET_SCREEN
 from killscreen.dkong_rivet_view import RivetView, rivet_feature_count
 from killscreen.dkong_start import BARRELS
+from killscreen.dkongjr_views import JR_MODES, JrViews
 from killscreen.features import (
     BARREL_VIEWS,
     DkongView,
@@ -139,6 +140,9 @@ class KillscreenEnv(gym.Env):
     each hop lead to in the next second or two.
     obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
     pyramid, also without a screen.
+    obs_mode="jr_jungle" and "jr_chains" are float32 vectors of those screens of Donkey Kong Jr.
+    (killscreen.dkongjr_views), zeros off their screen, and "jr_jungle+jr_chains" is a Dict of both
+    and whose turn it is.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 
@@ -181,7 +185,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError("frame_skip must be >= 1")
         if stack_frames < 1:
             raise ValueError("stack_frames must be >= 1")
-        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, *FROGGER_VIEWS, "qbert", "text")
+        modes = ("pixels", "pixels+ram", *MAZE_MODES, *DKONG_MODES, *FROGGER_VIEWS, "qbert")
+        modes += (*JR_MODES, "text")
         if obs_mode not in modes:
             raise ValueError(f"obs_mode must be one of {', '.join(modes)}")
         if downscale not in ("area", "nearest"):
@@ -212,6 +217,8 @@ class KillscreenEnv(gym.Env):
             raise ValueError(f"game {self.game.name!r} has no frog_x field")
         if obs_mode == "qbert" and "qbert_row" not in self.game.ram:
             raise ValueError(f"game {self.game.name!r} has no qbert_row field")
+        if obs_mode in JR_MODES and "junior_x" not in self.game.ram:
+            raise ValueError(f"game {self.game.name!r} has no junior_x field")
         if self.game.reward.dot_distance_scale and self.game.text is None:
             raise ValueError(f"game {self.game.name!r} needs [text] for dot_distance_scale")
         if practice_prob > 0 and self.game.practice is None:
@@ -244,6 +251,7 @@ class KillscreenEnv(gym.Env):
         self._conveyor_view = ConveyorView()
         self._frogger_view = FROGGER_VIEWS.get(obs_mode, FroggerView)()
         self._qbert_view = QbertView()
+        self._jr_views = JrViews(obs_mode) if obs_mode in JR_MODES else None
         self.downscale = downscale
         self.sticky_action_prob = sticky_action_prob
         self.start_delay_max_frames = start_delay_max_frames
@@ -349,6 +357,8 @@ class KillscreenEnv(gym.Env):
             self.observation_space = spaces.Box(
                 -np.inf, np.inf, shape=(qbert_feature_count(),), dtype=np.float32
             )
+        elif self._jr_views:
+            self.observation_space = self._jr_views.space()
         elif self.obs_mode == "pixels":
             self.observation_space = pixel_space
         else:
@@ -398,6 +408,9 @@ class KillscreenEnv(gym.Env):
             return self._frogger_view.observe(self._prev_state, held)
         if self.obs_mode == "qbert":
             return self._qbert_view.observe(self._prev_state)
+        if self._jr_views:
+            held = self.game.actions[self._last_action].name
+            return self._jr_views.observe(self._prev_state, held)
         pixels = np.stack(self._frames)
         if self.obs_mode == "pixels":
             return pixels
@@ -556,7 +569,7 @@ class KillscreenEnv(gym.Env):
             self._elevator_view.forget()
             self._conveyor_view.forget()
             self._dkong_obs = self._see_dkong(state)
-        elif self.obs_mode in (*FROGGER_VIEWS, "qbert"):
+        elif self.obs_mode in (*FROGGER_VIEWS, "qbert", *JR_MODES):
             self._last_frame = pixels
         else:
             assert pixels is not None
@@ -598,7 +611,7 @@ class KillscreenEnv(gym.Env):
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_obs = self._see_dkong(state)
-        elif self.obs_mode in (*FROGGER_VIEWS, "qbert"):
+        elif self.obs_mode in (*FROGGER_VIEWS, "qbert", *JR_MODES):
             self._last_frame = pixels
         else:
             assert pixels is not None

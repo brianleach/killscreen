@@ -10,7 +10,7 @@ killscreen.game.load_game -> GameDef
 killscreen.env.KillscreenEnv  (Gymnasium API)
    |  obs_mode: "pixels" | "pixels+ram" | "maze" | "dkong" | "dkong_wide" | "dkong_levels" | "rivets" |
    |            "elevators" | "conveyors" | "frogger" |
-   |            "frogger_ahead" | "qbert" | "text"
+   |            "frogger_ahead" | "qbert" | "jr_jungle" | "jr_chains" | "text"
    |  sticky actions, randomized start delay, frame skip
    v
 killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge.lua
@@ -26,7 +26,8 @@ scripts/check_reward.py          scripted players under a training reward, befor
 scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
 scripts/jobs.py                  heavy jobs one at a time, and a list of them
-scripts/join_nets.py             Donkey Kong: the nets of several screens as one checkpoint
+scripts/record_plain.py          Donkey Kong Jr.: games played by hand-written rules, for pretrain.py
+scripts/join_nets.py             Donkey Kong and Donkey Kong Jr.: the nets of several screens as one checkpoint
 scripts/eval_policy.py           eval a checkpoint or random policy, record mp4 or MAME inputs, headline level-lives counts
 scripts/export_teacher.py        PPO champion -> (text state, action) rows
 scripts/gameplay_eval.py         LLM plays real Pac-Man through the env

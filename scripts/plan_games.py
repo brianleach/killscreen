@@ -4,7 +4,8 @@ Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the other views out from the saved states and the action held
 at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
 the rivets. --barrel-level, --elevator-level and --conveyor-level play that one screen of another
-level instead and stop when it is over. Frogger has one row for each
+level instead and stop when it is over. A Donkey Kong Jr. game stops at the first screen
+that has no planner, and only the jungle has one. Frogger has one row for each
 time the frog can hop, also without its view, and stops when --stop-after-level is cleared. Q*bert
 has one row for each time he can hop and stops when level 4 starts; rows without any score are the
 pause after a death, or have no way out.
@@ -37,6 +38,10 @@ from killscreen.dkong_rivet_planner import RivetPlanner
 from killscreen.dkong_rivet_route import RIVET_SCREEN, on_rivets
 from killscreen.dkong_route import playing
 from killscreen.dkong_start import BARRELS, start_at
+from killscreen.dkongjr_jungle_planner import JunglePlanner
+from killscreen.dkongjr_jungle_route import cause_of_death as jungle_death
+from killscreen.dkongjr_jungle_route import on_jungle
+from killscreen.dkongjr_vines import JUNGLE, died
 from killscreen.env import DKONG_JOINED, MAZE_MODES, KillscreenEnv, resolve_game, view_timing
 from killscreen.features import BARREL_VIEWS
 from killscreen.frogger_ahead import FROGGER_VIEWS
@@ -83,7 +88,9 @@ def play(
     maze_view: str,
 ) -> dict:
     ram = resolve_game(game).ram
-    dkong, frogger, qbert = (key in ram for key in ("mario_x", "frog_x", "qbert_row"))
+    dkong, junior, frogger, qbert = (
+        key in ram for key in ("mario_x", "junior_x", "frog_x", "qbert_row")
+    )
     barrels = tuple(BARREL_VIEWS)
     if elevator_level:
         barrels = ("elevators",)
@@ -92,6 +99,8 @@ def play(
     views = (maze_view,)
     if dkong:
         views = (*barrels, *DKONG_JOINED)
+    elif junior:
+        views = ("pixels",)
     elif frogger or qbert:
         views = tuple(FROGGER_VIEWS) if frogger else ("qbert",)
     act, view = load_policy(policy, views) if policy else (None, views[0])
@@ -107,6 +116,15 @@ def play(
             CONVEYOR_SCREEN: (
                 ConveyorPlanner(env, seed=seed, sees_luck=not hide_luck),
                 on_conveyors,
+            ),
+        }
+    elif junior:
+        # The planner of each screen, when it can choose, and what a life was lost to there.
+        screens = {
+            JUNGLE: (
+                JunglePlanner(env, seed=seed, sees_luck=not hide_luck),
+                on_jungle,
+                jungle_death,
             ),
         }
     elif qbert:
@@ -133,6 +151,10 @@ def play(
         if dkong:
             rivets = state["screen"] == RIVET_SCREEN
             judge, in_play = others.get(state["screen"], (planner, playing))
+            live = in_play(state)
+        elif junior:
+            rivets = False
+            judge, in_play, death = screens[state["screen"]]
             live = in_play(state)
         elif frogger or qbert:
             # A step ends only when the player can hop, and Q*bert's planner sees a death itself.
@@ -163,6 +185,9 @@ def play(
             dying = next((s for s in env.step_states if s["dying"]), None)
             if dying:
                 events.append(["died", state["level"], cause_of_death(dying), step])
+        elif junior:
+            if died(state, states[-1]):
+                events.append(["died", state["screen"], death(states[-1]), step])
         elif info["lives"] < state["lives"]:
             left = state["bonus_left"] if dkong else info["dots_remaining"]
             if qbert:
@@ -171,6 +196,8 @@ def play(
         barrels_cleared = dkong and state["screen"] == BARRELS != states[-1]["screen"]
         if barrels_cleared:
             events.append(["cleared_barrels", state["level"], info["lives"], step])
+        if junior and state["screen"] == JUNGLE != states[-1]["screen"]:
+            events.append(["cleared_jungle", state["level"], info["lives"], step])
         name = "elevators" if elevator_level else "conveyors" if conveyor_level else None
         screen_cleared = name and states[-1]["step"] == CLEARED_STEP
         if screen_cleared:
@@ -182,6 +209,8 @@ def play(
             qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
         )
         if over or done or (dkong and level_cleared):
+            break
+        if junior and states[-1]["screen"] not in screens:
             break
         if (barrel_level and barrels_cleared) or screen_cleared:
             break
@@ -195,7 +224,7 @@ def play(
         "states": np.array([[s[k] for k in keys] for s in states], dtype=np.int64),
         "keys": np.array(keys),
     }
-    if dkong or frogger or qbert:
+    if dkong or junior or frogger or qbert:
         rows["held"] = np.array(held, dtype=np.int64)
     else:
         rows[view] = np.array(seen, dtype=np.float32)
@@ -249,7 +278,7 @@ def main() -> None:
     parser.add_argument(
         "--hide-luck",
         action="store_true",
-        help="Donkey Kong: plan without the game's next random number",
+        help="Donkey Kong and Donkey Kong Jr.: plan without the game's next random number",
     )
     args = parser.parse_args()
     first, last = map(int, args.seeds.split("-"))
