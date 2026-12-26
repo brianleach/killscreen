@@ -236,7 +236,7 @@ Verified API details (0.289):
   into the checkpoint.
 
 - `eval_policy.py --record DIR` writes each game to `DIR/<game>_<seed>.inp` for MAME's own
-  `-playback` (commands in the README; keep DIR under `data/`, never commit the files).
+  `-playback` (commands in `docs/training.md`; keep DIR under `data/`, never commit the files).
   `KillscreenEnv(record=PATH)` and `MameBridge(record=PATH)` do it. Playback does not make the
   soft reset, so nothing after one replays (tried on Pac-Man, Donkey Kong and Frogger): the game is
   played on the first boot, one MAME process per game, and a second reset raises.
@@ -441,7 +441,7 @@ Verified API details (0.289):
   the rivet screen below for the pair). On later levels it cleared 50 of 100 barrel starts on level 2
   and none on levels 3 to 5, where `dkong_later_barrels_best.pt` plays. It is not the champion
   file. The run ended at 5.3M of 6M steps, reported as `/tmp` out of inodes (cause not
-  confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in the README.
+  confirmed: the envs' own files are few, see below), so set `TMPDIR` to a folder on disk for long runs. The settings used are in `docs/games/donkey-kong.md`.
 - `obs_mode="dkong_wide"` (`DkongWideView`, 208 values) is the 111 of `dkong`, then 97 more:
   Mario's landing pause, deadly fall, jump direction and last action; Kong's next throw; what
   each barrel shown is doing; and the next three barrels to pass over his next ladder and one
@@ -483,7 +483,7 @@ Verified API details (0.289):
   for a lost life and +10 for the clear, which ends the episode. The gate still plays
   full games. `--resume-logit-scale` multiplies the resumed actor's last layer, so that
   sampled play starts nearer the greedy play that was copied. The settings used are in
-  the README.
+  `docs/games/donkey-kong.md`.
 - `pretrain.py` on Donkey Kong games without frames trains for the barrel screen alone:
   it uses only rows where Mario is in play there, copies the recorded action (not the
   planner's scores, so `--score-temperature` does nothing), weights rows in mid-jump 0.1,
@@ -588,7 +588,7 @@ Verified API details (0.289):
   the rivets (21 fireball, 4 gap, 2 floor end). Do not use those seeds again. Picked on
   145000-145299: 277 of 300, against 242 for `rivets2_best.pt` under the same barrel net. Clears
   levelled off from about 2M steps. The view, the starts and the waiting charge changed
-  together. Commands are in the README, the test script and per-game results in
+  together. Commands are in `docs/games/donkey-kong.md`, the test script and per-game results in
   `data/tools/dkrivets3/` (`level1.py`, a new MAME process per game; `eval_policy.py`
   with 6 workers gave the same clears and lives lost on seeds 145000-145005). It was trained on
   level 1 only and also plays the rivets of level 2 (145 of 170 arrivals cleared in the final test).
@@ -1094,7 +1094,7 @@ Verified API details (0.289):
 - Seeds: 64000-64019 were used to find the planner's faults and 65000-65099 are the recorded
   games. 66000-66099 (first agent) and 78000-78099 (level 15) were the final tests (Dec 23, 2026): do not
   use them again. 68300-68339 are the
-  whole games below. 68000-68099 chose between copies, 68100-68299 gave the README's numbers, and 251000-253099
+  whole games below. 68000-68099 chose between copies, 68100-68299 gave the practice numbers in `docs/games/frogger.md`, and 251000-253099
   are the correction rounds.
 - Step length goes with the view: `env.VIEW_TIMING` lists those that do not take plain steps of 4
   frames, and `plan_games.py`, `pretrain.py` and `train_ppo.py` read it. Checkpoints store
@@ -1224,8 +1224,8 @@ Verified API details (0.289):
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
   plain HTML with no build step: `index.html` is the home page, each game has its own page
   (such as `pac-man.html`), `style.css` and `menu.js` are shared and pictures are PNG
-  files in `docs/img/` at the game's own size. Keep the numbers in step with the README,
-  on the home page's cards too.
+  files in `docs/img/` at the game's own size. Keep the numbers in step with the
+  write-ups in `docs/games/` and the results table in the README, on the home page's cards too.
 - To add a game: copy `qbert.html` to a new page and change its title, descriptions and
   text; add one card to "The games" in `index.html` and name the game in that page's
   `description`; add one link to the "Games" menu in the header. There is no shared header file,
@@ -1250,7 +1250,10 @@ Verified API details (0.289):
   gameplay eval, Flywheel scorer, job list)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus the results site (see above)
-  and the logo and favicon files that it and the README use
+  and the logo and favicon files that it and the README use. The README is one page; the detail is here:
+  `docs/games/<game>.md` (results, how each agent was made, commands), `training.md` (training,
+  evaluation, recording, job queue), `architecture.md` (diagram, randomness, throughput),
+  `distillation.md`, `limitations.md` and `adding-a-game.md`
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup
