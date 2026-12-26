@@ -42,8 +42,9 @@ Each net copied a set of hand-written rules. No reinforcement learning was used.
   six keys up, and dodge when an enemy will be in the way.
 - **Neither uses the game's random number**, and neither tries moves out in MAME.
 - **Copying:** the rules played the recorded games, with some random moves mixed in so that the nets also saw
-  how to get out of trouble. The jungle net learned from 200 games. The chains net learned from 500, and in 200
-  of those an earlier copy made half of the moves.
+  how to get out of trouble. The jungle net learned from 200 recorded games. The chains net learned from 500, and in 200
+  of those an earlier copy made half of the moves. A tenth of the games were held out of training and only chose
+  which weights to keep.
 
 **The nets are not better than the rules they copied.** Each was compared with its rules once, on one screen,
 200 games each on the same seeds:
@@ -63,7 +64,7 @@ Each net plays from a list of numbers worked out from the game's memory, not fro
 has 96 and `jr_chains` 200. `jr_jungle+jr_chains` gives both, and whose turn it is.
 
 - **The jungle view already holds what the rules think of each move**, so that net has little left to work
-  out by itself. It also takes as long as the rules, about 25 ms a step.
+  out by itself. It also takes as long as the rules, about 25 ms for each state.
 - **Not on the screen, jungle:** how long until Junior's next move on a vine can start, the game's difficulty
   setting, and whether a snapjaw going left is a slow or a fast one.
 - **Not on the screen, chains:** the heights at which each bird will turn, and the difficulty setting.
@@ -123,5 +124,5 @@ gives a different game than in a process of its own, so its results are not the 
 - No screen from level 3 on was tried with these nets, and none of the training was on a level above 1.
 - Each kept net is from one training run. How much another run would differ was not tried.
 - No reinforcement learning and no text view, and the reward weights are untested.
-- `killscreen.dkongjr_jungle_planner` and `killscreen.dkongjr_chains_planner` try moves out in MAME. The nets did
-  not copy them. `plan_games.py --game dkongjr` runs the jungle one; no script runs the other.
+- `killscreen.dkongjr_jungle_planner` tries moves out in MAME (`plan_games.py --game dkongjr`). The nets did not
+  copy it.

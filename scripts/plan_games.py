@@ -4,8 +4,8 @@ Writes one folder per game for pretrain.py, with the maze view at every step for
 Pac-Man; pretrain.py works the other views out from the saved states and the action held
 at each. A Donkey Kong game stops once level 1 is cleared, which has the barrels and
 the rivets. --barrel-level, --elevator-level and --conveyor-level play that one screen of another
-level instead and stop when it is over. A Donkey Kong Jr. game stops once level 1 is cleared, or at
-the first screen that has no planner. Frogger has one row for each
+level instead and stop when it is over. A Donkey Kong Jr. game stops at the first screen
+that has no planner, and only the jungle has one. Frogger has one row for each
 time the frog can hop, also without its view, and stops when --stop-after-level is cleared. Q*bert
 has one row for each time he can hop and stops when level 4 starts; rows without any score are the
 pause after a death, or have no way out.
@@ -208,7 +208,7 @@ def play(
         done = (frogger and info["level"] > stop_after_level) or (
             qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
         )
-        if over or done or ((dkong or junior) and level_cleared):
+        if over or done or (dkong and level_cleared):
             break
         if junior and states[-1]["screen"] not in screens:
             break

@@ -56,8 +56,8 @@ uv run pytest                          # tests that need ROMs, MAME or torch ski
 KILLSCREEN_ROM_PATH=$KILLSCREEN_ROM_PATH uv run python scripts/smoke_random.py
 ```
 
-CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. There 1,152 tests pass
-and 143 are skipped, because they need one of those.
+CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. There 1,134 tests pass
+and 141 are skipped, because they need one of those.
 
 [Training and evaluation](docs/training.md) has the commands to train an agent, test it, record its
 games and queue heavy jobs. Training needs PyTorch, and the pinned build is for one AMD chip, so read

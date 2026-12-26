@@ -551,8 +551,6 @@ class KillscreenEnv(gym.Env):
         self._steps = 0
         self.step_states = []
         self._last_action = 0
-        if self._jr_views:
-            self._jr_views = JrViews(self.obs_mode)
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
