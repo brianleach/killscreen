@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import gymnasium as gym
 import numpy as np
 
 if TYPE_CHECKING:
@@ -38,11 +39,14 @@ def level_writes(level: int, *, lives: int | None = None) -> dict[int, int]:
 
 
 def start_at(
-    env: KillscreenEnv, level: int, *, lives: int | None = None
+    env: KillscreenEnv, level: int, *, lives: int | None = None, delay: int = 0
 ) -> tuple[np.ndarray | dict[str, np.ndarray], dict]:
     """Send a game in play to a fresh board of `level`. Call it right after `env.reset`, whose
-    seed then still decides the game. The env begins again there as after a reset, and this
-    returns what `reset` returns. The score is left where it was."""
+    seed then still decides the game. `delay` frames of live play run first, as a reset's start
+    delay does. The env begins again there as after a reset, and this returns what `reset`
+    returns. The score is left where it was."""
+    if delay < 0:
+        raise ValueError("delay must be >= 0")
     state = env.last_state
     if not (
         state["game_state"] == PLAYING
@@ -66,4 +70,27 @@ def start_at(
     # A step would pay for the change of board, could repeat the last action of the board
     # before, and would leave that board's frames in the stack.
     counts = {key: env.last_state[key] for key in env.game.counters}
-    return env._begin(*env._bridge_step("noop", 1), counts)
+    return env._begin(*env._bridge_step("noop", 1 + delay), counts)
+
+
+class PacmanStart(gym.Wrapper):
+    """Start fresh episodes at a level, with a reset-like start delay. A saved-state or practice
+    start is left where it is. Give the wrapped env no start delay of its own: the reset would
+    spend those frames before the jump."""
+
+    def __init__(
+        self, env: gym.Env, level: int, *, lives: int | None = None, delay_max_frames: int = 0
+    ) -> None:
+        super().__init__(env)
+        self.level, self.lives, self.delay_max_frames = level, lives, delay_max_frames
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple:
+        obs, info = self.env.reset(seed=seed, options=options)
+        if (options and "state" in options) or info.get("practice_start"):
+            return obs, info
+        delay = (
+            int(self.env.np_random.integers(0, self.delay_max_frames + 1))
+            if self.delay_max_frames
+            else 0
+        )
+        return start_at(self.env, self.level, lives=self.lives, delay=delay)
