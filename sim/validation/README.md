@@ -82,9 +82,10 @@ is needed.
 - Live board extraction at displayed level 21 succeeded: 28x31, 244 dots/energizers, house
   `[11, 13]..[16, 15]`, door `[14, 12]`, exit `[14, 11]`, written to gitignored
   `data/sim/board_l21.json`.
-- `pytest sim/validation -q`: 2 passed (synthetic board smoke test and synthetic tilemap
-  mapping test).
-- Replay against the scaffold `killscreen_sim` (rules not implemented yet) ran all 3,777
-  actions / 3,778 states and reported the expected first divergence at frame 1 (`pacman_x`
-  expected 130, got 128; ghosts also stayed at their starts). Re-run after the core rules are
-  merged.
+- `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
+  synthetic tilemap mapping test).
+- Replay against the recorded level-21 route: 1,046/3,778 exact frames (27.69%). Pac-Man
+  movement matches through frame 2,828 (cornering, dot and energizer pauses, wall stops).
+  Ghosts match through the first tunnel entry; first divergence is frame 1,022 (`blinky_x`
+  expected 14, got 13). Remaining gaps are tunnel phase handoffs on entry/exit, frightened
+  ghost randomness, eyes-to-house micro-pathing, and death/level-clear freeze timing.

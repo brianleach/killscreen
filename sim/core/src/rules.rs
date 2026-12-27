@@ -556,9 +556,6 @@ impl Sim {
                             self.state.ghost_reverse[index] = true;
                         }
                     }
-                    for index in 0..4 {
-                        self.ghost_shift_s(index, 2);
-                    }
                     self.state.ghost_freeze = 1;
                     energizer = true;
                 }
@@ -661,7 +658,15 @@ impl Sim {
             self.state.pacman.phase_hold = true;
         } else {
             if last_event {
-                self.state.pacman.pause_frames = if energizer { 3 } else { 1 };
+                self.state.pacman.pause_frames = if energizer {
+                    if rn <= 6 {
+                        4
+                    } else {
+                        3
+                    }
+                } else {
+                    1
+                };
                 self.state.pacman.pause_advances = energizer;
             }
             if !held {
@@ -1013,18 +1018,14 @@ impl Sim {
     }
 
     fn step_ghosts(&mut self, _events: &mut Vec<Event>) {
-        if self.state.ghost_freeze > 0 {
+        let freeze_frame = self.state.ghost_freeze > 0;
+        let mut freeze_phase = [0u8; 4];
+        if freeze_frame {
             self.state.ghost_freeze -= 1;
-            // Normal-speed phases still advance on a frozen frame.
             for index in 0..4 {
-                let nu = self.ghost_normal_units(index) as u16;
-                let np = self.state.ghosts[index].normal_phase as u16 + nu;
-                self.state.ghosts[index].normal_phase = (np % 16) as u8;
-                let units = self.state.ghosts[index].speed_units as u16;
-                let phase = self.state.ghosts[index].speed_phase as u16 + units;
-                self.state.ghosts[index].speed_phase = (phase % 16) as u8;
+                freeze_phase[index] = self.state.ghosts[index].normal_phase;
+                self.ghost_shift_s(index, 2);
             }
-            return;
         }
         for index in 0..4 {
             let in_house = self.state.ghosts[index].in_house;
@@ -1082,19 +1083,38 @@ impl Sim {
                 && !tunnel_slow
                 && !self.state.ghosts[index].frightened;
             let (phase, phase_units) = if use_normal {
-                (self.state.ghosts[index].normal_phase, normal_units)
+                let phase = if freeze_frame {
+                    freeze_phase[index]
+                } else {
+                    self.state.ghosts[index].normal_phase
+                };
+                (phase, normal_units)
             } else {
                 {
                     let ghost = &mut self.state.ghosts[index];
                     if ghost.speed_units != units {
                         ghost.speed_units = units;
-                        ghost.speed_phase = default_speed_phase(units);
+                        ghost.speed_phase = if units == 10 {
+                            let final_normal =
+                                (ghost.normal_phase as u16 + normal_units as u16) % 16;
+                            if final_normal <= 1 {
+                                0
+                            } else {
+                                4
+                            }
+                        } else {
+                            default_speed_phase(units)
+                        };
                     }
                 }
                 (self.state.ghosts[index].speed_phase, units)
             };
             let raw = phase as u16 + phase_units as u16;
-            let m = raw / 16;
+            let m = if freeze_frame {
+                (raw / 16).saturating_sub(1) as u16
+            } else {
+                (raw / 16) as u16
+            };
             let rn = (raw % 16) as u8;
             if in_house || status == GhostStatus::LeavingHouse {
                 self.ghost_house_step(index, m);
@@ -1145,16 +1165,24 @@ impl Sim {
                     }
                 }
             }
-            if use_normal {
+            if freeze_frame {
+                let ghost = &mut self.state.ghosts[index];
+                let np = ghost.normal_phase as u16 + normal_units as u16;
+                ghost.normal_phase = (np % 16) as u8;
+                let sp = ghost.speed_phase as u16 + ghost.speed_units as u16;
+                ghost.speed_phase = (sp % 16) as u8;
+                ghost.normal_units = normal_units;
+            } else if use_normal {
                 self.state.ghosts[index].normal_phase = rn;
                 self.state.ghosts[index].speed_units = normal_units;
                 self.state.ghosts[index].speed_phase = rn;
+                self.state.ghosts[index].normal_units = normal_units;
             } else {
                 self.state.ghosts[index].speed_phase = rn;
                 let np = self.state.ghosts[index].normal_phase as u16 + normal_units as u16;
                 self.state.ghosts[index].normal_phase = (np % 16) as u8;
+                self.state.ghosts[index].normal_units = normal_units;
             }
-            self.state.ghosts[index].normal_units = normal_units;
         }
     }
 
@@ -1342,10 +1370,6 @@ impl Sim {
         }
 
         let _energizer = self.step_pacman(action, &mut events);
-        if false {
-            // Ghosts do not move on the frame an energizer is eaten.
-            self.state.ghost_freeze = 1;
-        }
         self.update_elroy_flags();
         self.step_ghosts(&mut events);
         self.check_collisions(&mut events);
