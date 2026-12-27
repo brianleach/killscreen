@@ -88,8 +88,8 @@ def play(
     conveyor_level: int | None,
     hide_luck: bool,
     maze_view: str,
-    start_level: int | None,
-    boards: int | None,
+    start_level: int | None = None,
+    boards: int | None = None,
 ) -> dict:
     game_def = resolve_game(game)
     ram = game_def.ram

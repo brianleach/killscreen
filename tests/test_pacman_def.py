@@ -40,8 +40,21 @@ def test_pacman_definition_loads():
 
 def test_the_clock_and_the_pictures_are_not_in_the_vector_older_checkpoints_were_trained_on():
     game = load_game(PACMAN_TOML)
-    left_out = {"mode_timer"} | {key for key in game.state_keys() if key.endswith("_sprite")}
-    assert len(left_out) == 6 and left_out <= set(game.state_keys())
+    left_out = (
+        {"mode_timer"}
+        | {key for key in game.state_keys() if key.endswith("_sprite")}
+        | {
+            "ghost_dot_counter",
+            "pinky_counter",
+            "inky_counter",
+            "clyde_counter",
+            "died_in_level",
+            "home_timer",
+            "elroy1_flag",
+            "elroy2_flag",
+        }
+    )
+    assert len(left_out) == 14 and left_out <= set(game.state_keys())
     assert [key for key, _ in game.feature_fields()] == [
         key for key in game.state_keys() if key not in left_out
     ]
