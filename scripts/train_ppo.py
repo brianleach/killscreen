@@ -37,6 +37,7 @@ from killscreen.features import (
 )
 from killscreen.frogger_ahead import FROGGER_VIEWS, frogger_view_size
 from killscreen.pacman_lives import PacmanLives
+from killscreen.pacman_start import FIRST_LEVEL, KILLSCREEN, PacmanStart
 from killscreen.ppo import (
     PPOConfig,
     auto_device,
@@ -145,6 +146,11 @@ def training_parser() -> argparse.ArgumentParser:
         "episodes just before lives the env lost",
     )
     parser.add_argument(
+        "--pacman-level",
+        type=int,
+        help="Pac-Man: start fresh training episodes on a fresh board of this displayed level",
+    )
+    parser.add_argument(
         "--levels",
         default="1",
         help="with --starts: levels whose barrel screens the whole games play, by turns: 1,1,2,3",
@@ -175,6 +181,11 @@ def training_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gate-sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--gate-start-delay-max-frames", type=int, default=30)
     parser.add_argument("--max-eval-steps", type=int, default=6000)
+    parser.add_argument(
+        "--gate-stop-after-level",
+        type=int,
+        help="end each gate game once this displayed level is cleared",
+    )
     return parser
 
 
@@ -192,6 +203,23 @@ def training_env(args: argparse.Namespace) -> dict:
     wrapper = BarrelScreen if args.barrel_screen else None
     if args.near_deaths is not None:
         wrapper = partial(PacmanLives, start_prob=args.near_deaths)
+    if args.pacman_level is not None:
+        if game_def.mame_set != "pacman":
+            raise SystemExit(f"--pacman-level is for Pac-Man, not {game_def.name}")
+        if not FIRST_LEVEL <= args.pacman_level <= KILLSCREEN:
+            raise SystemExit(f"--pacman-level must be {FIRST_LEVEL} to {KILLSCREEN}")
+        start = partial(
+            PacmanStart, level=args.pacman_level, delay_max_frames=args.start_delay_max_frames
+        )
+        if wrapper is None:
+            wrapper = start
+        else:
+            inner = wrapper
+
+            def both(env):
+                return inner(start(env))
+
+            wrapper = both
     if args.rivet_screen:
         arrivals = sorted(args.rivet_screen.glob("*.sta"))
         if not arrivals:
@@ -224,7 +252,9 @@ def training_env(args: argparse.Namespace) -> dict:
         "obs_size": (obs_h, obs_w),
         "downscale": args.downscale,
         "sticky_action_prob": args.sticky_action_prob,
-        "start_delay_max_frames": args.start_delay_max_frames,
+        "start_delay_max_frames": (
+            0 if args.pacman_level is not None else args.start_delay_max_frames
+        ),
         "practice_prob": args.practice_prob,
     }
 
@@ -313,20 +343,25 @@ def main() -> None:
         else [args.stack_frames, *env_kwargs["obs_size"]],
         "ram_dim": len(game_def.feature_fields()) if args.obs_mode == "pixels+ram" else 0,
         "n_actions": len(game_def.actions),
+        "start_level": args.pacman_level,
     }
 
     eval_device = auto_device()
 
     def eval_checkpoint(path: Path, label: str) -> dict:
         model, meta = load_checkpoint(str(path), device=eval_device)
+        settings = env_settings(meta)
+        if args.pacman_level is not None:
+            settings["start_level"] = args.pacman_level
         summary = evaluate_policy(
             meta["game"],
             lambda seed: checkpoint_policy(model, device=eval_device),
             gate_seeds,
-            **env_settings(meta),
+            **settings,
             sticky_action_prob=args.gate_sticky_action_prob,
             start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
+            stop_after_level=args.gate_stop_after_level,
         )
         summary["label"] = label
         return summary

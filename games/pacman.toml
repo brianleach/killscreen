@@ -84,6 +84,17 @@ pacman_sprite = { address = 0x4FFA, feature = false }
 death_flag = { address = 0x4DA5 }
 # Ghosts eaten during the current energizer, 0..4.
 ghosts_eaten = { address = 0x4DD0 }
+# Ghost house release state and difficulty flags, from the game's code (0x0A7C, 0x070E):
+# the global dot counter after a lost life, the three personal counters, the counter's timer,
+# and the two Cruise Elroy flags.
+ghost_dot_counter = { address = 0x4D9F, feature = false }
+pinky_counter = { address = 0x4E0F, feature = false }
+inky_counter = { address = 0x4E10, feature = false }
+clyde_counter = { address = 0x4E11, feature = false }
+died_in_level = { address = 0x4E12, feature = false }
+home_timer = { address = 0x4D97, size = 2, feature = false }
+elroy1_flag = { address = 0x4DB6, feature = false }
+elroy2_flag = { address = 0x4DB7, feature = false }
 # Main state: 1 attract, 2 coined, 3 game playing. Gate gameplay signals on this.
 game_state = { address = 0x4E00 }
 # Level substate: 3 = live play; 0x0C..0x1F level-clear flash; 0x20/0x21 intermission.

@@ -47,6 +47,8 @@ from killscreen.features import BARREL_VIEWS
 from killscreen.frogger_ahead import FROGGER_VIEWS
 from killscreen.frogger_planner import FroggerPlanner
 from killscreen.frogger_route import cause_of_death
+from killscreen.pacman_start import FIRST_LEVEL, KILLSCREEN
+from killscreen.pacman_start import start_at as pacman_start_at
 from killscreen.planner import Planner
 from killscreen.qbert_planner import QbertPlanner
 from killscreen.qbert_route import lives_lost_to
@@ -86,8 +88,19 @@ def play(
     conveyor_level: int | None,
     hide_luck: bool,
     maze_view: str,
+    start_level: int | None = None,
+    boards: int | None = None,
 ) -> dict:
-    ram = resolve_game(game).ram
+    game_def = resolve_game(game)
+    ram = game_def.ram
+    pacman = game_def.mame_set == "pacman"
+    if start_level is not None:
+        if not pacman:
+            raise ValueError("start_level is for Pac-Man only")
+        if boards is None:
+            boards = 1
+        if boards < 1:
+            raise ValueError("boards must be >= 1")
     dkong, junior, frogger, qbert = (
         key in ram for key in ("mario_x", "junior_x", "frog_x", "qbert_row")
     )
@@ -141,7 +154,15 @@ def play(
         obs, info = start_at(env, elevator_level, ELEVATOR_SCREEN)
     elif conveyor_level:
         obs, info = start_at(env, conveyor_level, CONVEYOR_SCREEN)
+    elif start_level is not None:
+        delay = (
+            int(env.np_random.integers(0, env.start_delay_max_frames + 1))
+            if env.start_delay_max_frames
+            else 0
+        )
+        obs, info = pacman_start_at(env, start_level, delay=delay)
     states = [env.last_state]
+    stop_display = start_level + boards - 1 if start_level is not None else None
     policy_turn = False
     frames, began = 0, time.time()
     for step in range(max_steps):
@@ -205,8 +226,10 @@ def play(
         if level_cleared:
             level = state["level"] + env.game.level_offset
             events.append(["cleared", level, info["lives"], step])
-        done = (frogger and info["level"] > stop_after_level) or (
-            qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level
+        done = (
+            (frogger and info["level"] > stop_after_level)
+            or (qbert and info["level"] >= QBERT_LEVELS * env.game.rounds_per_level)
+            or (pacman and stop_display is not None and info["level_display"] > stop_display)
         )
         if over or done or (dkong and level_cleared):
             break
@@ -260,6 +283,16 @@ def main() -> None:
         "--stop-after-level", type=int, default=4, help="Frogger: end a game once this is cleared"
     )
     parser.add_argument(
+        "--start-level",
+        type=int,
+        help="Pac-Man: start each game on a fresh board of this displayed level (1 to 256)",
+    )
+    parser.add_argument(
+        "--boards",
+        type=int,
+        help="Pac-Man: stop after this many level clears (default 1 with --start-level)",
+    )
+    parser.add_argument(
         "--keep-lives",
         action="store_true",
         help="Frogger: give lost frogs back, so that a policy's mistakes do not end the game",
@@ -281,6 +314,17 @@ def main() -> None:
         help="Donkey Kong and Donkey Kong Jr.: plan without the game's next random number",
     )
     args = parser.parse_args()
+    if args.start_level is not None or args.boards is not None:
+        if resolve_game(args.game).mame_set != "pacman":
+            parser.error("--start-level and --boards are for Pac-Man only")
+        if args.start_level is None:
+            args.start_level = FIRST_LEVEL
+        if args.boards is None:
+            args.boards = 1
+        if not FIRST_LEVEL <= args.start_level <= KILLSCREEN:
+            parser.error(f"--start-level must be {FIRST_LEVEL} to {KILLSCREEN}")
+        if args.boards < 1:
+            parser.error("--boards must be >= 1")
     first, last = map(int, args.seeds.split("-"))
     work = partial(
         play,
@@ -296,6 +340,8 @@ def main() -> None:
         conveyor_level=args.conveyor_level,
         hide_luck=args.hide_luck,
         maze_view=args.maze_view,
+        start_level=args.start_level,
+        boards=args.boards,
     )
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         games = {pool.submit(work, seed): seed for seed in range(first, last + 1)}
