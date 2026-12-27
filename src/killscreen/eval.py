@@ -337,9 +337,16 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out.update(game_counts(episodes))
     out.update(screen_metrics(episodes))
     rounds = episodes[0].get("rounds_per_level", 1)
+    starts = [min((int(k) for k in (e.get("lives_by_level") or {})), default=1) for e in episodes]
     for name, size in (("level_clears", rounds), ("round_clears", 1)):
         counted = range(1, (int(out["max_highest_level"]) - 1) // size + 1)
-        out[name] = {n: sum(e["highest_level"] > n * size for e in episodes) for n in counted}
+        out[name] = {
+            n: sum(
+                e["highest_level"] > n * size and n >= start
+                for e, start in zip(episodes, starts, strict=True)
+            )
+            for n in counted
+        }
     out["rounds_per_level"] = rounds
     for name in ("frogs_lost", "lives_lost"):
         causes = Counter(cause for e in episodes for _, cause, _ in e.get(name, ()))

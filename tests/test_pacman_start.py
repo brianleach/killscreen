@@ -70,6 +70,7 @@ class _FakeEnv(gym.Env):
         self.np_random = np.random.default_rng(0)
         self.practice = practice
         self.calls = []
+        self.game = "fake-game"
         self.action_space = gym.spaces.Discrete(1)
         self.observation_space = gym.spaces.Discrete(1)
 
@@ -88,6 +89,7 @@ def test_the_wrapper_starts_fresh_episodes_and_leaves_the_others(monkeypatch):
     monkeypatch.setattr(pacman_start, "start_at", fake_start)
     env = _FakeEnv()
     wrapped = PacmanStart(env, 21, lives=2)
+    assert wrapped.game == "fake-game"
     assert wrapped.reset(seed=1) == ("new", {"level_display": 21})
     assert started == [(21, 2, 0)]
     env.practice = 1

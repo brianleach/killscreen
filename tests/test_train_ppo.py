@@ -319,7 +319,7 @@ def test_the_gate_plays_a_pacman_level_start_at_that_level(run, tmp_path, monkey
     played = []
 
     def evaluate(game, policy, seeds, **kw):
-        played.append(kw.get("start_level"))
+        played.append((kw.get("start_level"), kw.get("stop_after_level")))
         metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
         return {f"mean_{name}": 1.0 for name in metrics}
 
@@ -335,11 +335,13 @@ def test_the_gate_plays_a_pacman_level_start_at_that_level(run, tmp_path, monkey
         "maze_turns",
         "--pacman-level",
         "21",
+        "--gate-stop-after-level",
+        "25",
         "--run-name",
         "p",
         during=reach_a_checkpoint,
     )
-    assert played == [21]
+    assert played == [(21, 25)]
     _, saved = load_checkpoint(str(tmp_path / "CHECKPOINT_DIR" / "p" / "step_0000100.pt"))
     assert saved["start_level"] == 21
 
