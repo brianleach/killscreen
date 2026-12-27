@@ -2,6 +2,8 @@ import os
 from collections import Counter
 from types import SimpleNamespace
 
+import gymnasium as gym
+import numpy as np
 import pytest
 
 from killscreen import pacman_start
@@ -13,6 +15,7 @@ from killscreen.pacman_start import (
     LEVEL,
     LIVES,
     PLAYING,
+    PacmanStart,
     level_writes,
     start_at,
 )
@@ -60,6 +63,61 @@ def test_a_level_that_never_starts_raises(monkeypatch):
     with pytest.raises(RuntimeError, match="never started"):
         start_at(env, 21)
     assert len(steps) == 3
+
+
+class _FakeEnv(gym.Env):
+    def __init__(self, practice=0):
+        self.np_random = np.random.default_rng(0)
+        self.practice = practice
+        self.calls = []
+        self.action_space = gym.spaces.Discrete(1)
+        self.observation_space = gym.spaces.Discrete(1)
+
+    def reset(self, *, seed=None, options=None):
+        self.calls.append((seed, options))
+        return 0, {"practice_start": self.practice}
+
+
+def test_the_wrapper_starts_fresh_episodes_and_leaves_the_others(monkeypatch):
+    started = []
+
+    def fake_start(env, level, *, lives=None, delay=0):
+        started.append((level, lives, delay))
+        return "new", {"level_display": level}
+
+    monkeypatch.setattr(pacman_start, "start_at", fake_start)
+    env = _FakeEnv()
+    wrapped = PacmanStart(env, 21, lives=2)
+    assert wrapped.reset(seed=1) == ("new", {"level_display": 21})
+    assert started == [(21, 2, 0)]
+    env.practice = 1
+    assert wrapped.reset() == (0, {"practice_start": 1})
+    env.practice = 0
+    wrapped.reset(options={"state": "slot", "frames": 1})
+    assert len(started) == 1
+    wrapped = PacmanStart(env, 21, delay_max_frames=5)
+    wrapped.reset()
+    assert 0 <= started[-1][2] <= 5
+
+
+def test_a_negative_delay_is_refused():
+    env = SimpleNamespace(last_state={"game_state": PLAYING, "level_substate": PLAYING})
+    with pytest.raises(ValueError, match="delay"):
+        start_at(env, 21, delay=-1)
+
+
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
+def test_a_delay_runs_frames_of_live_play_after_the_jump():
+    env = KillscreenEnv("pacman", sticky_action_prob=0, start_delay_max_frames=0, obs_mode="maze")
+    try:
+        env.reset(seed=0)
+        start_at(env, 21)
+        no_delay = env.last_state["mode_timer"]
+        env.reset(seed=0)
+        start_at(env, 21, delay=3)
+        assert env.last_state["mode_timer"] == no_delay + 3
+    finally:
+        env.close()
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")

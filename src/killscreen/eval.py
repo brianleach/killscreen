@@ -14,6 +14,7 @@ import numpy as np
 from killscreen.dkong_route import playing
 from killscreen.env import KillscreenEnv, resolve_game
 from killscreen.frogger_route import cause_of_death
+from killscreen.pacman_start import KILLSCREEN, PacmanStart
 from killscreen.qbert_route import lives_lost_to
 
 PolicyFn = Callable[[Any, dict], int]
@@ -48,7 +49,10 @@ def checkpoint_policy(model: Any, device: str = "cuda") -> PolicyFn:
 def env_settings(meta: dict[str, Any]) -> dict[str, Any]:
     """The env a checkpoint was trained for, from its meta: what it sees and how long a step is."""
     names = ("obs_mode", "frame_skip", "until_ready", "stack_frames", "downscale")
-    return {name: meta[name] for name in names} | {"obs_size": tuple(meta["obs_size"])}
+    out = {name: meta[name] for name in names} | {"obs_size": tuple(meta["obs_size"])}
+    if meta.get("start_level") is not None:
+        out["start_level"] = meta["start_level"]
+    return out
 
 
 class _VideoWriter:
@@ -224,6 +228,8 @@ def run_episode(
         "screens_played": screens_played,
         "frogs_lost": frogs_lost,
         "lives_lost": lives_lost,
+        "lives_lost_total": int(sum(v for v in lives_lost_by_level.values() if v is not None)),
+        "reached_killscreen": bool(highest_level >= KILLSCREEN),
         "rounds_per_level": rounds,
     }
 
@@ -265,7 +271,11 @@ def first_screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
 
 def game_counts(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     """The counts of `summarize` to which each game adds 0 or 1, whatever the other games do."""
-    return headline_metrics(episodes) | first_screen_metrics(episodes)
+    return (
+        headline_metrics(episodes)
+        | first_screen_metrics(episodes)
+        | {"killscreen_reached": sum(bool(e.get("reached_killscreen")) for e in episodes)}
+    )
 
 
 def mark_games(count: str, games: str, played: int) -> int:
@@ -346,6 +356,7 @@ def summarize(episodes: Sequence[dict[str, Any]]) -> dict[str, Any]:
     out["mean_ladder_steps"] = float(np.mean([e.get("ladder_steps", 0) for e in episodes]))
     out["episodes_with_ladder"] = int(sum(1 for e in episodes if e.get("ladder_steps", 0) > 0))
     out["mean_screens_cleared"] = float(np.mean([e.get("screens_cleared", 0) for e in episodes]))
+    out["mean_lives_lost"] = float(np.mean([e.get("lives_lost_total", 0) for e in episodes]))
     return out
 
 
@@ -368,6 +379,7 @@ def play_games(
     start_delay_max_frames: int = 0,
     max_steps: int = 10_000,
     stop_after_level: int | None = None,
+    start_level: int | None = None,
     video_path: str | None = None,
     video_seed: int | None = None,
     record_dir: Path | None = None,
@@ -377,8 +389,14 @@ def play_games(
 
     video_path records one episode: video_seed, or the first seed if unset.
     record_dir gets a MAME input recording of every game, each played by its own MAME process.
+    With start_level each game is played from a fresh board of that Pac-Man level instead.
     With a mark no game starts once it is out of reach, so the list may be short or empty.
     """
+    if start_level is not None:
+        if resolve_game(game).mame_set != "pacman":
+            raise ValueError("start_level is for Pac-Man only")
+        if record_dir is not None:
+            raise ValueError("start_level cannot be recorded: the level jump is not in the file")
     in_reach = mark.while_in_reach if mark else iter
     if video_seed is None:
         video_seed = seeds[0]
@@ -394,10 +412,12 @@ def play_games(
             obs_size=obs_size,
             downscale=downscale,
             sticky_action_prob=sticky_action_prob,
-            start_delay_max_frames=start_delay_max_frames,
+            start_delay_max_frames=0 if start_level is not None else start_delay_max_frames,
             render_mode="rgb_array" if video_path is not None else None,
             record=recording,
         )
+        if start_level is not None:
+            env = PacmanStart(env, start_level, delay_max_frames=start_delay_max_frames)
         try:
             # A recording's MAME has started and is writing the file, so its game is played.
             for seed in group if recording else in_reach(group):

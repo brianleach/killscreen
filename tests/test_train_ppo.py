@@ -16,6 +16,7 @@ from killscreen.features import (  # noqa: E402
 )
 from killscreen.frogger_view import frogger_feature_count  # noqa: E402
 from killscreen.pacman_lives import PacmanLives  # noqa: E402
+from killscreen.pacman_start import PacmanStart  # noqa: E402
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
     PPOConfig,
@@ -295,6 +296,52 @@ def test_near_deaths_wraps_pacman_only(run):
     assert run()["env"]["wrapper"] is None
     with pytest.raises(SystemExit, match="for Pac-Man, not dkong"):
         run(*DKONG, "--near-deaths", "0.8")
+
+
+def test_pacman_level_wraps_the_training_envs_and_moves_the_delay_to_the_jump(run):
+    env = run("--pacman-level", "21")["env"]
+    assert env["wrapper"].func is PacmanStart
+    assert env["wrapper"].keywords == {"level": 21, "delay_max_frames": 30}
+    assert env["start_delay_max_frames"] == 0
+    env = run("--pacman-level", "21", "--near-deaths", "0.8", "--start-delay-max-frames", "7")[
+        "env"
+    ]
+    assert env["start_delay_max_frames"] == 0
+    assert env["wrapper"].__name__ == "both"
+    with pytest.raises(SystemExit, match="for Pac-Man, not dkong"):
+        run(*DKONG, "--pacman-level", "21")
+    with pytest.raises(SystemExit, match="must be 1 to 256"):
+        run("--pacman-level", "0")
+
+
+def test_the_gate_plays_a_pacman_level_start_at_that_level(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
+    played = []
+
+    def evaluate(game, policy, seeds, **kw):
+        played.append(kw.get("start_level"))
+        metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
+        return {f"mean_{name}": 1.0 for name in metrics}
+
+    monkeypatch.setattr(train_ppo, "evaluate_policy", evaluate)
+    meta = {"obs_mode": "maze_turns", "obs_shape": [150]}
+    net = ActorCritic(_space_from_meta(meta), 5)
+
+    def reach_a_checkpoint(on_checkpoint, **kw):
+        on_checkpoint(100, net, PPOConfig())
+
+    run(
+        "--obs-mode",
+        "maze_turns",
+        "--pacman-level",
+        "21",
+        "--run-name",
+        "p",
+        during=reach_a_checkpoint,
+    )
+    assert played == [21]
+    _, saved = load_checkpoint(str(tmp_path / "CHECKPOINT_DIR" / "p" / "step_0000100.pt"))
+    assert saved["start_level"] == 21
 
 
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
