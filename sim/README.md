@@ -1,0 +1,30 @@
+# killscreen-sim
+
+Headless Rust rules engine for research on Pac-Man, with PyO3 bindings and a CLI. Read
+`CLEAN_ROOM.md` first: this crate is an independent clean-room reimplementation, ships no ROM
+code or assets, and loads real boards only at runtime from the user's own ROM.
+
+## Layout
+
+- `core/`: board data, state, Pac-Man and ghost rules, level parameters, `Sim`.
+- `search/`: beam/MCTS recovery search using the core.
+- `py/`: PyO3 module `killscreen_sim` built with maturin.
+- `cli/`: `killscreen-sim` command line tool.
+- `validation/`: Python harness that compares the engine against MAME states kept under
+  gitignored `data/`.
+
+## Build and test
+
+```bash
+cd sim
+cargo test --workspace
+cargo run -p killscreen-sim-cli -- --help
+cd py && ../../.venv/bin/maturin develop
+```
+
+## Board data
+
+`Board` is JSON: `width`, `height`, row-major `tiles` (`wall`, `floor`, `dot`, `energizer`,
+`door`, `house`), pixel/tile offsets, Pac-Man and ghost starts, ghost house, tunnel, no-up
+tiles and scatter targets. The validation harness builds it from a live MAME session; tests
+construct synthetic boards.
