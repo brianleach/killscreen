@@ -513,7 +513,12 @@ games recorded with it clears 5 of 100 boards, and 1M PPO steps with near-deaths
 100, the same as the old view. `maze_turns_fake` adds eight values for out-and-back head
 fakes (whether the fake lives and the chance to live the 24-tile run after the reversal); its
 planner copy clears 3 of 100 boards and 1M PPO steps reach 16 of 100, within noise of the
-old view. Reaching the kill screen under
+old view. **Recovery training.** A sticky-actions curriculum from the `maze_turns` PPO net (1M
+steps at sticky 0.15 with near-deaths, best checkpoint at 600k steps) raised level-21 boards
+cleared at sticky 0.25 from 15 to 35 of 100 (lives lost 2.61 a board) and at sticky 0.20 from
+17 to 45 of 100; at sticky 0.15 it clears 47 of 100. Continuing from that checkpoint at sticky
+0.20 or 0.25 made the 0.25 result worse (17 and 24 of 100). The policy is still far from the
+1% death rate per board needed for 235 boards. Reaching the kill screen under
 sticky actions needs recovery from missed turns that the current views do not show well
 enough: the `maze_turns` runs never turn back later, so it cannot value the head fakes the
 books use, and its ghost forecast is approximate at the end of a board. The deterministic
