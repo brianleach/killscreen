@@ -10,6 +10,7 @@ from killscreen import pacman_start
 from killscreen.env import KillscreenEnv
 from killscreen.pacman_start import (
     ALL_DOTS,
+    DIFFICULTY,
     DOTS_EATEN,
     KILLSCREEN,
     LEVEL,
@@ -21,13 +22,33 @@ from killscreen.pacman_start import (
 )
 
 
+def _writes(level, pointer, *, lives=None):
+    out = {
+        LEVEL: (level - 2) % 256,
+        DOTS_EATEN: ALL_DOTS,
+        DIFFICULTY: pointer & 0xFF,
+        DIFFICULTY + 1: pointer >> 8,
+    }
+    if lives is not None:
+        out[LIVES] = lives
+    return out
+
+
 def test_level_writes_clear_the_board_before():
-    assert level_writes(2) == {LEVEL: 0, DOTS_EATEN: ALL_DOTS}
-    assert level_writes(21) == {LEVEL: 19, DOTS_EATEN: ALL_DOTS}
-    assert level_writes(256) == {LEVEL: 254, DOTS_EATEN: ALL_DOTS}
+    assert level_writes(2) == _writes(2, 0x0068)
+    assert level_writes(21) == _writes(21, 0x007B)
+    assert level_writes(256) == _writes(256, 0x007B)
     # The byte wraps, so level 1 is loaded by clearing the kill screen level.
-    assert level_writes(1) == {LEVEL: 255, DOTS_EATEN: ALL_DOTS}
-    assert level_writes(21, lives=2) == {LEVEL: 19, DOTS_EATEN: ALL_DOTS, LIVES: 2}
+    assert level_writes(1) == _writes(1, 0x0067)
+    assert level_writes(21, lives=2) == _writes(21, 0x007B, lives=2)
+
+
+def test_the_difficulty_pointer_lands_on_the_target_levels_entry():
+    # The clear routine advances the pointer by one, stopping at the last entry 0x14.
+    for level, entry in ((1, 0), (2, 1), (3, 2), (20, 19), (21, 20), (22, 20), (256, 20)):
+        writes = level_writes(level)
+        pointer = writes[DIFFICULTY] + 256 * writes[DIFFICULTY + 1]
+        assert pointer + 1 == 0x0068 + entry
 
 
 def test_levels_outside_1_to_256_are_refused():
@@ -149,6 +170,14 @@ def test_a_written_start_is_played_and_clears_to_the_next_level():
         ) == (129, 100, 128, 124, 144, 124, 112, 124)
         tiles = Counter(env.last_vram)
         assert (tiles[0x10], tiles[0x14]) == (240, 4)
+        # The difficulty pointer sits on the table's last entry (0x14) and the blue time is
+        # 1 unit, so the ghosts do not turn blue on level 21.
+        assert env._bridge.read([(0x4E0A, 1), (0x4E0B, 1), (0x4DBD, 1), (0x4DBE, 1)]) == [
+            0x7C,
+            0,
+            1,
+            0,
+        ]
         # The board the game loads is the one it would after clearing level 21.
         env._bridge.write({DOTS_EATEN: ALL_DOTS})
         for _ in range(200):
@@ -163,14 +192,23 @@ def test_a_written_start_is_played_and_clears_to_the_next_level():
         else:
             raise AssertionError("level 22 never started")
         assert info["level_display"] == 22
-        # Lives are written and kept through the level load.
+        # The pointer stays on the last entry, so level 22 keeps the hardest board.
+        assert env._bridge.read([(0x4E0A, 1), (0x4DBD, 1), (0x4DBE, 1)]) == [0x7C, 1, 0]
+        # Lives are written and kept through the level load; level 2 has 5 seconds of blue.
         obs, info = start_at(env, 2, lives=2)
         assert (env.last_state["level"], env.last_state["lives"], info["lives"]) == (1, 2, 2)
-        # Level 1 is reached through the byte's wrap and has its full board.
+        assert env._bridge.read([(0x4E0A, 1), (0x4DBD, 1), (0x4DBE, 1)]) == [0x69, 0x58, 0x02]
+        # Level 1 is reached through the byte's wrap and has its full board, with 6 seconds of
+        # blue.
         obs, info = start_at(env, 1)
         assert (env.last_state["level"], info["level_display"]) == (0, 1)
+        assert env._bridge.read([(0x4E0A, 1), (0x4DBD, 1), (0x4DBE, 1)]) == [0x68, 0xD0, 0x02]
         tiles = Counter(env.last_vram)
         assert (tiles[0x10], tiles[0x14]) == (240, 4)
+        # Level 3 follows the intermission after level 2, with 4 seconds of blue.
+        obs, info = start_at(env, 3)
+        assert (env.last_state["level"], info["level_display"]) == (2, 3)
+        assert env._bridge.read([(0x4E0A, 1), (0x4DBD, 1), (0x4DBE, 1)]) == [0x6A, 0xE0, 0x01]
     finally:
         env.close()
 
