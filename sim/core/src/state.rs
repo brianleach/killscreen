@@ -68,6 +68,21 @@ pub struct PacmanState {
     pub y: u16,
     pub dir: Option<Direction>,
     pub desired: Option<Direction>,
+    /// Speed-pattern remainder, in sixteenths of a pixel (0..16).
+    #[serde(default)]
+    pub speed_phase: u8,
+    /// Frames still paused after eating a dot or energizer.
+    #[serde(default)]
+    pub pause_frames: u8,
+    /// Direction being left while cornering around a tile centre.
+    #[serde(default)]
+    pub corner_from: Option<Direction>,
+    /// Speed phase held for one frame after a dot eaten mid-move.
+    #[serde(default)]
+    pub phase_hold: bool,
+    /// Whether the current pause advances the speed phase (energizer pause).
+    #[serde(default)]
+    pub pause_advances: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -77,6 +92,35 @@ pub struct GhostState {
     pub dir: Direction,
     pub status: GhostStatus,
     pub frightened: bool,
+    /// Speed-pattern remainder, in sixteenths of a pixel (0..16).
+    #[serde(default)]
+    pub speed_phase: u8,
+    /// Speed percent used by the current speed pattern (to detect changes).
+    #[serde(default)]
+    pub speed_units: u8,
+    /// True while the ghost is still inside the house or leaving it.
+    #[serde(default)]
+    pub in_house: bool,
+    /// One-tile lookahead direction decided at the previous tile centre.
+    #[serde(default)]
+    pub planned_dir: Option<Direction>,
+    /// Normal-speed pattern phase, advancing every frame even in the house
+    /// and tunnel so that leaving them resumes on the right frame.
+    #[serde(default)]
+    pub normal_phase: u8,
+    #[serde(default)]
+    pub normal_units: u8,
+    /// Pattern-offset index (0..4) for normal ghost speed; shifts at
+    /// energizers (+2) and tunnel passages (+3).
+    #[serde(default)]
+    pub normal_s: u8,
+    /// True while crossing the tunnel (slow tiles and off-screen lane).
+    #[serde(default)]
+    pub in_tunnel: bool,
+    /// At the outer edge of the tunnel slow zone: first frame is slow, the
+    /// next uses normal speed.
+    #[serde(default)]
+    pub tunnel_edge: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -106,6 +150,30 @@ pub struct State {
     pub phase: ModePhase,
     pub release: GhostReleaseState,
     pub done: bool,
+    /// Packed bitmap of eaten dot/energizer tiles (bit index = row * width + col).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eaten_mask: Vec<u8>,
+    /// Forced-reversal request for each ghost, applied at the next tile centre.
+    #[serde(default)]
+    pub ghost_reverse: [bool; 4],
+    /// Frames the ghosts are frozen by an energizer eaten this frame.
+    #[serde(default)]
+    pub ghost_freeze: u8,
+    #[serde(default)]
+    pub elroy1: bool,
+    #[serde(default)]
+    pub elroy2: bool,
+    #[serde(default)]
+    pub elroy_suspended: bool,
+    #[serde(default)]
+    pub extra_life_awarded: bool,
+    /// Small deterministic random state for frightened-ghost turns.
+    #[serde(default)]
+    pub rng: u32,
+    /// Energizers eaten this level (used by the empirically observed phase
+    /// cadence of Pac-Man's speed pattern).
+    #[serde(default)]
+    pub energizer_count: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
