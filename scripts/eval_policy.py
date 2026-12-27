@@ -220,12 +220,13 @@ def main() -> None:
         f"{unit}s cleared mean {summary['mean_levels_cleared']:.2f}  "
         f"steps mean {summary['mean_steps']:.0f}"
     )
-    print(
-        f"level 1 cleared {summary['level1_clears']}/{played}  "
-        f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
-        f"clean level 1 {summary['clean_level1']}  "
-        f"level 2 cleared {summary['level2_clears']}"
-    )
+    if env_kwargs.get("start_level", 1) == 1:
+        print(
+            f"level 1 cleared {summary['level1_clears']}/{played}  "
+            f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
+            f"clean level 1 {summary['clean_level1']}  "
+            f"level 2 cleared {summary['level2_clears']}"
+        )
     by_level = ", ".join(f"{n}: {games}" for n, games in summary["level_clears"].items())
     print(f"games that cleared each level  {by_level or 'none'}")
     if env_kwargs.get("start_level") is not None or summary["killscreen_reached"]:

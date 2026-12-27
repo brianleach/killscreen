@@ -181,6 +181,11 @@ def training_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gate-sticky-action-prob", type=float, default=0.25)
     parser.add_argument("--gate-start-delay-max-frames", type=int, default=30)
     parser.add_argument("--max-eval-steps", type=int, default=6000)
+    parser.add_argument(
+        "--gate-stop-after-level",
+        type=int,
+        help="end each gate game once this displayed level is cleared",
+    )
     return parser
 
 
@@ -356,6 +361,7 @@ def main() -> None:
             sticky_action_prob=args.gate_sticky_action_prob,
             start_delay_max_frames=args.gate_start_delay_max_frames,
             max_steps=args.max_eval_steps,
+            stop_after_level=args.gate_stop_after_level,
         )
         summary["label"] = label
         return summary

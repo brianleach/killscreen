@@ -84,6 +84,12 @@ class PacmanStart(gym.Wrapper):
         super().__init__(env)
         self.level, self.lives, self.delay_max_frames = level, lives, delay_max_frames
 
+    def __getattr__(self, name: str):
+        env = self.__dict__.get("env")
+        if env is None:
+            raise AttributeError(name)
+        return getattr(env, name)
+
     def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple:
         obs, info = self.env.reset(seed=seed, options=options)
         if (options and "state" in options) or info.get("practice_start"):

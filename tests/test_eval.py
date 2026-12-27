@@ -634,6 +634,17 @@ def test_env_settings_carries_a_start_level_only_when_set():
     assert env_settings(meta | {"start_level": 21})["start_level"] == 21
 
 
+def test_level_clears_do_not_count_levels_before_the_start():
+    episodes = [
+        _summary_episode()
+        | {"highest_level": 23, "levels_cleared": 2, "lives_by_level": {21: 3, 22: 3, 23: 3}},
+        _summary_episode()
+        | {"highest_level": 22, "levels_cleared": 1, "lives_by_level": {21: 3, 22: 2}},
+    ]
+    clears = summarize(episodes)["level_clears"]
+    assert clears[20] == 0 and clears[21] == 2 and clears[22] == 1
+
+
 def test_summarize_counts_the_kill_screen_and_lives_lost():
     episodes = [
         _summary_episode()
