@@ -1255,6 +1255,38 @@ Verified API details (0.289):
   14 with two or more lives, level 2 in 10, one game to level 5. The random policy scored
   653 ± 52 (seeds 50000-50019) and cleared no level.
 
+## Pac-Man kill screen (December 26, 2026)
+
+- `start_at` first wrote only the level byte and the dot counter, so the difficulty pointer at
+  0x4E0A advanced one entry per jump and every "level 21" test played level 2 difficulty
+  (Pac-Man 90%, ghosts 85%, 5 seconds blue, Elroy 30/15). The normal difficulty table is at
+  0x0068; its last entry 0x14 is shared by levels 21 and up. `level_writes` now sets the pointer
+  one entry before the target (0x0067 for level 1) and `MOST_FRAMES` waits through the
+  intermissions after levels 2, 5, 9, 13 and 17. `tests/test_pacman_start.py` checks the
+  pointer and blue time at levels 1, 2, 3, 21 and 22.
+- With the real difficulty, the planner (sticky 0, delay 0) found a 0-death per-frame route for
+  each level 1 to 20 and a repeating route for level 21. Replaying them from boot reaches level
+  256 with 0 deaths, 4 lives and score 668,800; the board has 121 dot tiles and 2 energizers.
+  `scripts/pacman_routes.py` records and replays routes; route files stay in gitignored
+  `data/routes/` (never commit them). The run is sticky 0, delay 0, scripted, not a learned
+  policy.
+- Sticky 0.25 at the real level 21: the planner clears 23 of 42 games with 2.12 deaths a board;
+  a copy of 64 planner games clears 6 of 100 boards; 1M steps of PPO with near-deaths raises it
+  to 15 of 100 (2.82 lives lost). A route copy (4-frame or 60 Hz) and a nearest-neighbour route
+  lookup clear 0 of 100; a planner with the route's tile path as a candidate clears 1 of 1 with
+  2 deaths. A correction round of 64 games (PPO policy 80%, planner labelling) made the copy
+  worse: 10 of 100 boards. `maze_turns_plus` appends the last action played, exact ghost
+  positions/states/frightened, raw clocks, dots, level, lives, Elroy flags and ghost-house
+  release counters; its route copy still clears 0 of 100, a planner copy with it clears 5 of
+  100, and 1M PPO steps reach 15 of 100, the same as `maze_turns`. The `maze_turns` view's runs
+  never turn back later, so it cannot value the head fakes the 1982 books use; recovery from
+  sticky missed turns is the open problem.
+- The 1982 books (*How to Win at Pac-Man*, *Break a Million at Pac-Man*, Ken Uston's *Mastering
+  Pac-Man*) and the Pac-Man Dossier teach memorized patterns for boards 1-20 and one 9-Key/P5
+  pattern for boards 21 and up, with cornering, head fakes, zigzags and tunnel trips. The
+  Dossier also documents Cruise Elroy, the ghost-house dot counters, Pinky/Inky's upward-target
+  bug, the no-up zones and the 256th-level fruit-counter overflow.
+
 ## Results site
 
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is

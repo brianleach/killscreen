@@ -2,6 +2,7 @@ import os
 from multiprocessing import Value
 from types import SimpleNamespace
 
+import gymnasium as gym
 import numpy as np
 import pytest
 from frogger_board import board
@@ -21,6 +22,7 @@ from killscreen.eval import (
     run_episode,
     summarize,
 )
+from killscreen.pacman_start import PacmanStart
 
 
 def _summary(**overrides):
@@ -617,6 +619,75 @@ def test_gate_report_contains_verdict_and_table():
     assert "PROMOTE candidate" in report
     assert "| mean_score | 500.00 | 600.00 | +100.00 |" in report
     assert "2 held-out episodes" in report
+
+
+def test_env_settings_carries_a_start_level_only_when_set():
+    meta = {
+        "obs_mode": "maze_turns",
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "downscale": "area",
+        "obs_size": [84, 84],
+    }
+    assert "start_level" not in env_settings(meta)
+    assert env_settings(meta | {"start_level": 21})["start_level"] == 21
+
+
+def test_level_clears_do_not_count_levels_before_the_start():
+    episodes = [
+        _summary_episode()
+        | {"highest_level": 23, "levels_cleared": 2, "lives_by_level": {21: 3, 22: 3, 23: 3}},
+        _summary_episode()
+        | {"highest_level": 22, "levels_cleared": 1, "lives_by_level": {21: 3, 22: 2}},
+    ]
+    clears = summarize(episodes)["level_clears"]
+    assert clears[20] == 0 and clears[21] == 2 and clears[22] == 1
+
+
+def test_summarize_counts_the_kill_screen_and_lives_lost():
+    episodes = [
+        _summary_episode()
+        | {"highest_level": 256, "reached_killscreen": True, "lives_lost_total": 2},
+        _summary_episode()
+        | {"highest_level": 40, "reached_killscreen": False, "lives_lost_total": 3},
+    ]
+    summary = summarize(episodes)
+    assert summary["killscreen_reached"] == 1
+    assert summary["mean_lives_lost"] == 2.5
+
+
+def test_start_level_is_pacman_only_and_cannot_be_recorded(tmp_path):
+    with pytest.raises(ValueError, match="Pac-Man only"):
+        play_games("dkong", lambda seed: None, [0], start_level=21)
+    with pytest.raises(ValueError, match="cannot be recorded"):
+        play_games("pacman", lambda seed: None, [0], start_level=21, record_dir=tmp_path)
+
+
+def test_a_start_level_wraps_the_env_and_moves_the_delay_to_the_jump(monkeypatch):
+    made, seen = {}, []
+
+    class FakeEnv(gym.Env):
+        def __init__(self, game, **kwargs):
+            made.update(kwargs)
+            self.action_space = gym.spaces.Discrete(1)
+            self.observation_space = gym.spaces.Discrete(1)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("killscreen.eval.KillscreenEnv", FakeEnv)
+    monkeypatch.setattr(
+        "killscreen.eval.run_episode",
+        lambda env, policy, seed, **kw: seen.append(env) or _summary_episode(),
+    )
+    play_games("pacman", lambda seed: None, [0], start_level=21)
+    assert made["start_delay_max_frames"] == 0
+    assert isinstance(seen[0], PacmanStart)
+    assert seen[0].level == 21
+    seen.clear()
+    play_games("pacman", lambda seed: None, [0], start_level=21, start_delay_max_frames=30)
+    assert seen[0].delay_max_frames == 30
 
 
 @pytest.mark.skipif(

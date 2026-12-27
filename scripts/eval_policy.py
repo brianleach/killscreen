@@ -84,6 +84,9 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=10_000)
     parser.add_argument("--stop-after-level", type=int, help="end a game once this is cleared")
     parser.add_argument(
+        "--start-level", type=int, help="Pac-Man: start each game on a fresh board of this level"
+    )
+    parser.add_argument(
         "--mark",
         nargs=2,
         metavar=("COUNT", "GAMES"),
@@ -163,6 +166,8 @@ def main() -> None:
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
     )
+    if args.start_level is not None:
+        env_kwargs["start_level"] = args.start_level
 
     options = {
         "max_steps": args.max_steps,
@@ -215,14 +220,22 @@ def main() -> None:
         f"{unit}s cleared mean {summary['mean_levels_cleared']:.2f}  "
         f"steps mean {summary['mean_steps']:.0f}"
     )
-    print(
-        f"level 1 cleared {summary['level1_clears']}/{played}  "
-        f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
-        f"clean level 1 {summary['clean_level1']}  "
-        f"level 2 cleared {summary['level2_clears']}"
-    )
+    if env_kwargs.get("start_level", 1) == 1:
+        print(
+            f"level 1 cleared {summary['level1_clears']}/{played}  "
+            f"with at least 2 of the starting lives left {summary['two_plus_lives']}  "
+            f"clean level 1 {summary['clean_level1']}  "
+            f"level 2 cleared {summary['level2_clears']}"
+        )
     by_level = ", ".join(f"{n}: {games}" for n, games in summary["level_clears"].items())
     print(f"games that cleared each level  {by_level or 'none'}")
+    if env_kwargs.get("start_level") is not None or summary["killscreen_reached"]:
+        print(
+            f"start level {env_kwargs.get('start_level', 1)}  "
+            f"kill screen reached {summary['killscreen_reached']}/{played}  "
+            f"boards cleared mean {summary['mean_levels_cleared']:.2f}  "
+            f"lives lost mean {summary['mean_lives_lost']:.2f}"
+        )
     if unit == "round":
         print(f"games that cleared each round  {summary['round_clears']}")
     if summary["frogs_lost"]:
