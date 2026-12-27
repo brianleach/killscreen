@@ -84,8 +84,18 @@ is needed.
   `data/sim/board_l21.json`.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
-- Replay against the recorded level-21 route: 1,046/3,778 exact frames (27.69%). Pac-Man
-  movement matches through frame 2,828 (cornering, dot and energizer pauses, wall stops).
-  Ghosts match through the first tunnel entry; first divergence is frame 1,022 (`blinky_x`
-  expected 14, got 13). Remaining gaps are tunnel phase handoffs on entry/exit, frightened
-  ghost randomness, eyes-to-house micro-pathing, and death/level-clear freeze timing.
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 32 passed (including synthetic
+  tests for tunnel slow entry/clamping, tunnel phase shift, Clyde's target tile, energizer
+  freeze and Elroy phase handling).
+- Replay against the recorded level-21 route: **3,778/3,778 exact frames (100.00%)**, all
+  compared fields at 100% (`pacman_x/y`, `blinky_x/y`, `pinky_x/y`, `inky_x/y`, `clyde_x/y`,
+  `dots_eaten`, `score`, `lives`), first divergence: none. The sim reports level clear at
+  frames 3,776 and 3,777, matching the recorded route ending.
+- Tunnel slow traversal is modeled as entering on the first slow-zone pixel (clamping normal
+  movement at that pixel), a 63-frame 50% traversal with entry-phase reset from the entry
+  frame's normal phase, one-time tunnel speed-pattern shift per ghost, and base-speed normal
+  phase advance while slow. Ghosts pre-decide the turn at the next tile center using that
+  tile for Clyde's distance check. Energizer freeze and Elroy phase handling follow the
+  observed route behavior.
+- Remaining gaps outside this route: frightened-ghost randomness, eyes-to-house micro-pathing,
+  death/level-clear freeze timing, and unobserved multi-level/tunnel histories.

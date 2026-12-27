@@ -121,6 +121,15 @@ pub struct GhostState {
     /// next uses normal speed.
     #[serde(default)]
     pub tunnel_edge: bool,
+    /// Frames left in the 63-frame tunnel slow traversal.
+    #[serde(default)]
+    pub slow_remaining: u8,
+    /// Whether this ghost has already applied the one-time tunnel phase shift.
+    #[serde(default)]
+    pub tunnel_shifted: bool,
+    /// Suppresses re-entering slow mode until the ghost leaves the slow zone.
+    #[serde(default)]
+    pub slow_cooldown: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
