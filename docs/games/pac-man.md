@@ -510,7 +510,10 @@ frightened flags, the raw clocks, dots, level and lives, the Cruise Elroy flags 
 house release counters; its route copy still clears 0 of 100 under sticky actions, since the
 route data contains no deviations to learn recovery from. A copy of 64 real level-21 planner
 games recorded with it clears 5 of 100 boards, and 1M PPO steps with near-deaths reach 15 of
-100, the same as the old view. Reaching the kill screen under
+100, the same as the old view. `maze_turns_fake` adds eight values for out-and-back head
+fakes (whether the fake lives and the chance to live the 24-tile run after the reversal); its
+planner copy clears 3 of 100 boards and 1M PPO steps reach 16 of 100, within noise of the
+old view. Reaching the kill screen under
 sticky actions needs recovery from missed turns that the current views do not show well
 enough: the `maze_turns` runs never turn back later, so it cannot value the head fakes the
 books use, and its ghost forecast is approximate at the end of a board. The deterministic

@@ -1278,9 +1278,11 @@ Verified API details (0.289):
   worse: 10 of 100 boards. `maze_turns_plus` appends the last action played, exact ghost
   positions/states/frightened, raw clocks, dots, level, lives, Elroy flags and ghost-house
   release counters; its route copy still clears 0 of 100, a planner copy with it clears 5 of
-  100, and 1M PPO steps reach 15 of 100, the same as `maze_turns`. The `maze_turns` view's runs
-  never turn back later, so it cannot value the head fakes the 1982 books use; recovery from
-  sticky missed turns is the open problem.
+  100, and 1M PPO steps reach 15 of 100, the same as `maze_turns`. `maze_turns_fake` adds
+  eight out-and-back head-fake values; its copy clears 3 of 100 boards and 1M PPO steps reach
+  16 of 100, within noise of `maze_turns`. The `maze_turns` view's runs never turn back later,
+  so it cannot value the head fakes the 1982 books use; recovery from sticky missed turns is
+  the open problem.
 - The 1982 books (*How to Win at Pac-Man*, *Break a Million at Pac-Man*, Ken Uston's *Mastering
   Pac-Man*) and the Pac-Man Dossier teach memorized patterns for boards 1-20 and one 9-Key/P5
   pattern for boards 21 and up, with cornering, head fakes, zigzags and tunnel trips. The
