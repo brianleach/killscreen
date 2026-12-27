@@ -464,3 +464,48 @@ The December 23 agent cannot be made again from this repository alone: the scrip
 restarted games before deaths and worked out the new values for the 789 old games are not in
 it. `plan_games.py --maze-view maze_ahead` records new games with the view, and `pretrain.py`
 trains on them with the settings above. No agent has been trained on games recorded that way.
+
+## December 26: the difficulty pointer, routes, and the kill screen
+
+**The difficulty bug.** `start_at` first wrote the level byte at 0x4E13 and the dot counter at
+0x4E0E and let the game clear the board. The game also keeps a pointer at 0x4E0A into its
+normal difficulty table at 0x0068 (disassembly at 0x0A7C and 0x070E; the table at 0x0796 holds
+the speed, blue time, Elroy and ghost-house settings). The level-clear routine advances that
+pointer one entry, so every jump started on the difficulty of level 2: Pac-Man 90%, ghosts 85%,
+5 seconds of blue time and Elroy at 30/15 dots, while the displayed level and the view's level
+tables said level 21. The pointer stops at the table's last entry, 0x14, which levels 21 and up
+share. `level_writes` now sets the pointer one entry before the target (0x0067 for level 1, so
+the clear wraps it to 0x0068), and `start_at` waits through the intermissions after levels 2,
+5, 9, 13 and 17. On level 21 the game now has its real settings: Pac-Man 90%, ghosts 95%, no
+blue time, and Blinky hurrying at 120 and 60 dots remaining.
+
+**A deterministic route to the kill screen.** With the corrected difficulty, the planner
+(sticky actions off, no start delay) found a 0-death per-frame route for each level 1 to 20 and
+a repeating route for level 21. Replaying `L1` through `L20`, then repeating `L21` for the 235
+boards from 21 to 255, clears the whole game from boot with no deaths: level 256, 4 lives
+(3 plus the 10,000-point extra), score 668,800, and the kill screen's spoiled board (121 dot
+tiles and 2 energizers in video RAM). The replay took about two minutes in MAME lockstep. This
+is a scripted route, not a learned policy, and it uses sticky actions off and start delay 0;
+the route files are ROM-derived and stay in gitignored `data/routes/`. The commands are in
+`scripts/pacman_routes.py`: `record` asks the planner for a route at one level and `replay`
+plays the routes to level 256. The 1982 books teach the same idea: *How to Win at Pac-Man*
+(Consumer Guide), *Break a Million at Pac-Man*, and Ken Uston's *Mastering Pac-Man* list
+memorized patterns for boards 1 to 20 and one pattern (the 9-Key or P5 pattern) for boards 21
+and up, with cornering, head fakes, zigzags and tunnel trips. The Pac-Man Dossier (Jamey
+Pittman) explains the ghost rules behind them: Cruise Elroy, the ghost house dot counters,
+Pinky's and Inky's upward-target bug, the no-up zones and the 256th-level fruit-counter
+overflow.
+
+**Sticky actions 0.25 at the real level 21.** With the corrected difficulty the planner clears
+23 of 42 games at level 21 with sticky actions 0.25 and loses 2.12 lives a board. A copy of 64
+such planner games (`maze_turns`, 3000 updates) clears 6 of 100 boards; 1M steps of PPO from
+it with `--near-deaths 0.95 --life-loss-ends-return --resume-logit-scale 6` raises that to 15
+of 100 (lives lost 2.82 a board). A copy of the deterministic route (4-frame samples, or
+per-frame at 60 Hz) and a nearest-neighbour lookup on the route both clear 0 of 100 boards
+under sticky actions; the route is brittle to a missed turn. A planner given the route's tile
+path as a candidate clears 1 of 1 level-21 game with 2 deaths. Reaching the kill screen under
+sticky actions needs recovery from missed turns that the current `maze_turns` view does not
+show well enough: its runs never turn back later, so it cannot value the head fakes the books
+use, and its ghost forecast is approximate at the end of a board. The deterministic route
+result above is the first kill screen; the sticky-actions result is still at the level-21
+board.
