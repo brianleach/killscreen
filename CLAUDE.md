@@ -1282,8 +1282,12 @@ Verified API details (0.289):
   release counters; its route copy still clears 0 of 100, a planner copy with it clears 5 of
   100, and 1M PPO steps reach 15 of 100, the same as `maze_turns`. `maze_turns_fake` adds
   eight out-and-back head-fake values; its copy clears 3 of 100 boards and 1M PPO steps reach
-  16 of 100, within noise of `maze_turns`. The `maze_turns` view's runs never turn back later,
-  so it cannot value the head fakes the 1982 books use; recovery from sticky missed turns is
+  16 of 100, within noise of `maze_turns`. A sticky-actions curriculum from the `maze_turns`
+  PPO net (1M steps at sticky 0.15 with near-deaths, best at 600k steps) raised level-21
+  boards cleared at sticky 0.25 from 15 to 35 of 100 (lives lost 2.61), at sticky 0.20 from 17
+  to 45, and clears 47 at sticky 0.15. Continuing from that checkpoint at 0.20 or 0.25 made
+  the 0.25 result worse (17 and 24). The `maze_turns` view's runs never turn back later, so it
+  cannot value the head fakes the 1982 books use; recovery from sticky missed turns is still
   the open problem.
 - The 1982 books (*How to Win at Pac-Man*, *Break a Million at Pac-Man*, Ken Uston's *Mastering
   Pac-Man*) and the Pac-Man Dossier teach memorized patterns for boards 1-20 and one 9-Key/P5
