@@ -3,7 +3,7 @@
     python scripts/jobs.py run --name NAME [--light] [--total N] -- COMMAND...
     python scripts/jobs.py list [--watch]
 
-One heavy and one light job run at a time, in the order they were started. All worktrees
+One heavy and one light job run at a time, in the order they were started. All checkouts
 share the list in data/jobs of the main checkout. Linux only, as it reads /proc.
 
 A job has three files there: N.lock, N.json and N.log. jobs.py holds a lock on N.lock from

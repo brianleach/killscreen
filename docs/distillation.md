@@ -29,7 +29,7 @@ sequential gameplay evals.
 | PPO teacher (first agent, one game) | 3,980 | 182 | 5.0 | 1.0 |
 
 - Flywheel run `pacman-8b27ad5656`: 10,907 training rows, LoRA r16, 682 steps,
-  47 min on the Framework (ROCm), final train loss 0.22, valid loss 0.20,
+  47 min on the Strix Halo ROCm setup, final train loss 0.22, valid loss 0.20,
   peak 1.5 GiB.
 - Flywheel compare on 250 held-out states (`eval.metric: command` with
   `scripts/flywheel_scorer.py`, action agreement with the teacher):

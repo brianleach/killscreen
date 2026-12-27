@@ -110,7 +110,7 @@ game over, it usually ended on level 5 (below).
 - **Seeing what a hop leads to** (Dec 23, 2026). `obs_mode="frogger_ahead"` adds ten values to that
   view: what waiting and each hop are worth 100 frames on, and how far each is off the best. They come
   from a short version of the planner's own table and the same fixed rules, so the agent leans on
-  look-ahead, and none of the luck still to come is in them. On a busy machine a view step takes
+  look-ahead, and none of the luck still to come is in them. Under load a view step takes
   7.8 ms of CPU on average, against 2.0 without them.
 
   Two copies were trained from scratch with these values on the games already recorded. Both beat the

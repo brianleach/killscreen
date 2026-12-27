@@ -20,7 +20,7 @@ labeler:
   spot_check:
     sample: 5
 train:
-  # torch (ROCm) on the Framework; FLYWHEEL_PYTHON points at the LoRA venv.
+  # torch (ROCm) on the reference Strix Halo setup; FLYWHEEL_PYTHON points at the LoRA venv.
   backend: torch
   env:
     PYTORCH_ALLOC_CONF: expandable_segments:True

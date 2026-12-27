@@ -18,11 +18,11 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
 ]
-# Training only. On AMD gfx1151 (Strix Halo) torch must come from AMD's
-# gfx1151 index: generic PyPI ROCm wheels hard-freeze that machine. The pin
-# picks the newest cp312/rocm7.13 build; the index's newest torch is cp314
-# only. On CUDA/macOS, change the pin to "torch>=2.9" and delete the torch
-# entry in [tool.uv.sources] to use PyPI.
+# Training only. The reference results use AMD gfx1151 (Strix Halo) with ROCm,
+# so torch is pinned to AMD's gfx1151 index. The pin picks the newest
+# cp312/rocm7.13 build; the index's newest torch is cp314 only. For CUDA or
+# macOS, change the pin to "torch>=2.9" and delete the torch entry in
+# [tool.uv.sources] to use PyPI (or a CUDA wheel index).
 train = [
     "accelerate>=1.16.0",
     "peft>=0.22.0",

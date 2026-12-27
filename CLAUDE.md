@@ -27,14 +27,18 @@ adding a game is mostly data, not code.
 - Gymnasium for the env API
 - PyTorch for training (single-file CleanRL-style PPO)
 - pytest for tests, ruff for lint
-- Primary target: Linux (Arch, torch on ROCm). macOS nice-to-have.
+- Primary target: Linux (torch on ROCm or CUDA). macOS nice-to-have.
 - License: MIT
 
-### Torch on this machine
+### Torch and hardware
 
-Do not install PyPI torch on the Framework Desktop: the PyPI ROCm wheels hard-freeze
-this box. Torch must come from AMD's gfx1151 index. Install it explicitly, not
-through a plain `uv sync` that resolves torch from PyPI.
+Training results in this repo were produced on an AMD Strix Halo GPU with ROCm
+(gfx1151). The `train` group pins the ROCm build from AMD's gfx1151 index for
+reproducibility. For NVIDIA CUDA or macOS, replace the pinned torch version in
+`pyproject.toml` with `torch>=2.9`, remove the `torch` entry from
+`[tool.uv.sources]`, and install a matching PyTorch wheel (for CUDA, use the
+index at https://download.pytorch.org/whl/). CUDA is not tested yet; a
+side-by-side AMD/NVIDIA comparison is future work.
 
 ## Conventions
 
@@ -195,8 +199,8 @@ Verified API details (0.289):
   so parallel instances cannot race or persist state.
 - Vector env: `make_vector_env(game, n, **kwargs)` wraps
   `gymnasium.vector.AsyncVectorEnv` with `partial(KillscreenEnv, ...)` (game
-  must be a path/name, not a GameDef). Measured on this host (32 threads,
-  frame_skip=4): N=1 1403, N=4 3860, N=8 5213, N=16 6412 steps/s. Raw bridge
+  must be a path/name, not a GameDef). Measured on a 32-thread CPU
+  (frame_skip=4): N=1 1403, N=4 3860, N=8 5213, N=16 6412 steps/s. Raw bridge
   processes reach ~20k steps/s at N=16; AsyncVectorEnv IPC (~1 ms/step) is the
   limit. Threads are worse (GIL).
 
@@ -293,7 +297,7 @@ Verified API details (0.289):
   Reports up to `dkong_shaped` used sticky 0 and delay 0, so each Pac-Man one
   compares two single games.
 - Torch lives in the `train` group, pinned to AMD's gfx1151 index (rocm7.13
-  cp312 build). Do not switch it to PyPI ROCm wheels on this box.
+  cp312 build). Do not switch it to PyPI ROCm wheels on the reference setup.
 - Known result (Dec 23, 2026): `checkpoints/pacman_ahead_best.pt` (view `maze_ahead`, copied the
   planner, no reinforcement learning) cleared level 1 in 98, level 2 in 66 (mark set beforehand:
   50), level 3 in 35, level 4 in 19 and level 5 in 9 of 100 games on seeds 50000-50099, which are
@@ -310,11 +314,11 @@ Verified API details (0.289):
   the view gave the gain was not tested. Used seeds: 500000-500020, 500100-500499, 500900-500915, 501000-501299
   and 502000-502299.
 - `pretrain.py` was given `pacman_near.toml`, which has no sprite fields, so the net's `game` was set to `pacman`
-  afterwards. The nets as trained are in `data/nets` of the `killscreen-pacview` worktree.
+  afterwards. The nets as trained are in the local gitignored `data/nets` folder.
 - To judge a view before training: take a net's lost lives, set a threshold that flags 5% of ordinary
   stretches of 14 steps, and count the lives flagged 15 to 2 steps before. `maze_turns` flagged 84% of 645 and
-  `maze_ahead` 48%, and the copies followed. Scripts and rules are in the same worktree's
-  `data/tools/pacman_turns` (gitignored), also those that work the view out for old games, and the games' results in
+  `maze_ahead` 48%, and the copies followed. Scripts and rules are in the local
+  gitignored `data/tools/pacman_turns` folder, also those that work the view out for old games, and the games' results in
   `data/nets`. The recorded games and the output of the view's own tests (the flags, the ghosts' places, missed turns)
   were not kept, so those figures cannot be checked again without playing new games.
 - The agent before `pacman_ahead_best.pt` (`maze3`) uses the maze view, copied the planner and had three
@@ -351,13 +355,13 @@ Verified API details (0.289):
   Do not repeat correction rounds or segments from before deaths; look for what the view leaves out.
   `data/pacman_near.toml` needs `mode_timer` for this view. Three old-games copies got 65, 61 (resumed from `maze3`) and 54 of 100 on 295000-295099, so
   differences of that size between single nets mean little. Nets and scripts are in
-  `data/tools/pacman_corrections` (gitignored).
+  the local gitignored `data/tools/pacman_corrections` folder.
 - PPO from `pacman_ahead_best.pt` with `--near-deaths` (1M steps, `near_deaths_trial`): level 2
   in 195 of 300 against 189 on 147500-147799, 12 more needed for a full run, so none was started.
   Multiply a planner copy's last layer (`--resume-logit-scale` 6) before PPO: drawn moves cleared
   level 2 in 0 of 40 games without it and in 26 at 8, the likeliest moves in 27. Fix the view first: 8 steps before a
   lost life it still called the wanted way safe in 82% of 254 cases, and it does not know sticky
-  actions (`maze_turns` was made for both; the 82% was not measured again). Scripts and results are in that worktree's `data/tools/pacman_ppo2` (gitignored).
+  actions (`maze_turns` was made for both; the 82% was not measured again). Scripts and results are in the local gitignored `data/tools/pacman_ppo2` folder.
 - `eval_policy.py --mark COUNT GAMES` starts no more games once the mark is out of reach and ends
   with `STOPPED EARLY`: never quote such a result. A mark takes the counts of `eval.game_counts`,
   to which each game adds 0 or 1. Workers keep their own seeds in the same order, so the games
@@ -369,24 +373,22 @@ Verified API details (0.289):
   pays the plain way more than standing still or random moves, not that PPO will learn it. With
   `--near-deaths` it judges nothing: the nearest-dot player runs into the ghosts.
 - Heavy jobs (training, recording planner games, long evaluations) go through
-  `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any worktree: one runs at a time,
+  `scripts/jobs.py run --name NAME [--total N] -- COMMAND`, from any checkout: one runs at a time,
   in order. `--light` is for a small job beside a heavy one. `jobs.py list` shows what runs, waits
   and has gone quiet. Do not start one from inside another (refused), and do not kill `jobs.py` with
   SIGKILL: its command runs on until the next job of that kind stops it. The list is in
-  `data/jobs/` of the main checkout. Leave the power profile on balanced.
-- Train one run at a time. On the
-  CPU (GPU hidden) PPO runs at ~600 steps/s from pixels (`OMP_NUM_THREADS=14`) and
-  ~2,700 from the maze view.
+  `data/jobs/` at the repo root.
+- Train one run at a time. On CPU, PPO runs at ~600 steps/s from pixels
+  (`OMP_NUM_THREADS=14`) and ~2,700 from the maze view.
 
 ## LLM distillation / Flywheel (milestone 6)
 
 - `scripts/export_teacher.py` -> `data/pacman_distill/{train,eval}.jsonl`
   (Flywheel `messages` rows; eval rows carry `meta.teacher_action`).
 - `flywheel/pacman.yaml` with `root: data/flywheel` so all Flywheel state
-  stays under gitignored `data/`. Run the Flywheel CLI from a checkout (we
-  used a read-only clone in scratchpad); set `FLYWHEEL_PYTHON=path/to/lora-venv/bin/python`.
-  Before a Flywheel ROCm training run: `ollama stop` loaded models and
-  `powerprofilesctl set balanced`.
+  stays under gitignored `data/`. Run the Flywheel CLI from a checkout; set
+  `FLYWHEEL_PYTHON` to the Python environment with the LoRA training
+  dependencies. Stop other GPU workloads before a ROCm training run.
 - Scorer: `scripts/flywheel_scorer.py` (1.0 = parsed action matches teacher).
   `scripts/gameplay_eval.py` runs the adapter through `KillscreenEnv` text mode.
 - Do not modify the Flywheel repo; proposals go in `docs/flywheel-proposal.md`.
@@ -403,8 +405,8 @@ Verified API details (0.289):
   those seeds again.
 - Practice 410000-410199 gave 42 on level 3 and 5 on level 4. Quote it with the 61, or 103 of 400: the two
   differ by about 2.2 standard errors. The mark was the practice count less two standard errors, rounded
-  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt` in
-  `a local results folder`, with both result files). Script: `data/tools/dkconvey/full.py`.
+  down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt`,
+  with both result files). Script: `data/tools/dkconvey/full.py`.
 - Level 3 is not shown to be better than before: the five nets of `dkong_level3_candidate.pt` (older
   elevator net, one rivet net) cleared it in 15 of 100 (164000-164099) and 49 of 200 (406100-406299), and 53
   of 200 with the later rivet net. Level 4's elevators went from 1 of 24 arrivals in those 500 games to 23 of 23.
@@ -693,7 +695,7 @@ Verified API details (0.289):
   is within chance (26 games against 16 went only one way). The full run went on from it.
 - `save_dkong_starts.py --rivets` (needs a joined checkpoint) keeps only machines from before
   lost lives, as `RivetScreen` treats every `--starts` file as near a death. The 232 files
-  `rivets3_full` used are in `data/dkong_rivet_starts` of its worktree and came from a scratch
+  `rivets3_full` used are in the local `data/dkong_rivet_starts` folder and came from a scratch
   script (`dkrivets3/full.py`: one lost life per game, 15-60 steps before it).
 - The lower hammer (x 27, y 140) is taken by a jump on the spot from x 31 or less on the third
   floor. From 48 saved moments near it, the planner without the game's luck cleared the screen
@@ -1015,7 +1017,7 @@ Verified API details (0.289):
   mattered in games was not measured. Do not mend it without training again.
 - `dkongjr_start.start_at(env, level, screen)` works as Donkey Kong's does. The chains reached by playing cost 0.161 lives a game
   against 0.140 from `start_at` (standard error 0.042).
-- Scripts, rules set beforehand, recorded games and results are in `data/` of the `killscreen-jrchains` worktree (gitignored):
+- Scripts, rules set beforehand, recorded games and results are in the local gitignored `data/` folder:
   `tools/level1.py` played practice and the final test, `RULES.md` and `REPORT.md` have the rest.
 - Seeds spent: 600000-600099, 615000-615199, 619000-619199, 621000-621029, 626000-626199, 630000-630199. Used to build or choose:
   614000-614107, 618000-618199, 620000-620503, 625000-625199. Recorded for training: 616000-616199, 622000-622299, 623000-623199.
@@ -1137,7 +1139,7 @@ Verified API details (0.289):
   `frame_skip` and `until_ready`, `eval.env_settings` turns them into env arguments, and one without
   `until_ready` plays as it always did. A new view with its own step only needs a line there.
 - Known result (Dec 23, 2026): `checkpoints/frogger/ahead.pt` (view `frogger_ahead`; kept as
-  `checkpoints/frogger_ahead_best.pt` in the main checkout) cleared level 15 in 70 of 100 games on seeds
+  `checkpoints/frogger_ahead_best.pt` locally) cleared level 15 in 70 of 100 games on seeds
   78000-78099 (mark set beforehand: 50), run once, stopped after level 15, `--record`. Levels 1 to 9 in 100, 10 in
   88, 14 in 86; score 58,631; 203 frogs lost: 92 on level 10, 53 on 15, 21 on 5 (the fifth lane layout) and 37
   on the other twelve. 16 games ended on level 15 and 12 on 10. Never call level 15 the furthest it can get: the

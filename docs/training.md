@@ -1,7 +1,10 @@
 # Training and evaluation
 
-Train a PPO agent (needs the `train` group: torch, from AMD's gfx1151 index on
-a Strix Halo box; see `pyproject.toml` for CUDA/macOS overrides):
+## PyTorch and hardware
+
+The training results in this repo were produced on an AMD Strix Halo GPU with
+ROCm (gfx1151). The default `train` group pins a ROCm PyTorch build from AMD's
+gfx1151 index for that setup. Train a PPO agent:
 
 ```sh
 uv sync --group train
@@ -9,6 +12,14 @@ uv run python scripts/train_ppo.py --obs-mode pixels+ram --total-timesteps 20000
 uv run python scripts/eval_policy.py --policy checkpoints/pacman_champion.pt --seeds 10000-10019 \
     --video runs/champion.mp4
 ```
+
+For NVIDIA CUDA or macOS, use a PyTorch build for that platform. With uv,
+replace the pinned `torch==...+rocm...` entry in `pyproject.toml` with
+`torch>=2.9`, remove the `torch` entry from `[tool.uv.sources]`, and run
+`uv sync --group train`. For an NVIDIA GPU, install a CUDA wheel from
+https://download.pytorch.org/whl/ if the default wheel does not match your
+CUDA version. macOS uses PyPI torch on CPU or MPS. CUDA is not tested yet;
+the reference numbers and speed measurements in the docs are from AMD ROCm.
 
 `eval_policy.py` also prints the level-lives counts used in the Pac-Man results
 (`level 1 cleared`, `with at least 2 of the starting lives left`, `clean level 1`,
@@ -144,7 +155,7 @@ these gives the rivets from level 2 up to a net of their own. The best player us
 
 Training, recording planner games and long evaluations each fill the machine, so start them
 through `scripts/jobs.py`. It runs one heavy job at a time, in the order they were started, from
-whichever worktree:
+whichever checkout:
 
 ```sh
 python scripts/jobs.py run --name frogger-round4 --total 100 -- \
@@ -162,6 +173,5 @@ the last megabyte of each log, so in a longer one the games counted are only tho
 Ctrl-C or SIGTERM ends the job with all its processes, and so does the end of the command itself. If
 `jobs.py` is killed outright, its command may run on: `list` says so, and the next job of that kind
 stops what is left before it starts. A stopped job leaves its `killscreen-*` folders in `TMPDIR`.
-Jobs started without `jobs.py` are not seen. The list and the logs are in `data/jobs/` of the main
-checkout (`KILLSCREEN_JOBS_DIR` overrides that). Linux only. The machine's power profile stays on
-balanced.
+Jobs started without `jobs.py` are not seen. The list and the logs are in `data/jobs/` at the repo root
+(`KILLSCREEN_JOBS_DIR` overrides that). Linux only.

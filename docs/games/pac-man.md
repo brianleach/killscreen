@@ -74,7 +74,7 @@ Metric of the gate: highest level reached. The champion reaches level 2 in 9% of
 games, with almost the same average dots and score as the agent it continued from.
 "Champion" is the gate's word for that checkpoint. The maze-view agents came later and
 were never gated against it. The `ppo_maze` reports compare each PPO checkpoint with
-`maze3` (the copy the run started from, saved in that separate worktree as
+`maze3` (the copy the run started from, saved separately as
 `checkpoints/pacman_clear_champion.pt`, which is why the reports show the champion's
 file name). Three of them promote a checkpoint on the gate's 20 games, a gain the
 100-game tests below did not show. The furthest any agent got in these 100-game
@@ -359,7 +359,7 @@ starting every 20 steps. Share of ghosts on the tile the view put them on:
 to live for 24 tiles if he takes this way now, choosing the best way at every tile while 12% of the
 later turns are missed, and the same if he only tries to, so that this turn may be missed or a turn
 back come a step late. The other new values are the way each ghost's eyes show. A call took 3.9 ms on
-average on a busy machine, where `maze_ahead` took 1.8.
+average under load, where `maze_ahead` took 1.8.
 
 **The view without a net.** In the same 200 games the December 23 agent lost 645 lives with 14 steps of
 play from 15 to 2 steps before the death. How often did a score flag the way the net wanted there, with

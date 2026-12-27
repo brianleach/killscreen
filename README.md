@@ -60,8 +60,8 @@ CI runs ruff and pytest on every pull request, without ROMs, MAME or torch. Ther
 and 141 are skipped, because they need one of those.
 
 [Training and evaluation](docs/training.md) has the commands to train an agent, test it, record its
-games and queue heavy jobs. Training needs PyTorch, and the pinned build is for one AMD chip, so read
-that page before you install it.
+games and queue heavy jobs. Training needs PyTorch. The default pin targets AMD Strix Halo (ROCm);
+the training page has CUDA and macOS install notes.
 
 ## Results
 
