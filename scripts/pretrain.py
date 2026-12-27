@@ -416,6 +416,7 @@ def main() -> None:
     # A saved dkong.npy holds an old view, so the other screens come first.
     screens = ("rivets", "elevators", "conveyors", *JR_SCREENS)
     kinds = (
+        "maze_turns_fake",
         "maze_turns_plus",
         "maze_turns",
         "maze_ahead",

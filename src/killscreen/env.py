@@ -36,6 +36,7 @@ from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
 from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.pacman_turns import TurnsView, turns_feature_count
+from killscreen.pacman_turns_fake import TurnsFakeView, turns_fake_feature_count
 from killscreen.pacman_turns_plus import TurnsPlusView, turns_plus_feature_count
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
@@ -49,6 +50,7 @@ MAZE_VIEWS = {
     "maze_ahead": (AheadView, ahead_feature_count, "mode_timer"),
     "maze_turns": (TurnsView, turns_feature_count, "blinky_sprite"),
     "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
+    "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
 MAZE_MODES = tuple(MAZE_VIEWS)
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
