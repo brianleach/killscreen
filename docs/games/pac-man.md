@@ -503,9 +503,14 @@ it with `--near-deaths 0.95 --life-loss-ends-return --resume-logit-scale 6` rais
 of 100 (lives lost 2.82 a board). A copy of the deterministic route (4-frame samples, or
 per-frame at 60 Hz) and a nearest-neighbour lookup on the route both clear 0 of 100 boards
 under sticky actions; the route is brittle to a missed turn. A planner given the route's tile
-path as a candidate clears 1 of 1 level-21 game with 2 deaths. Reaching the kill screen under
-sticky actions needs recovery from missed turns that the current `maze_turns` view does not
-show well enough: its runs never turn back later, so it cannot value the head fakes the books
-use, and its ghost forecast is approximate at the end of a board. The deterministic route
-result above is the first kill screen; the sticky-actions result is still at the level-21
-board.
+path as a candidate clears 1 of 1 level-21 game with 2 deaths. A correction round of 64 games
+(PPO policy playing 80%, planner labelling) made the copy worse: 10 of 100 boards. A new
+`maze_turns_plus` view appends the last action played, exact ghost positions, states and
+frightened flags, the raw clocks, dots, level and lives, the Cruise Elroy flags and the ghost
+house release counters; its route copy still clears 0 of 100 under sticky actions, since the
+route data contains no deviations to learn recovery from. Reaching the kill screen under
+sticky actions needs recovery from missed turns that the current views do not show well
+enough: the `maze_turns` runs never turn back later, so it cannot value the head fakes the
+books use, and its ghost forecast is approximate at the end of a board. The deterministic
+route result above is the first kill screen; the sticky-actions result is still at the
+level-21 board.

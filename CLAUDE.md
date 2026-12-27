@@ -1274,8 +1274,12 @@ Verified API details (0.289):
   a copy of 64 planner games clears 6 of 100 boards; 1M steps of PPO with near-deaths raises it
   to 15 of 100 (2.82 lives lost). A route copy (4-frame or 60 Hz) and a nearest-neighbour route
   lookup clear 0 of 100; a planner with the route's tile path as a candidate clears 1 of 1 with
-  2 deaths. The `maze_turns` view's runs never turn back later, so it cannot value the head
-  fakes the 1982 books use; recovery from sticky missed turns is the open problem.
+  2 deaths. A correction round of 64 games (PPO policy 80%, planner labelling) made the copy
+  worse: 10 of 100 boards. `maze_turns_plus` appends the last action played, exact ghost
+  positions/states/frightened, raw clocks, dots, level, lives, Elroy flags and ghost-house
+  release counters; its route copy still clears 0 of 100. The `maze_turns` view's runs never
+  turn back later, so it cannot value the head fakes the 1982 books use; recovery from sticky
+  missed turns is the open problem.
 - The 1982 books (*How to Win at Pac-Man*, *Break a Million at Pac-Man*, Ken Uston's *Mastering
   Pac-Man*) and the Pac-Man Dossier teach memorized patterns for boards 1-20 and one 9-Key/P5
   pattern for boards 21 and up, with cornering, head fakes, zigzags and tunnel trips. The

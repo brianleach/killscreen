@@ -36,6 +36,7 @@ from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
 from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.pacman_turns import TurnsView, turns_feature_count
+from killscreen.pacman_turns_plus import TurnsPlusView, turns_plus_feature_count
 from killscreen.reward import compute_reward
 from killscreen.text import action_prompt
 
@@ -47,6 +48,7 @@ MAZE_VIEWS = {
     "maze": (MazeView, feature_count, None),
     "maze_ahead": (AheadView, ahead_feature_count, "mode_timer"),
     "maze_turns": (TurnsView, turns_feature_count, "blinky_sprite"),
+    "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
 }
 MAZE_MODES = tuple(MAZE_VIEWS)
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
@@ -451,6 +453,12 @@ class KillscreenEnv(gym.Env):
             turn = len(barrel_modes) if later and state["screen"] == BARRELS else 1
         return seen | {"turn": np.array([turn], dtype=np.float32)}
 
+    def _maze_observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
+        view = self._maze_view
+        if hasattr(view, "last_action"):
+            view.last_action = self._last_action
+        return view.observe(state, vram)
+
     def _bridge_step(
         self, action_str: str, frames: int
     ) -> tuple[list[int], np.ndarray | None, bytes | None]:
@@ -561,7 +569,7 @@ class KillscreenEnv(gym.Env):
                 view, _, _ = MAZE_VIEWS[self.obs_mode]
                 self._maze_view = view(self.game, vram)
             self._maze_view.forget()
-            self._maze_obs = self._maze_view.observe(state, vram)
+            self._maze_obs = self._maze_observe(state, vram)
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_view.forget()
@@ -607,7 +615,7 @@ class KillscreenEnv(gym.Env):
         elif self.obs_mode in MAZE_MODES:
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
-            self._maze_obs = self._maze_view.observe(state, vram)
+            self._maze_obs = self._maze_observe(state, vram)
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_obs = self._see_dkong(state)
