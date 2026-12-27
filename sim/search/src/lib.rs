@@ -456,6 +456,7 @@ mod tests {
                 y: board.pacman_start[1],
                 dir: Some(Direction::Left),
                 desired: None,
+                ..Default::default()
             },
             ghosts: std::array::from_fn(|i| GhostState {
                 x: board.ghost_starts[i][0],
@@ -463,6 +464,7 @@ mod tests {
                 dir: Direction::Left,
                 status: GhostStatus::Alive,
                 frightened: false,
+                ..Default::default()
             }),
             ..State::default()
         }

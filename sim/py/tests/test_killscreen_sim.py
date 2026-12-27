@@ -1,9 +1,8 @@
 import copy
 import json
 
-import pytest
-
 import killscreen_sim
+import pytest
 
 
 def synthetic_board():
@@ -49,11 +48,11 @@ def test_new_state_fields():
     assert len(state["ghosts"]) == 4
 
 
-def test_step_stub_and_state_round_trip():
+def test_step_and_state_round_trip():
     board_json = json.dumps(synthetic_board())
     sim = killscreen_sim.PySim(board_json, 1)
     result = json.loads(sim.step(4, 4))
-    assert result == {"events": [], "done": False}
+    assert result == {"events": ["DotEaten"], "done": False}
     assert sim.state()["frame"] == 4
 
     restored = killscreen_sim.PySim.from_json(board_json, sim.state_json())

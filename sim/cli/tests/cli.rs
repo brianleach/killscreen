@@ -125,10 +125,11 @@ fn step_prints_result_and_state() {
     ]);
 
     assert_eq!(output["result"]["done"], false);
-    assert_eq!(output["result"]["events"], serde_json::json!([]));
+    assert_eq!(output["result"]["events"], serde_json::json!(["DotEaten"]));
     assert_eq!(output["state"]["frame"], 3);
     assert_eq!(output["state"]["level"], 1);
-    assert_eq!(output["state"]["dots_remaining"], 2);
+    assert_eq!(output["state"]["dots_remaining"], 1);
+    assert_eq!(output["state"]["score"], 10);
 }
 
 #[test]

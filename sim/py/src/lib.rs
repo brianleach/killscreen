@@ -100,20 +100,15 @@ impl PySim {
     /// Hold `action` (0 noop, 1 up, 2 down, 3 left, 4 right) for `frames` frames.
     /// Returns the step result as JSON: `{"events": [...], "done": bool}`.
     fn step(&mut self, action: u8, frames: u8) -> PyResult<String> {
-        let action = Action::from_u8(action)
-            .ok_or_else(|| PyValueError::new_err("action must be 0..=4"))?;
+        let action =
+            Action::from_u8(action).ok_or_else(|| PyValueError::new_err("action must be 0..=4"))?;
         let result = self.inner.step(action, frames);
         serde_json::to_string(&result).map_err(|e| value_error(e.to_string()))
     }
 
     /// Plan an action sequence over `horizon_frames` with `beam_width` and `action_frames`
     /// per decision. Returns the action bytes as a JSON list.
-    fn plan(
-        &self,
-        horizon_frames: u32,
-        beam_width: usize,
-        action_frames: u8,
-    ) -> PyResult<String> {
+    fn plan(&self, horizon_frames: u32, beam_width: usize, action_frames: u8) -> PyResult<String> {
         let config = SearchConfig {
             horizon_frames,
             beam_width,
