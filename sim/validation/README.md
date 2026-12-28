@@ -678,3 +678,38 @@ ruff check sim/validation tests/test_sim_fullgame.py tests/test_sim_planner_rust
   scripts/eval_sim_levels.py
 # All checks passed
 ```
+
+## Early-turn buffering and sticky-actions kill screen (Dec 28, 2026)
+
+Early-turn buffering lets the planner request a path's next turn direction while Pac-Man is
+still approaching when that direction is blocked at the current tile and every tile before
+the turn tile. The Python planner and Rust path rollouts share the rule; it is skipped when
+Pac-Man's current direction is blocked at a wall, checked through `pacman_dir` in
+`SimPacmanEnv` state. Rollout batches can also use `--threads`.
+
+- Level 21 simulator, sticky 0.25, delay 30, seeds 760000-760099:
+  - default adaptive planner: 100/100 cleared, 99 zero-death, 0.01 lives lost/board,
+    mean 822 steps;
+  - common random + always 24 trials: 100/100 zero-death, mean 841 steps.
+- Full 235-board simulator from level 21: seed 760200 reached level 256 with 1 death,
+  3 lives left, score 656,000 (201,265 steps); seed 760203 reached level 256 with 2 deaths;
+  seed 760202 failed at level 216 after 3 deaths. Full boot seed 760201 reached level 256
+  with 3 deaths, 1 life left, score 699,500.
+- Live MAME level 21, seeds 720000-720004: 5/5 zero-death clears, mean 816.6 steps,
+  4,088/4,088 states exact.
+- Live MAME chain levels 21-255, seed 760200: all 235 boards cleared exactly, level 256
+  reached with 1 death and score 656,000; 201,296/201,297 states matched, the mismatch at
+  step 31 of the level-256 kill screen.
+- Live MAME full boot, seed 760201, with `kill_screen_tiles` extracted by
+  `validate_fullgame.py extract-kill` and `--continue-on-mismatch`: all 255 boards cleared,
+  live play exact outside intermission substates 32-36, score 699,500 and 1 life at level
+  256 matching the simulator; level 256 matched 30 states then diverged on continued play
+  of the garbled board.
+- Learned policy: DAgger rounds and fine-tunes did not reliably improve
+  `pac21_sticky_best.pt`; a 500k PPO run reached 24/80 simulator clears against 18/80 for
+  the base and 8/20 MAME clears against 5/20 on seeds 738010-738029, but the fresh
+  simulator block was flat and the MAME difference is within noise.
+
+Remaining gaps: intermission substate animation and continued play on the level-256
+kill screen are not frame-exact. The kill-screen tilemap extracted by `extract-kill`
+maps garbled tile codes to wall/floor without the game's full passability rules.

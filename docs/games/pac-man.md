@@ -522,8 +522,8 @@ cleared at sticky 0.25 from 15 to 35 of 100 (lives lost 2.61 a board) and at sti
 sticky actions needs recovery from missed turns that the current views do not show well
 enough: the `maze_turns` runs never turn back later, so it cannot value the head fakes the
 books use, and its ghost forecast is approximate at the end of a board. The deterministic
-route result above is the first kill screen; the sticky-actions result is still at the
-level-21 board.
+route result above is the first kill screen; the early-turn buffering change below reaches
+the sticky-actions kill screen.
 
 ## December 27-28: headless simulator
 
@@ -550,16 +550,18 @@ Validation against MAME:
   level-1 to 10 chain cleared 20/20 levels in two seeds with only intermission substates
   mismatching.
 
-Simulator results:
+Simulator results before the early-turn buffering change below:
 
-- The Rust planner clears 100/100 level-21 boards with 0.22 lives lost per board and 79/100
+- The Rust planner cleared 100/100 level-21 boards with 0.22 lives lost per board and 79/100
   zero-death boards, far above the learned policy. It relies on a recorded route as a
-  candidate, so this is a planner result, not a learned policy.
+  candidate, so this is a planner result, not a learned policy. Early-turn buffering below
+  lowers this to 0.01 lives lost per board and reaches the kill screen under sticky actions.
 - The best learned policy still clears 35/100 level-21 boards with 2.61 lives lost. A
   mixed-level checkpoint improves lower levels but regresses level 21.
 - Intermission cutscene actor positions and timers are not frame-exact; live play and level
   transitions match MAME. The simulator stops after a level clear, so training and evaluation
-  end an episode at the clear.
+  end an episode at the clear. Continued play on the level-256 kill screen is also not
+  frame-exact after its first 30 states (see below).
 
 ## December 28, 2026: early-turn buffering and the sticky-actions kill screen
 

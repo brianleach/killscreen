@@ -41,7 +41,7 @@
   <div>
     <h1>How far can a computer get before the arcade game breaks?</h1>
     <p>Killscreen is a set of Gymnasium environments for early 1980s arcade games, running on stock MAME. Each game is described by one data file.</p>
-    <p><a href="pac-man.html">Pac-Man</a> was first, which breaks at level 256. Our best agent clears level 1 in all 100 test games, level 2 in 95 and level 5 in 40. The furthest it got in those games is level 8.</p>
+    <p><a href="pac-man.html">Pac-Man</a> was first, which breaks at level 256. Our best learned agent clears level 1 in all 100 test games, level 2 in 95 and level 5 in 40. Our headless-simulator planner now reaches the level-256 kill screen under sticky actions, validated in live MAME.</p>
     <nav class="links" aria-label="Project links">
       <a href="https://github.com/brianleach/killscreen">GitHub</a>
       <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
@@ -49,7 +49,7 @@
     </nav>
     <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 28, 2026.</p>
   </div>
-  <figure class="screen"><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">The Pac-Man kill screen, level 256, reached by an expert player and replayed on our MAME. Our agent has not been here.</figcaption></figure>
+  <figure class="screen"><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">The Pac-Man kill screen, level 256, reached by an expert player and replayed on our MAME. Our headless-simulator planner now reaches it under sticky actions, validated in live MAME; the learned agent has not.</figcaption></figure>
 </div></section>
 
 <section class="band soft" id="games"><div class="in">
@@ -58,7 +58,7 @@
     <li id="pac-man">
       <img src="img/pac-man-level-9.png" width="224" height="288" alt="Pac-Man screenshot: level 9 in a practice game, with three ghosts close to Pac-Man">
       <h3><a href="pac-man.html">Pac-Man</a></h3>
-      <p>Clears level 2 in 95 of 100 test games and level 5 in 40. The picture is from a practice game, on level 9.</p>
+      <p>The learned agent clears level 2 in 95 of 100 test games and level 5 in 40. The headless-simulator planner reaches the level-256 kill screen under sticky actions, validated in live MAME.</p>
     </li>
     <li id="donkey-kong">
       <img src="img/donkey-kong-level-4-ledge.png" width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 4, with Mario on the top ledge and a spring in the air next to him">
@@ -119,8 +119,8 @@
 <section class="band soft" id="simulator"><div class="in">
   <h2>A headless simulator for Pac-Man</h2>
   <p><code>sim/</code> is a clean-room Rust rules engine for Pac-Man with Python bindings and a command line tool. It runs without MAME, so planner rollouts and training are much faster. Real boards, routes and traces are loaded at runtime from your own MAME session and are never committed.</p>
-  <p>It matches MAME on every recorded route trace and on all 100 level-21 policy seeds. A Rust planner playing through the simulator clears 100 of 100 level-21 boards with 0.22 lives lost per board, while the best learned agent still clears 35 of 100 with 2.61 lives lost. A closed-loop run of the planner against live MAME cleared 35 of 35 boards across levels 1, 2, 5, 10, 15, 20 and 21, and a level-20 to 22 chain matched all 17,778 states.</p>
-  <p class="note">Intermission cutscene timing is not frame-exact yet; live play and level transitions match. Details are in <a href="https://github.com/brianleach/killscreen/blob/master/docs/simulator.md">docs/simulator.md</a> and the <a href="https://github.com/brianleach/killscreen/tree/master/sim">sim directory</a>.</p>
+  <p>It matches MAME on every recorded route trace and on all 100 level-21 policy seeds. Early-turn action buffering cut the Rust planner's level-21 deaths from 0.22 to 0.01 lives lost per board on 100 simulator seeds: 100 of 100 cleared, 99 without a death. The planner then reached level 256 under sticky actions 0.25 in a 235-board simulator run and in a live MAME full-boot run through all 255 boards, with 3 of 4 full simulator runs succeeding. The best learned agent still clears 35 of 100 level-21 boards with 2.61 lives lost; DAgger and a short PPO run did not confirm an improvement.</p>
+  <p class="note">Intermission cutscene timing is not frame-exact yet; live play and level transitions match. Continued play on the level-256 kill screen also diverges after 30 states. Details are in <a href="https://github.com/brianleach/killscreen/blob/master/docs/simulator.md">docs/simulator.md</a> and the <a href="https://github.com/brianleach/killscreen/tree/master/sim">sim directory</a>.</p>
 </div></section>
 
 <section class="band"><div class="in two">

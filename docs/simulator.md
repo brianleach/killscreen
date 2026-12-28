@@ -72,6 +72,10 @@ what it needs from a live MAME session into gitignored `data/` or `/tmp`:
 KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src .venv/bin/python \
   sim/validation/validate.py extract --out data/sim/board_l21.json
 
+# Level-256 kill-screen tilemap for continued-play validation
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src .venv/bin/python \
+  sim/validation/validate_fullgame.py extract-kill --out data/sim/kill_screen_tiles.json
+
 # Per-level route folders for levels 1 to 20 (used by the planner)
 PYTHONPATH=src .venv/bin/python sim/validation/generate_sim_routes.py \
   --board data/sim/board_l21.json --routes data/routes \
@@ -124,7 +128,12 @@ boards.
 dot-seeking alternatives, and scores them with Monte Carlo rollouts that model
 sticky actions. `RustRoutePlanner` moves candidate scoring into the Rust
 rollout engine and adds shared random masks, extra trials for danger states,
-and endgame rechecks. Both take runtime board and route paths.
+endgame rechecks, and optional `--threads` parallel candidate evaluation. Both
+planners use early-turn action buffering: when Pac-Man is moving and the path's
+next turn direction is blocked until the turn tile, the planner requests that
+direction early so a sticky repeat repeats the desired direction instead of
+missing the turn. The request is skipped when the current direction is blocked
+at a wall, which would freeze Pac-Man. Both take runtime board and route paths.
 
 ```sh
 PYTHONPATH=src .venv/bin/python -m killscreen.sim_planner \
@@ -185,9 +194,10 @@ PYTHONPATH=src .venv/bin/python scripts/train_sim_ppo.py \
 
 `sim/validation/validate.py` replays recorded routes, frame traces and step
 traces against the simulator; `validate_fullgame.py` replays the deterministic
-route through the kill screen; `validate_planner_mame.py` runs the Rust planner
-closed-loop against live MAME and reports per-level state match rates. Results
-from the December 27 to 28 validation runs:
+route through the kill screen and can extract the runtime level-256
+`kill_screen_tiles` tilemap from MAME; `validate_planner_mame.py` runs the Rust
+planner closed-loop against live MAME and reports per-level state match rates.
+Results from the December 27 to 28 validation runs:
 
 - Full-game deterministic route: reaches level 256 (raw 255, kill screen live),
   0 deaths, 4 lives, score 668,800, matching MAME on all compared fields.
@@ -195,18 +205,37 @@ from the December 27 to 28 validation runs:
   100% on all 43 fields. All 21 level-21 policy traces match 100%; 100/100
   level-21 policy seeds match MAME on clears, steps and score, and 30 lower-level
   policy seeds match per seed with the runtime frightened-turn table.
-- Closed-loop Rust planner against MAME: 35/35 clears across levels 1, 2, 5, 10,
-  15, 20 and 21. A chain from level 20 through 22 matched 17,778/17,778 states
-  (level 20 5/5, level 21 4/5, level 22 4/4 reached). A chain from level 1
-  through 10 cleared 20/20 levels in two seeds; all mismatches were in
-  intermission substates and live play resynchronized at the next level.
-- Rust planner in the simulator at level 21: 100/100 clears, 79/100 with zero
-  deaths, 0.22 lives lost per board.
-- Learned policy at level 21 remains 35/100 clears with 2.61 lives lost. A
-  mixed-level checkpoint improves lower levels but regresses level 21.
+- Closed-loop Rust planner against MAME before early-turn buffering: 35/35
+  clears across levels 1, 2, 5, 10, 15, 20 and 21. A chain from level 20 through
+  22 matched 17,778/17,778 states. A chain from level 1 through 10 cleared 20/20
+  levels in two seeds with mismatches only in intermission substates.
+- Early-turn buffering results at level 21, sticky actions 0.25, start delay
+  0-30, seeds 760000-760099: default adaptive planner cleared 100/100 boards
+  with 99 zero-death clears, 0.01 lives lost per board and mean 822 steps;
+  common-random + always-24 trials cleared 100/100 with zero deaths and mean 841
+  steps. Full 235-board simulator runs from level 21: seed 760200 reached level
+  256 with 1 death, 3 lives left and score 656,000; seed 760203 reached level 256
+  with 2 deaths; seed 760202 failed at level 216 after 3 lives lost. Full boot
+  seed 760201 reached level 256 with 3 deaths, 1 life left and score 699,500.
+- Live MAME, level 21, seeds 720000-720004 with fixed early-turn: 5/5 zero-death
+  clears, mean 816.6 steps, 4,088/4,088 decoded states exact. Live MAME chain
+  levels 21-255 seed 760200 cleared all 235 boards and reached level 256 with 1
+  death and score 656,000; 201,296/201,297 states matched, the mismatch at step
+  31 of the level-256 kill screen. Live MAME full boot seed 760201 with
+  `kill_screen_tiles` and `--continue-on-mismatch` cleared levels 1-255 with live
+  play exact outside intermission substates 32-36, matched score 699,500 and 1
+  life at level 256, then diverged after 30 states of continued kill-screen play.
+- Learned policy at level 21 remains 35/100 clears with 2.61 lives lost. DAgger
+  rounds and fine-tunes did not reliably improve it; a 500k PPO run reached 24/80
+  simulator clears against 18/80 for the base and 8/20 MAME clears against 5/20 on
+  seeds 738010-738029, but the fresh simulator block was flat and the MAME
+  difference is within noise.
 
 Remaining gaps: intermission cutscene actor positions and timers are not
-frame-exact (live play and level transitions match); MAME continues
-attract-mode animation after game over while the simulator stops at the final
-game state; exact frightened turns need the runtime candidate table; and the
-simulator stops after a level clear instead of starting the next board.
+frame-exact (live play and level transitions match); continued play on the
+level-256 kill screen diverges from MAME after its first 30 states, likely
+because the runtime tilemap maps garbled tile codes to wall/floor without the
+game's full passability rules; MAME continues attract-mode animation after game
+over while the simulator stops at the final game state; exact frightened turns
+need the runtime candidate table; and the simulator stops after a level clear
+instead of starting the next board.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pac-Man - Killscreen</title>
-<meta name="description" content="Pac-Man results in Killscreen: the best agent clears level 2 in 95 of 100 test games and level 5 in 40. What was tried and what happened.">
+<meta name="description" content="Pac-Man results in Killscreen: the headless-simulator planner reaches the level-256 kill screen under sticky actions, validated in live MAME, while the best learned agent clears level 2 in 95 of 100 test games and level 5 in 40.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -39,14 +39,14 @@
 <section class="band hero"><div class="in">
   <div>
     <h1>Pac-Man</h1>
-    <p>Pac-Man was first, which breaks at level 256. Our best agent clears level 1 in all 100 test games, level 2 in 95 and level 5 in 40. The furthest it got in those games is level 8.</p>
-    <p class="note">Results as of Dec 24, 2026.</p>
+    <p>Pac-Man was first, which breaks at level 256. Our best learned agent clears level 1 in all 100 test games, level 2 in 95 and level 5 in 40, and never got past level 8. Our headless-simulator planner now reaches the level-256 kill screen under sticky actions 0.25, validated in live MAME.</p>
+    <p class="note">Results as of Dec 28, 2026.</p>
   </div>
   <figure>
-    <div id="levels" role="img" aria-label="256 squares, one per level. Levels 1 to 4 are filled in. Level 256, the kill screen, is marked."><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="kill"></i></div>
+    <div id="levels" role="img" aria-label="256 squares, one per level. Levels 1 to 4 are filled in for the learned agent. Level 256, the kill screen, is marked."><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="kill"></i></div>
     <ul class="key">
-      <li><b>Levels 1 to 4</b> The Pac-Man levels it clears in most games</li>
-      <li><b>Level 256</b> The kill screen</li>
+      <li><b>Levels 1 to 4</b> The Pac-Man levels the learned agent clears in most games</li>
+      <li><b>Level 256</b> The kill screen, reached by the simulator planner</li>
     </ul>
   </figure>
 </div></section>
@@ -120,10 +120,19 @@
   <p class="note">Seed 30083, one of the best of 100 games. It finished with 12,660 points. Most of that agent's games ended on level 2.</p>
 </div></section>
 
-<section class="band" id="simulator"><div class="in">
+<section class="band" id="kill-screen"><div class="in">
+  <h2>The sticky-actions kill screen (Dec 28, 2026)</h2>
+  <p>Our headless-simulator planner now reaches Pac-Man's level-256 kill screen under sticky actions 0.25 and start delay 0-30. The key change was early-turn buffering: when Pac-Man is moving and the path's next turn direction is blocked until the turn tile, the planner requests that direction early, so a sticky repeat repeats the desired direction instead of missing the turn. The planner skips this when the current direction is blocked at a wall, which would freeze Pac-Man. On level 21 this cut a clear from about 1,600 steps to about 820 and lowered deaths from 0.29-0.40 lives lost per board to about 0.01.</p>
+  <p>On 100 level-21 simulator seeds (760000-760099), the default adaptive planner cleared 100 of 100 boards, 99 without a death, with 0.01 lives lost per board and mean 822 steps. Full 235-board simulator runs from level 21 succeeded on 3 of 4 seeds tried: seeds 760200 and 760203 reached level 256, while seed 760202 failed at level 216 after three lives lost. A full boot run from level 1 (seed 760201) reached level 256 with 3 deaths and 1 life left.</p>
+  <p>Live MAME validation: level-21 seeds 720000-720004 matched 4,088 of 4,088 decoded states, all zero-death clears, mean 816.6 steps. A 235-board MAME chain from level 21 (seed 760200) cleared all 235 boards exactly and reached level 256 with 1 death and score 656,000; 201,296 of 201,297 states matched, the mismatch at step 31 of the kill screen. A full-boot MAME run from level 1 (seed 760201, with extracted kill-screen tiles) cleared levels 1-255 with live play exact outside intermission animation, matched the simulator's 699,500 score and 1 life at level 256, then diverged after 30 states of continued play on the garbled kill-screen board.</p>
+  <p>The learned policy did not improve reliably: the best checkpoint still clears about 35 of 100 level-21 boards with 2.61 lives lost. DAgger rounds and fine-tunes did not replicate gains; a 500k PPO run reached 24/80 simulator clears against 18/80 for the base and 8/20 MAME clears against 5/20 on seeds 738010-738029, but the fresh simulator block was flat and the MAME difference is within noise.</p>
+  <p class="note">The planner is model-based, not a learned policy. The deterministic sticky-off route remains 0 deaths, 4 lives, score 668,800.</p>
+</div></section>
+
+<section class="band soft" id="simulator"><div class="in">
   <h2>A headless simulator (Dec 28, 2026)</h2>
   <p>We added a clean-room Rust rules engine for Pac-Man under <code>sim/</code>, with Python bindings, a Gymnasium environment and two route-guided planners. It runs without MAME, so planner rollouts are much faster. Real boards, routes and traces stay on the user's machine and are never committed.</p>
-  <p>It matches MAME on all 21 recorded route traces, on the fruit, death and random traces, and on 100 of 100 level-21 policy seeds. A deterministic route replays through the kill screen with 0 deaths and 668,800 points. The Rust planner clears 100 of 100 level-21 boards in the simulator with 0.22 lives lost per board, and 35 of 35 boards against live MAME across levels 1, 2, 5, 10, 15, 20 and 21. The best learned agent still clears 35 of 100 level-21 boards with 2.61 lives lost. Intermission cutscene timing is not frame-exact yet; live play and level transitions match.</p>
+  <p>It matches MAME on all 21 recorded route traces, on the fruit, death and random traces, and on 100 of 100 level-21 policy seeds. A deterministic route replays through the kill screen with 0 deaths and 668,800 points. Early-turn buffering took the Rust planner from 0.22 to 0.01 lives lost per board on level 21 and carried it to the level-256 kill screen under sticky actions, in both the simulator and live MAME. Intermission cutscene timing is not frame-exact yet; live play and level transitions match. Continued play on the level-256 kill screen diverges after 30 states.</p>
   <p class="note">Details are in <a href="https://github.com/brianleach/killscreen/blob/master/docs/simulator.md">docs/simulator.md</a> and the <a href="https://github.com/brianleach/killscreen/tree/master/sim">sim directory</a>.</p>
 </div></section>
 
@@ -137,7 +146,7 @@
   </ol>
   <p>In its last 46 games the teacher cleared level 1 without losing a life in 34, and cleared level 2 in 40. The new agent, on other games, cleared level 1 without losing a life in 67 of 100 and level 2 in 95. That is a smaller share on the first count and a larger one on the second, and with so few teacher games neither difference is beyond chance. The teacher also gets to try moves in the emulator first, so its results are not a fair comparison with the agents.</p>
   <p>Then we let the best agent of that time train on its own, with rewards instead of a teacher. We had said beforehand that it needed 78 of 100 to count as better. The best of its ten versions, picked on other games, reached 47, down from 63; the next best reached 53. One run does not show that it could never work, but this one did not. A second run, with practice starts and twice as many steps, did better: its best checkpoint reached 64 of 100 on these games and 70 of 100 on another set, against 63 and 61. It missed the bar we set beforehand, 70 and 75, and on these 100 games cleared level 2 less often, 32 against 38. It did not clearly beat the copy.</p>
-  <p>Level 256 is still far away. That takes 255 cleared boards. In the final test the new agent cleared level 7 in 5 of 100 games, and none got past level 8.</p>
+  <p>For the learned agent, level 256 is still far away. That takes 255 cleared boards. In the final test the new agent cleared level 7 in 5 of 100 games, and none got past level 8. The model-based simulator planner now reaches level 256 under sticky actions, as described in the kill-screen section above.</p>
 </div></section>
 
 <section class="band soft"><div class="in">
@@ -186,7 +195,7 @@
 <section class="band"><div class="in">
   <h2>Learning from people who got there</h2>
   <div class="expert">
-    <figure><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">Level 256, reached by an expert player and replayed on our MAME. Our agent has not been here.</figcaption></figure>
+    <figure><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">Level 256, reached by an expert player and replayed on our MAME. Our simulator planner now reaches this screen under sticky actions; the learned agent has not.</figcaption></figure>
     <div>
       <p>Players have shared recordings of their joystick inputs on the <a href="http://replay.marpirc.net/">MAME Action Replay Page</a> for decades. MAME can replay them, so we can save what our agent would have seen next to what the expert did. We tried 16. The 13 made on newer MAME versions replay to exactly their listed score, and four reach level 256.</p>
       <p>Level reached in the eight longest games. A full bar is level 256.</p>
