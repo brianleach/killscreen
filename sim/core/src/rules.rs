@@ -21,6 +21,9 @@ pub struct Sim {
     dot_released_clyde_early: bool,
     pending_dot_release: [bool; 4],
     zero_fright_new_reverse: [bool; 4],
+    // A centered ghost on the second tick in chase can reverse after the energizer frame;
+    // that delayed reversal still consumes one RNG draw but plans from the normal target.
+    zero_fright_pending_rng: [bool; 4],
     zero_fright_event: bool,
     ghost_et_arr: [u16; 2],
 }
@@ -522,6 +525,7 @@ impl Sim {
             dot_released_clyde_early: false,
             pending_dot_release: [false; 4],
             zero_fright_new_reverse: [false; 4],
+            zero_fright_pending_rng: [false; 4],
             zero_fright_event: false,
             ghost_et_arr: [0, 0],
         };
@@ -547,6 +551,7 @@ impl Sim {
             dot_released_clyde_early: false,
             pending_dot_release: [false; 4],
             zero_fright_new_reverse: [false; 4],
+            zero_fright_pending_rng: [false; 4],
             zero_fright_event: false,
             ghost_et_arr: [0, 0],
         })
@@ -1274,6 +1279,7 @@ impl Sim {
         );
         let frightened = (self.state.ghosts[index].frightened && self.cur_ghost_et > 0)
             || (self.zero_fright_event && self.zero_fright_new_reverse[index]);
+        let mut pending_rng = false;
         if self.state.ghost_reverse[index] {
             let rev = opposite(self.state.ghosts[index].dir);
             let (dc, dr) = delta(rev);
@@ -1282,6 +1288,8 @@ impl Sim {
             if self.ghost_walkable(nc, nr, allow_house) {
                 dir_to_use = Some(rev);
             }
+            pending_rng = self.zero_fright_pending_rng[index];
+            self.zero_fright_pending_rng[index] = false;
             self.state.ghost_reverse[index] = false;
             let dir = if let Some(d) = dir_to_use {
                 d
@@ -1362,6 +1370,17 @@ impl Sim {
                     self.state.ghosts[index].planned_dir = Some(planned);
                 }
             }
+        }
+        if pending_rng
+            && !self.zero_fright_event
+            && status == GhostStatus::Alive
+            && !self.state.ghosts[index].in_house
+        {
+            let old = self.state.rng;
+            let new = (old.wrapping_mul(5).wrapping_add(1)) & 0x1fff;
+            self.state.rng = new;
+            let cand_next = self.random_candidate(old);
+            self.state.ghosts[index].fright_candidate = Some(cand_next);
         }
         if !(status == GhostStatus::Alive && frightened) {
             let dir = self.state.ghosts[index].dir;
@@ -1827,6 +1846,7 @@ impl Sim {
         self.state.elroy1 = false;
         self.state.elroy2 = false;
         self.state.ghost_reverse = [false; 4];
+        self.zero_fright_pending_rng = [false; 4];
         self.state.ghost_freeze = 0;
         self.state.freeze_ticks = 0;
     }
@@ -2087,6 +2107,7 @@ impl Sim {
                     self.state.dots_remaining = total;
                     self.state.eaten_mask.clear();
                     self.state.release.died_in_level = false;
+                    self.zero_fright_pending_rng = [false; 4];
                 }
                 116 => {
                     self.state.level_substate = 36;
@@ -2198,10 +2219,6 @@ impl Sim {
         } else if age == 221 {
             self.state.level_substate = 6;
             self.state.release.died_in_level = true;
-            self.state.release.global_dot_counter = 0;
-            self.state.release.pinky_counter = 0;
-            self.state.release.inky_counter = 0;
-            self.state.release.clyde_counter = 0;
         } else if age == 222 {
             self.state.level_substate = 9;
         } else if age == 223 {
@@ -2210,6 +2227,10 @@ impl Sim {
             self.state.death_flag = 0;
             self.state.mode_timer = 0;
             self.state.release.home_timer = 0;
+            self.state.release.global_dot_counter = 0;
+            self.state.release.pinky_counter = 0;
+            self.state.release.inky_counter = 0;
+            self.state.release.clyde_counter = 0;
             self.state.elroy1 = false;
             self.state.elroy2 = false;
             self.state.elroy_suspended = true;
@@ -2443,6 +2464,13 @@ impl Sim {
                         }
                         if ff == 0 && !self.state.ghost_reverse[index] {
                             self.zero_fright_new_reverse[index] = true;
+                            if slot == 1
+                                && self.cur_phase == ModePhase::Chase
+                                && (self.state.ghosts[index].x & 7) == 4
+                                && (self.state.ghosts[index].y & 7) == 4
+                            {
+                                self.zero_fright_pending_rng[index] = true;
+                            }
                         }
                         self.state.ghost_reverse[index] = true;
                     }
@@ -3724,5 +3752,156 @@ mod tests {
         assert!(sim.state.ghosts[3].in_house);
         assert!(sim.state.elroy_suspended);
         assert_eq!(sim.state.ghosts[0].x, 40);
+    }
+
+    #[test]
+    fn delayed_zero_fright_reversal_consumes_rng_with_normal_plan() {
+        let make_sim = || {
+            let mut board = floor_board(8, 8);
+            board.pacman_start = [4, 4];
+            board.scatter_targets[0] = [4, 5];
+            board.tiles[5 * 8 + 6] = Tile::Wall;
+            let mut sim = Sim::new(board, 21).unwrap();
+            sim.state.pacman.x = 4;
+            sim.state.pacman.y = 4;
+            sim.cur_phase = ModePhase::Scatter;
+            sim.state.phase = ModePhase::Scatter;
+            sim.cur_ghost_et = 0;
+            sim.zero_fright_event = false;
+            let g = &mut sim.state.ghosts[0];
+            g.status = GhostStatus::Alive;
+            g.in_house = false;
+            g.frightened = false;
+            g.x = 44;
+            g.y = 44;
+            g.dir = Direction::Right;
+            g.fright_candidate = Some(3);
+            g.last_move_dir = Direction::Right;
+            sim.state.ghost_reverse[0] = true;
+            sim
+        };
+        let mut delayed = make_sim();
+        delayed.zero_fright_pending_rng[0] = true;
+        delayed.ghost_center_choice(0);
+        assert_eq!(delayed.state.rng, 1);
+        assert_eq!(delayed.state.ghosts[0].fright_candidate, Some(2));
+        assert!(!delayed.zero_fright_pending_rng[0]);
+        assert_eq!(delayed.state.ghosts[0].dir, Direction::Right);
+
+        let mut same_frame = make_sim();
+        same_frame.zero_fright_event = true;
+        same_frame.zero_fright_new_reverse[0] = true;
+        same_frame.zero_fright_pending_rng[0] = true;
+        same_frame.ghost_center_choice(0);
+        assert_eq!(same_frame.state.rng, 1);
+        assert!(!same_frame.zero_fright_pending_rng[0]);
+        assert_eq!(same_frame.state.ghosts[0].dir, Direction::Up);
+    }
+
+    #[test]
+    fn zero_fright_pending_rng_only_for_centered_ghost_on_second_tick_chase() {
+        fn event_sim(pac_x: u16, phase: ModePhase, ghost_x: u16) -> Sim {
+            let mut board = floor_board(8, 8);
+            board.pacman_start = [pac_x, 20];
+            board.tiles[2 * 8 + 2] = Tile::Energizer;
+            board.tiles[0] = Tile::Dot;
+            let mut sim = Sim::new(board, 21).unwrap();
+            sim.state.pacman.x = pac_x;
+            sim.state.pacman.y = 20;
+            sim.state.pacman.dir = Some(Direction::Left);
+            sim.state.pacman.desired = Some(Direction::Left);
+            sim.state.pacman.normal_pattern = 0xffff_ffff;
+            sim.state.pacman.corner_from = None;
+            sim.state.pacman.pause_frames = 0;
+            sim.state.phase = phase;
+            sim.state.mode_timer = if phase == ModePhase::Chase { 600 } else { 100 };
+            sim.state.elroy_suspended = true;
+            for g in &mut sim.state.ghosts {
+                g.in_house = true;
+                g.released = false;
+                g.status = GhostStatus::Alive;
+                g.normal_pattern = 0;
+            }
+            let g = &mut sim.state.ghosts[0];
+            g.in_house = false;
+            g.released = true;
+            g.status = GhostStatus::Alive;
+            g.x = ghost_x;
+            g.y = 44;
+            g.dir = Direction::Right;
+            g.planned_dir = Some(Direction::Right);
+            g.normal_pattern = 0;
+            sim
+        }
+
+        let mut slot1_chase = event_sim(12, ModePhase::Chase, 44);
+        for _ in 0..4 {
+            slot1_chase.step_frame(Action::Left);
+        }
+        assert!(slot1_chase.zero_fright_pending_rng[0]);
+        assert_eq!(slot1_chase.state.rng, 0);
+        slot1_chase.state.ghosts[0].normal_pattern = 0x0000_8000;
+        slot1_chase.step_frame(Action::Noop);
+        assert!(!slot1_chase.zero_fright_pending_rng[0]);
+        assert_eq!(slot1_chase.state.rng, 1);
+        assert_eq!(slot1_chase.state.ghosts[0].fright_candidate, Some(2));
+
+        let mut slot0_chase = event_sim(13, ModePhase::Chase, 44);
+        for _ in 0..4 {
+            slot0_chase.step_frame(Action::Left);
+        }
+        assert!(!slot0_chase.zero_fright_pending_rng[0]);
+        slot0_chase.state.ghosts[0].normal_pattern = 0x0000_8000;
+        slot0_chase.step_frame(Action::Noop);
+        assert_eq!(slot0_chase.state.rng, 0);
+
+        let mut slot1_scatter = event_sim(12, ModePhase::Scatter, 44);
+        for _ in 0..4 {
+            slot1_scatter.step_frame(Action::Left);
+        }
+        assert!(!slot1_scatter.zero_fright_pending_rng[0]);
+        slot1_scatter.state.ghosts[0].normal_pattern = 0x0000_8000;
+        slot1_scatter.step_frame(Action::Noop);
+        assert_eq!(slot1_scatter.state.rng, 0);
+
+        let mut off_center = event_sim(12, ModePhase::Chase, 43);
+        for _ in 0..4 {
+            off_center.step_frame(Action::Left);
+        }
+        assert!(!off_center.zero_fright_pending_rng[0]);
+        off_center.state.ghosts[0].normal_pattern = 0x0000_8000;
+        off_center.step_frame(Action::Noop);
+        assert_eq!(off_center.state.rng, 0);
+    }
+
+    #[test]
+    fn non_gameover_death_preserves_release_counters_until_age_225() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.lives = 2;
+        sim.state.death_flag = 1;
+        sim.state.death_age = 220;
+        sim.state.level_substate = 4;
+        sim.state.mode_timer = 1;
+        sim.state.release.died_in_level = false;
+        sim.state.release.global_dot_counter = 112;
+        sim.state.release.pinky_counter = 5;
+        sim.state.release.inky_counter = 6;
+        sim.state.release.clyde_counter = 7;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.death_age, 221);
+        assert_eq!(sim.state.level_substate, 6);
+        assert!(sim.state.release.died_in_level);
+        assert_eq!(sim.state.release.global_dot_counter, 112);
+        assert_eq!(sim.state.release.pinky_counter, 5);
+        assert_eq!(sim.state.release.inky_counter, 6);
+        assert_eq!(sim.state.release.clyde_counter, 7);
+        for _ in 0..4 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state.death_age, 225);
+        assert_eq!(sim.state.release.global_dot_counter, 0);
+        assert_eq!(sim.state.release.pinky_counter, 0);
+        assert_eq!(sim.state.release.inky_counter, 0);
+        assert_eq!(sim.state.release.clyde_counter, 0);
     }
 }

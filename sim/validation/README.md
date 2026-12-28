@@ -145,7 +145,7 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 54 passed. Synthetic Rust tests
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 57 passed. Synthetic Rust tests
   cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
   age 220, death substates 4/6/9/10, game-over substates 6/7 and the game-over end at age
   341, game-over counter preservation and parity refresh, actor freeze/zeroing/reset,
@@ -158,9 +158,12 @@ is needed.
   house movement restoring house ghosts and Elroy state, slot-0 immediate and slot-1 deferred
   Clyde dot release, dot-release and home-timer Elroy clear timing, energizer-last-dot level
   clear, level-clear substate 12 parity and sprite direction updates, zero-fright planned
-  direction only for ghosts newly reversed by that event, the deterministic frightened
-  fallback candidate, Blinky's projected tile for Inky using the simulated tick direction and
-  left-side wrap special case, and level-clear substates through the next-level reset.
+  direction only for ghosts newly reversed by that event, delayed zero-fright reversals
+  consuming an RNG draw with a normal planned direction, the slot/phase/centre guards for
+  that pending RNG draw, non-game-over death preserving release counters through age 221 and
+  resetting them at age 225, the deterministic frightened fallback candidate, Blinky's
+  projected tile for Inky using the simulated tick direction and left-side wrap special case,
+  and level-clear substates through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -171,7 +174,7 @@ is needed.
   - L15: 2,777/2,777 exact frames (100.00%).
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
-- Replay against all 16 policy traces matched every state and all 43 fields 100%, with no
+- Replay against all 18 policy traces matched every state and all 43 fields 100%, with no
   skipped fields and no first divergence, both with
   `replay-trace --random-directions /tmp/rng_cand.npy` and without a runtime table (the
   deterministic fallback candidate reproduces the recorded zero-fright planned choices):
@@ -202,7 +205,8 @@ is needed.
     2370/2370; `policy_720063.npz` (delay 15) 2165/2165; `policy_720072.npz` (delay 20)
     1962/1962; `policy_720075.npz` (delay 10) 1628/1628; `policy_720084.npz` (delay 29)
     1199/1199; `policy_720086.npz` (delay 22) 1400/1400; `policy_720097.npz` (delay 2)
-    1320/1320.
+    1320/1320; `policy_720065.npz` (delay 8) 1885/1885; `policy_720070.npz` (delay 25)
+    1957/1957.
   - Frame-level all-43 checks against saved MAME dumps also matched every frame:
     `policy_death_720000` 120,400/120,400; `policy_delay3_720000` 254,560/254,560;
     `policy_720001` 329,208/329,208; `policy_720021` 230,136/230,136;
@@ -213,7 +217,8 @@ is needed.
   collision happened in the second tick slot) ghosts move to `(0,0)` and `death_flag` steps
   through 5..16. At age 220 the life is lost, positions are zeroed and
   `level_substate` goes 4; ages 221/222/223 set substates 6/9/10 and `died_in_level`; age 225
-  clears `death_flag` and resets `mode_timer`/`home_timer`; age 228 resets actors and patterns
+  clears `death_flag` and resets `mode_timer`/`home_timer` plus the release counters; age 228
+  resets actors and patterns
   (Blinky at the exit pixel, house ghosts waiting with house phase 0, Pac-Man in a two-tick
   pause); play resumes when the post-death counter reaches
   `118 - ((mode_timer_at_death % 6 + 1) % 6)` frames after age 225. `home_timer` advances on
@@ -248,8 +253,11 @@ is needed.
   starts the level-clear state; Blinky's projected tile for Inky uses the simulated tick's
   direction and projects on the right side of the tunnel while keeping the left-side stale
   tile special case; a zero-fright event uses the frightened planned choice only for ghosts
-  newly reversed by that event; boards without a runtime frightened-turn table use the
-  deterministic fallback candidate `((old_rng * 5 + 2) & 3)`; death home-timer increments
+  newly reversed by that event, while a reversal deferred past the energizer frame for a
+  centred ghost on the second tick in chase consumes one RNG draw when it happens but plans
+  from the normal target; boards without a runtime frightened-turn table use the
+  deterministic fallback candidate `((old_rng * 5 + 2) & 3)`; a non-game-over death preserves
+  release counters through age 221 and resets them at age 225; death home-timer increments
   wait for Pac-Man's eating pause;
   the death animation 7/8-frame phase depends on whether the collision happened in the second
   tick slot; the ghost sprite parity clock runs through substates 4, 6 and 12 and stops at
