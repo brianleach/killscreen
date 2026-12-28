@@ -580,8 +580,10 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
   0.01 lives lost per board, mean 822 steps.
 - Common random on, always 24 trials, seeds 760000-760099: 100/100 cleared without a death,
   mean 841 steps.
-- Full 235-board sticky-0.25 run from level 21, seed 760200, 16 threads: reached level 256
-  with 1 death, 3 lives left, score 656,000, 201,265 steps in 631 s.
+- Full 235-board sticky-0.25 runs from level 21: seed 760200 reached level 256 with 1 death,
+  3 lives left, score 656,000, 201,265 steps in 631 s; seed 760203 reached level 256 with
+  2 deaths, 2 lives left, score 636,000; seed 760202 failed at level 216 after 3 lives lost
+  (levels 127, 200 and 205). So the run is not guaranteed on every seed.
 - Full boot run from level 1, seed 760201: reached level 256 with 3 deaths, 1 life left,
   score 699,500, 213,153 steps in 658 s.
 - Live MAME, level 21, seeds 720000-720004: 5/5 cleared without a death, mean 816.6 steps,
@@ -590,6 +592,13 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
   256 with 1 death (level 161), 3 lives left, score 656,000, 201,296 steps. 201,296 of
   201,297 states matched; the one mismatch was at step 31 of the level-256 kill screen
   (Pac-Man x/y and sprite).
+- Live MAME full boot, levels 1-255, seed 760201, with `kill_screen_tiles` extracted from
+  MAME and `--continue-on-mismatch`: all 255 boards cleared, deaths at levels 29, 119 and
+  169, score 699,500 and 1 life at level 256, matching the simulator. Live play on levels
+  1-255 matched exactly; the only mismatches were intermission animation substates 32-36.
+  Level 256 matched for its first 30 states and then diverged on continued play of the
+  garbled kill-screen board (Pac-Man x/y and sprite), the same gap seen in the level-21
+  chain.
 - A 16-game Rust-planner DAgger round and KL-anchored fine-tune did not improve the learned
   policy: 1/20 clears and 2.9 deaths per board against the base policy's 5/20 and 2.7 on
   seeds 737000-737019.
