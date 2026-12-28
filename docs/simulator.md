@@ -10,6 +10,10 @@ The simulator is a research tool, not a playable clone. Read
 reimplementation and ships no ROM code, artwork, audio, real maze data, save
 states or input recordings.
 
+**Status, December 28, 2026:** the Pac-Man level-256 kill screen was reached under
+sticky actions 0.25 by the planner, validated in live MAME. The kill-screen
+milestone is closed; no further training is planned in this repository.
+
 ## Clean-room rules
 
 - All Rust code is written fresh, not copied from ROM disassembly or from the

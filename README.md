@@ -84,7 +84,8 @@ actions on.
 - On December 28, 2026, the model-based planner in the headless simulator reached Pac-Man's
   level-256 kill screen under sticky actions 0.25, including a full-boot live MAME run (seed
   760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4
-  seeds tried.
+  seeds tried. The Pac-Man kill-screen milestone is closed; no further training is planned
+  in this repository.
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 
