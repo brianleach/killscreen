@@ -145,7 +145,7 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 53 passed. Synthetic Rust tests
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 54 passed. Synthetic Rust tests
   cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
   age 220, death substates 4/6/9/10, game-over substates 6/7 and the game-over end at age
   341, game-over counter preservation and parity refresh, actor freeze/zeroing/reset,
@@ -158,9 +158,9 @@ is needed.
   house movement restoring house ghosts and Elroy state, slot-0 immediate and slot-1 deferred
   Clyde dot release, dot-release and home-timer Elroy clear timing, energizer-last-dot level
   clear, level-clear substate 12 parity and sprite direction updates, zero-fright planned
-  direction only for ghosts newly reversed by that event, Blinky's projected tile for Inky
-  using the simulated tick direction and left-side wrap special case, and level-clear
-  substates through the next-level reset.
+  direction only for ghosts newly reversed by that event, the deterministic frightened
+  fallback candidate, Blinky's projected tile for Inky using the simulated tick direction and
+  left-side wrap special case, and level-clear substates through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -171,8 +171,10 @@ is needed.
   - L15: 2,777/2,777 exact frames (100.00%).
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
-- Replay against all 16 policy traces with `replay-trace --random-directions /tmp/rng_cand.npy`
-  matched every state and all 43 fields 100%, with no skipped fields and no first divergence:
+- Replay against all 16 policy traces matched every state and all 43 fields 100%, with no
+  skipped fields and no first divergence, both with
+  `replay-trace --random-directions /tmp/rng_cand.npy` and without a runtime table (the
+  deterministic fallback candidate reproduces the recorded zero-fright planned choices):
   - `policy_death_720000.npz` (delay 0): 701/701 states exact. Checked at frame granularity
     over the full 2,800-frame trace, all 43 fields matched every frame including both deaths
     and resets. Both deaths (step 220 caught by Pinky and step 525 caught by Blinky) match
@@ -246,7 +248,9 @@ is needed.
   starts the level-clear state; Blinky's projected tile for Inky uses the simulated tick's
   direction and projects on the right side of the tunnel while keeping the left-side stale
   tile special case; a zero-fright event uses the frightened planned choice only for ghosts
-  newly reversed by that event; death home-timer increments wait for Pac-Man's eating pause;
+  newly reversed by that event; boards without a runtime frightened-turn table use the
+  deterministic fallback candidate `((old_rng * 5 + 2) & 3)`; death home-timer increments
+  wait for Pac-Man's eating pause;
   the death animation 7/8-frame phase depends on whether the collision happened in the second
   tick slot; the ghost sprite parity clock runs through substates 4, 6 and 12 and stops at
   9/10; tunnel wrapping uses the actual wrapped pixel delta for sprite phase and movement

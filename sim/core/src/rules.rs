@@ -997,7 +997,7 @@ impl Sim {
             }
         }
         // Deterministic fallback for boards with no runtime table.
-        ((old_rng.wrapping_mul(5).wrapping_add(1)) & 3) as u8
+        ((old_rng.wrapping_mul(5).wrapping_add(2)) & 3) as u8
     }
 
     fn ghost_slow_tile(&self, x: u16, y: u16) -> bool {
@@ -2782,6 +2782,13 @@ mod tests {
         sim2.state.energizer_timer = 20;
         sim2.step_frame(Action::Noop);
         assert_eq!(sim2.state.ghosts[0].dir, Direction::Up);
+    }
+
+    #[test]
+    fn frightened_fallback_candidate_is_deterministic() {
+        let sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        assert_eq!(sim.random_candidate(0), 2);
+        assert_eq!(sim.random_candidate(1), 3);
     }
 
     #[test]
