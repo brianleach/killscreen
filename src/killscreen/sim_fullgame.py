@@ -1,10 +1,10 @@
 """Multi-level simulator planner harness.
 
-Runs ``SimRoutePlanner`` over ``SimPacmanEnv`` starting at any displayed level,
-switching route folders per level (``sim_routes/L{level}`` for levels 1-20 and
-the recorded level-21 route folder for level 21 and above).  Real boards and
-route data are runtime inputs under gitignored ``data/``; nothing here commits
-real maze data.
+Runs ``SimRoutePlanner`` (Python) or ``RustRoutePlanner`` (Rust rollouts) over
+``SimPacmanEnv`` starting at any displayed level, switching route folders per
+level (``sim_routes/L{level}`` for levels 1-20 and the recorded level-21 route
+folder for level 21 and above).  Real boards and route data are runtime inputs
+under gitignored ``data/``; nothing here commits real maze data.
 """
 
 from __future__ import annotations
@@ -25,6 +25,46 @@ from killscreen.sim_planner import SimRoutePlanner
 
 DEFAULT_LEVELS = "1,2,5,10,15,20,21"
 DEFAULT_SEEDS = "10000-10004"
+PLANNERS = ("python", "rust")
+PYTHON_PLANNER_DEFAULTS: dict[str, Any] = {
+    "paths": 24,
+    "retries": 4,
+    "tiles": 48,
+    "steps": 64,
+    "replan": 1,
+    "route_candidates": 3,
+    "danger_weight": 0.0,
+}
+RUST_PLANNER_DEFAULTS: dict[str, Any] = {
+    "paths": 24,
+    "retries": 4,
+    "tiles": 72,
+    "steps": 96,
+    "replan": 1,
+    "route_candidates": 3,
+    "danger_weight": 0.0,
+}
+RUST_OPTION_KEYS = (
+    "trials",
+    "death_penalty",
+    "death_step_bonus",
+    "risk_weight",
+    "ghost_weight",
+    "rollout_sticky",
+    "common_random",
+    "keep_previous",
+    "route_bonus",
+    "route_actions",
+    "clear_bonus",
+    "dot_weight",
+    "dot_decay_steps",
+    "progress_weight",
+    "progress_cap",
+    "action_frames",
+    "adaptive",
+    "danger_threshold",
+    "adaptive_trials",
+)
 
 
 def displayed_level(info: dict[str, Any]) -> int:
@@ -76,25 +116,76 @@ def _parse_levels(text: str) -> list[int]:
     return levels
 
 
+def _normalize_planner(planner: str) -> str:
+    name = str(planner).lower()
+    if name not in PLANNERS:
+        raise ValueError(f"unknown planner {planner!r}; expected one of {PLANNERS}")
+    return name
+
+
+def _resolve_obs_mode(planner: str, obs_mode: str | None) -> str:
+    if obs_mode is not None:
+        return obs_mode
+    return "maze_turns" if _normalize_planner(planner) == "rust" else "maze"
+
+
 def _planner_kwargs(
+    planner: str,
     *,
-    paths: int,
-    retries: int,
-    tiles: int,
-    steps: int,
-    replan: int,
-    route_candidates: int,
-    danger_weight: float,
+    paths: int | None,
+    retries: int | None,
+    tiles: int | None,
+    steps: int | None,
+    replan: int | None,
+    route_candidates: int | None,
+    danger_weight: float | None,
+    planner_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
-        "paths": int(paths),
-        "retries": int(retries),
-        "tiles": int(tiles),
-        "steps": int(steps),
-        "replan": int(replan),
-        "route_candidates": int(route_candidates),
-        "danger_weight": float(danger_weight),
+    name = _normalize_planner(planner)
+    defaults = RUST_PLANNER_DEFAULTS if name == "rust" else PYTHON_PLANNER_DEFAULTS
+    values = {
+        "paths": paths,
+        "retries": retries,
+        "tiles": tiles,
+        "steps": steps,
+        "replan": replan,
+        "route_candidates": route_candidates,
+        "danger_weight": danger_weight,
     }
+    kwargs = {
+        key: int(value if value is not None else defaults[key])
+        if key not in ("danger_weight",)
+        else float(value if value is not None else defaults[key])
+        for key, value in values.items()
+    }
+    if planner_options:
+        if name != "rust":
+            raise ValueError("planner_options are only supported by the rust planner")
+        for key in RUST_OPTION_KEYS:
+            if key in planner_options and planner_options[key] is not None:
+                kwargs[key] = planner_options[key]
+    return kwargs
+
+
+def _make_planner(
+    planner: str,
+    planner_factory: Callable[..., Any] | None,
+    env: SimPacmanEnv,
+    route_dir: str | Path,
+    board: str | Path | dict[str, Any],
+    *,
+    seed: int,
+    sticky: float,
+    kwargs: dict[str, Any],
+) -> Any:
+    name = _normalize_planner(planner)
+    if planner_factory is not None:
+        return planner_factory(env, route_dir, board, seed=seed, sticky=sticky, **kwargs)
+    if name == "rust":
+        from killscreen.sim_planner_rust import RustRoutePlanner
+
+        return RustRoutePlanner(env, route_dir, board, seed=seed, sticky=sticky, **kwargs)
+    return SimRoutePlanner(env, route_dir, board, seed=seed, sticky=sticky, **kwargs)
 
 
 def evaluate_level_seed(
@@ -106,26 +197,29 @@ def evaluate_level_seed(
     sticky: float = 0.25,
     start_delay_max_frames: int = 30,
     frame_skip: int = 4,
-    obs_mode: str = "maze",
+    obs_mode: str | None = None,
     max_steps: int = 5000,
-    paths: int = 24,
-    retries: int = 4,
-    tiles: int = 48,
-    steps: int = 64,
-    replan: int = 1,
-    route_candidates: int = 3,
-    danger_weight: float = 0.0,
+    planner: str = "python",
+    paths: int | None = None,
+    retries: int | None = None,
+    tiles: int | None = None,
+    steps: int | None = None,
+    replan: int | None = None,
+    route_candidates: int | None = None,
+    danger_weight: float | None = None,
+    planner_options: dict[str, Any] | None = None,
     planner_seed: int | None = None,
     random_directions: np.ndarray | list[int] | None = None,
 ) -> dict[str, Any]:
     """Play one displayed level from a fresh start and stop when it is cleared."""
+    planner_name = _normalize_planner(planner)
     env = SimPacmanEnv(
         board,
         level=int(level),
         sticky_action_prob=sticky,
         start_delay_max_frames=start_delay_max_frames,
         frame_skip=frame_skip,
-        obs_mode=obs_mode,
+        obs_mode=_resolve_obs_mode(planner_name, obs_mode),
         end_on_level_clear=True,
         random_directions=random_directions,
     )
@@ -133,13 +227,16 @@ def evaluate_level_seed(
     del obs
     start_displayed = displayed_level(info)
     start_lives = int(info.get("lives", 3))
-    planner = SimRoutePlanner(
+    planner = _make_planner(
+        planner_name,
+        None,
         env,
         route_dir,
         board,
         seed=seed if planner_seed is None else planner_seed,
         sticky=sticky,
-        **_planner_kwargs(
+        kwargs=_planner_kwargs(
+            planner_name,
             paths=paths,
             retries=retries,
             tiles=tiles,
@@ -147,6 +244,7 @@ def evaluate_level_seed(
             replan=replan,
             route_candidates=route_candidates,
             danger_weight=danger_weight,
+            planner_options=planner_options,
         ),
     )
     began = time.perf_counter()
@@ -170,6 +268,7 @@ def evaluate_level_seed(
         return {
             "level": int(level),
             "seed": int(seed),
+            "planner": planner_name,
             "route_dir": str(route_dir),
             "cleared": bool(cleared),
             "lives_left": lives_left,
@@ -198,31 +297,34 @@ def run_multilevel_episode(
     sticky: float = 0.25,
     start_delay_max_frames: int = 30,
     frame_skip: int = 4,
-    obs_mode: str = "maze",
+    obs_mode: str | None = None,
     max_steps: int = 5000,
-    paths: int = 24,
-    retries: int = 4,
-    tiles: int = 48,
-    steps: int = 64,
-    replan: int = 1,
-    route_candidates: int = 3,
-    danger_weight: float = 0.0,
+    planner: str = "python",
+    paths: int | None = None,
+    retries: int | None = None,
+    tiles: int | None = None,
+    steps: int | None = None,
+    replan: int | None = None,
+    route_candidates: int | None = None,
+    danger_weight: float | None = None,
+    planner_options: dict[str, Any] | None = None,
     planner_seed: int | None = None,
     random_directions: np.ndarray | list[int] | None = None,
-    planner_factory: Callable[..., SimRoutePlanner] | None = None,
+    planner_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Play from ``start_level`` and switch route_dir as displayed levels advance.
 
     A level counts as cleared when ``level_display`` increases.  If
     ``stop_level`` is given, the run stops after that displayed level clears.
     """
+    planner_name = _normalize_planner(planner)
     env = SimPacmanEnv(
         board,
         level=int(start_level),
         sticky_action_prob=sticky,
         start_delay_max_frames=start_delay_max_frames,
         frame_skip=frame_skip,
-        obs_mode=obs_mode,
+        obs_mode=_resolve_obs_mode(planner_name, obs_mode),
         end_on_level_clear=False,
         random_directions=random_directions,
     )
@@ -230,22 +332,26 @@ def run_multilevel_episode(
     del obs
     current = displayed_level(info)
     current_route = route_dir_for_level(current, routes_root, l21_route_dir)
-    make_planner = planner_factory or SimRoutePlanner
-    planner = make_planner(
+    resolved_kwargs = _planner_kwargs(
+        planner_name,
+        paths=paths,
+        retries=retries,
+        tiles=tiles,
+        steps=steps,
+        replan=replan,
+        route_candidates=route_candidates,
+        danger_weight=danger_weight,
+        planner_options=planner_options,
+    )
+    planner = _make_planner(
+        planner_name,
+        planner_factory,
         env,
         current_route,
         board,
         seed=seed if planner_seed is None else planner_seed,
         sticky=sticky,
-        **_planner_kwargs(
-            paths=paths,
-            retries=retries,
-            tiles=tiles,
-            steps=steps,
-            replan=replan,
-            route_candidates=route_candidates,
-            danger_weight=danger_weight,
-        ),
+        kwargs=resolved_kwargs,
     )
     started = time.perf_counter()
     level_started = started
@@ -299,21 +405,15 @@ def run_multilevel_episode(
                 level_start_deaths = deaths
                 if stop_level is not None and current > stop_level:
                     break
-                planner = make_planner(
+                planner = _make_planner(
+                    planner_name,
+                    planner_factory,
                     env,
                     current_route,
                     board,
                     seed=seed if planner_seed is None else planner_seed,
                     sticky=sticky,
-                    **_planner_kwargs(
-                        paths=paths,
-                        retries=retries,
-                        tiles=tiles,
-                        steps=steps,
-                        replan=replan,
-                        route_candidates=route_candidates,
-                        danger_weight=danger_weight,
-                    ),
+                    kwargs=resolved_kwargs,
                 )
             if terminated or truncated:
                 break
@@ -337,6 +437,7 @@ def run_multilevel_episode(
             "seed": int(seed),
             "start_level": int(start_level),
             "stop_level": stop_level,
+            "planner": planner_name,
             "levels": level_records,
             "transitions": transitions,
             "steps": total_steps,
@@ -419,6 +520,7 @@ def evaluate_levels(
         for level in levels
     }
     return {
+        "planner": kwargs.get("planner", "python"),
         "levels": by_level,
         "results": rows,
         "seconds": round(seconds, 3),
@@ -440,16 +542,36 @@ def _add_planner_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--sticky", type=float, default=0.25)
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument("--frame-skip", type=int, default=4)
-    parser.add_argument("--obs-mode", default="maze")
+    parser.add_argument("--obs-mode", default=None)
     parser.add_argument("--max-steps", type=int, default=5000)
-    parser.add_argument("--paths", type=int, default=24)
-    parser.add_argument("--retries", type=int, default=4)
-    parser.add_argument("--tiles", type=int, default=48)
-    parser.add_argument("--steps", type=int, default=64)
-    parser.add_argument("--replan", type=int, default=1)
-    parser.add_argument("--route-candidates", type=int, default=3)
-    parser.add_argument("--danger-weight", type=float, default=0.0)
+    parser.add_argument("--planner", choices=PLANNERS, default="python")
+    parser.add_argument("--paths", type=int, default=None)
+    parser.add_argument("--retries", type=int, default=None)
+    parser.add_argument("--tiles", type=int, default=None)
+    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--replan", type=int, default=None)
+    parser.add_argument("--route-candidates", type=int, default=None)
+    parser.add_argument("--danger-weight", type=float, default=None)
     parser.add_argument("--planner-seed", type=int, default=None)
+    parser.add_argument("--trials", type=int, default=None)
+    parser.add_argument("--death-penalty", type=float, default=None)
+    parser.add_argument("--death-step-bonus", type=float, default=None)
+    parser.add_argument("--risk-weight", type=float, default=None)
+    parser.add_argument("--ghost-weight", type=float, default=None)
+    parser.add_argument("--rollout-sticky", type=float, default=None)
+    parser.add_argument("--common-random", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--keep-previous", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--route-bonus", type=float, default=None)
+    parser.add_argument("--route-actions", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--clear-bonus", type=float, default=None)
+    parser.add_argument("--dot-weight", type=float, default=None)
+    parser.add_argument("--dot-decay-steps", type=float, default=None)
+    parser.add_argument("--progress-weight", type=float, default=None)
+    parser.add_argument("--progress-cap", type=float, default=None)
+    parser.add_argument("--action-frames", type=int, default=None)
+    parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--danger-threshold", type=float, default=None)
+    parser.add_argument("--adaptive-trials", type=int, default=None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -465,6 +587,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     random_directions = _load_random_directions(args.random_directions)
+    planner_options = {
+        key: getattr(args, key) for key in RUST_OPTION_KEYS if getattr(args, key) is not None
+    }
     planner_kwargs = {
         "board": args.board,
         "routes_root": args.routes_root,
@@ -474,6 +599,7 @@ def main(argv: list[str] | None = None) -> int:
         "frame_skip": args.frame_skip,
         "obs_mode": args.obs_mode,
         "max_steps": args.max_steps,
+        "planner": args.planner,
         "paths": args.paths,
         "retries": args.retries,
         "tiles": args.tiles,
@@ -481,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
         "replan": args.replan,
         "route_candidates": args.route_candidates,
         "danger_weight": args.danger_weight,
+        "planner_options": planner_options or None,
         "planner_seed": args.planner_seed,
         "random_directions": random_directions,
     }
@@ -497,6 +624,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         summary = {
             "mode": "chain",
+            "planner": args.planner,
             "start_level": args.chain_start_level,
             "stop_level": args.chain_stop_level,
             "seeds": seeds,

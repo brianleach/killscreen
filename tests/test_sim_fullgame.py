@@ -91,8 +91,9 @@ def _write_routes(root: Path) -> None:
         _write_route(root / f"L{level}", board, level)
 
 
-def _planner_kwargs() -> dict:
-    return {
+def _planner_kwargs(planner: str = "python") -> dict:
+    kwargs = {
+        "planner": planner,
         "sticky": 0.0,
         "start_delay_max_frames": 0,
         "obs_mode": "maze",
@@ -102,6 +103,9 @@ def _planner_kwargs() -> dict:
         "tiles": 2,
         "steps": 1,
     }
+    if planner == "rust":
+        kwargs["planner_options"] = {"adaptive": False}
+    return kwargs
 
 
 def test_route_dir_for_level_maps_lower_and_l21_plus(tmp_path: Path) -> None:
@@ -116,7 +120,8 @@ def test_route_dir_for_level_maps_lower_and_l21_plus(tmp_path: Path) -> None:
     assert route_dir_for_level(23, root, explicit) == explicit
 
 
-def test_evaluate_level_seed_reports_requested_metrics(tmp_path: Path) -> None:
+@pytest.mark.parametrize("planner", ("python", "rust"))
+def test_evaluate_level_seed_reports_requested_metrics(tmp_path: Path, planner: str) -> None:
     board = _one_dot_board()
     root = tmp_path / "sim_routes"
     _write_routes(root)
@@ -125,7 +130,7 @@ def test_evaluate_level_seed_reports_requested_metrics(tmp_path: Path) -> None:
         board=board,
         route_dir=root / "L1",
         level=1,
-        **_planner_kwargs(),
+        **_planner_kwargs(planner),
     )
     for key in (
         "level",
@@ -144,13 +149,15 @@ def test_evaluate_level_seed_reports_requested_metrics(tmp_path: Path) -> None:
         "truncated",
     ):
         assert key in result
+    assert result["planner"] == planner
     assert result["cleared"] is True
     assert result["zero_death_clear"] is True
     assert result["lives_lost"] == 0
     assert result["steps"] > 0
 
 
-def test_evaluate_levels_aggregates_and_parallel_workers(tmp_path: Path) -> None:
+@pytest.mark.parametrize("planner", ("python", "rust"))
+def test_evaluate_levels_aggregates_and_parallel_workers(tmp_path: Path, planner: str) -> None:
     board = _one_dot_board()
     root = tmp_path / "sim_routes"
     _write_routes(root)
@@ -160,8 +167,9 @@ def test_evaluate_levels_aggregates_and_parallel_workers(tmp_path: Path) -> None
         board=board,
         routes_root=root,
         workers=2,
-        **_planner_kwargs(),
+        **_planner_kwargs(planner),
     )
+    assert summary["planner"] == planner
     assert set(summary["levels"]) == {1, 2}
     assert len(summary["results"]) == 4
     for level in (1, 2):
@@ -175,7 +183,8 @@ def test_evaluate_levels_aggregates_and_parallel_workers(tmp_path: Path) -> None
         assert stats["mean_seconds"] >= 0.0
 
 
-def test_multilevel_episode_switches_route_dir_across_levels(tmp_path: Path) -> None:
+@pytest.mark.parametrize("planner", ("python", "rust"))
+def test_multilevel_episode_switches_route_dir_across_levels(tmp_path: Path, planner: str) -> None:
     board = _one_dot_board()
     root = tmp_path / "sim_routes"
     _write_routes(root)
@@ -185,8 +194,9 @@ def test_multilevel_episode_switches_route_dir_across_levels(tmp_path: Path) -> 
         routes_root=root,
         start_level=1,
         stop_level=2,
-        **_planner_kwargs(),
+        **_planner_kwargs(planner),
     )
+    assert result["planner"] == planner
     assert result["start_level"] == 1
     assert result["stop_level"] == 2
     assert [row["level"] for row in result["levels"]] == [1, 2]
@@ -202,3 +212,53 @@ def test_multilevel_episode_switches_route_dir_across_levels(tmp_path: Path) -> 
     assert result["transitions"][1]["from_level"] == 2
     assert result["transitions"][1]["to_level"] == 3
     assert result["transitions"][1]["from_route_dir"] == str(root / "L2")
+
+
+def test_cli_rust_planner_writes_summary(tmp_path: Path) -> None:
+    from killscreen.sim_fullgame import main
+
+    board = _one_dot_board()
+    board_path = tmp_path / "board.json"
+    board_path.write_text(json.dumps(board))
+    root = tmp_path / "sim_routes"
+    _write_routes(root)
+    out = tmp_path / "summary.json"
+    assert (
+        main(
+            [
+                "--board",
+                str(board_path),
+                "--routes-root",
+                str(root),
+                "--planner",
+                "rust",
+                "--levels",
+                "1",
+                "--seeds",
+                "1",
+                "--workers",
+                "1",
+                "--sticky",
+                "0.0",
+                "--start-delay-max-frames",
+                "0",
+                "--max-steps",
+                "400",
+                "--paths",
+                "1",
+                "--retries",
+                "0",
+                "--tiles",
+                "2",
+                "--steps",
+                "1",
+                "--no-adaptive",
+                "--json-out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    summary = json.loads(out.read_text())
+    assert summary["planner"] == "rust"
+    assert summary["levels"]["1"]["cleared"] == 1
