@@ -9,6 +9,8 @@ import pytest
 
 DOCS = Path(__file__).parents[1] / "docs"
 PAGES = sorted(path.name for path in DOCS.glob("*.html"))
+PUBLIC_GAMES = ["pac-man.html", "donkey-kong.html"]
+HIDDEN_GAMES = sorted(set(PAGES) - set(PUBLIC_GAMES) - {"index.html"})
 
 
 class Page(HTMLParser):
@@ -143,24 +145,35 @@ def test_table_cells_carry_the_column_names_phones_show(name):
 def test_every_page_has_the_same_links_between_games(name):
     page = Page(name)
     assert page.nav == Page("index.html").nav
-    assert sorted(page.nav) == PAGES
-    assert page.current == [name]
+    assert sorted(page.nav) == sorted(["index.html", *PUBLIC_GAMES])
+    expected_current = [name] if name == "index.html" or name in PUBLIC_GAMES else []
+    assert page.current == expected_current
 
 
 @pytest.mark.parametrize("name", PAGES)
-def test_every_page_has_a_closed_menu_with_every_game_that_names_the_page(name):
+def test_every_page_has_a_closed_menu_with_the_public_games(name):
     page = Page(name)
     assert len(page.menus) == 1 and "open" not in page.menus[0]
-    assert page.menu_links == [ref for ref in page.nav if ref != "index.html"]
+    assert page.menu_links == PUBLIC_GAMES
     assert page.link_names == Page("index.html").link_names
-    if name == "index.html":
+    if name == "index.html" or name in HIDDEN_GAMES:
         assert page.menu_label == "Games"
     else:
         assert page.menu_label == f"Games {page.h1}" and page.link_names[name] == page.h1
     assert "menu.js" in page.refs
 
 
-def test_home_page_has_a_card_for_every_game_and_keeps_the_old_anchors():
+def test_home_page_advertises_only_the_public_games_and_keeps_the_old_anchors():
     home = Page("index.html")
-    assert sorted(home.cards) == [name for name in PAGES if name != "index.html"]
+    assert sorted(home.cards) == sorted(PUBLIC_GAMES)
     assert {"pac-man", "donkey-kong"} <= set(home.ids)
+    assert home.menu_links == PUBLIC_GAMES
+
+
+def test_hidden_games_stay_reachable_but_are_not_advertised():
+    assert HIDDEN_GAMES
+    for name in HIDDEN_GAMES:
+        assert (DOCS / name).is_file()
+        for page in PAGES:
+            assert name not in Page(page).menu_links
+    assert not any(name in Page("index.html").cards for name in HIDDEN_GAMES)
