@@ -276,13 +276,12 @@ is needed.
   levels 1-7 and the 5000-point Key from level 8 on, is eaten when Pac-Man enters its tile
   (including the 10,000-point extra life), and disappears on a 600-frame timer, a lost life,
   or level clear while the spawn stage persists across deaths.
-- Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
-  the recorded trace can still differ in random play; the level-clear transition timing is
-  pinned at the level 20 to 21 boundary by the delayed traces and the level-21 route and was
-  not separately recorded on other levels; MAME's bonus-fruit lifetime varied between about
-  540 and 600 frames across recorded spawns while the sim uses a fixed 600-frame lifetime;
-  and the runtime frightened-turn table is still required for exact frightened turns and is
-  never committed.
+- Remaining gaps: the level-clear transition timing is pinned at the level 20 to 21 boundary
+  by the delayed traces and the level-21 route and was not separately recorded on other
+  levels; MAME's bonus-fruit lifetime varied between about 540 and 600 frames across
+  recorded spawns while the sim uses a fixed 600-frame lifetime; and the runtime
+  frightened-turn table is still required for exact frightened turns and is never committed.
+  The mouth-phase gap was closed in the follow-up below.
 
 ## Full-game and levels 1-20 validation (Dec 27, 2026)
 
@@ -354,46 +353,105 @@ PYTHONPATH=/tmp/fullgame_mod:src \
   --random-directions /tmp/rng_cand.npy
 ```
 
-Route trace results (exact frames / compared, all 43 fields unless noted):
+Route trace results (exact frames / compared, all 43 fields):
 
-- L1: 3,663/3,666 (99.92%; pinky_sprite frame 48, clyde_sprite frame 816; movement,
-  score, lives, timers 100%). L2: 2,944/2,944 (100%). L3: 3,390/3,390 (100%).
-  L4: 3,348/3,348 (100%). L5: 2,982/2,984 (99.93%; inky_sprite 2 frames).
-  L6: 3,399/3,402 (99.91%; inky_sprite 3). L7: 6,241/6,246 (99.92%; blinky_sprite 1,
-  inky_sprite 4). L8: same as L7. L9: 2,686/2,687 (99.96%; inky_sprite 1).
-  L10: 3,391/3,438 (98.63%; clyde_sprite 45, inky_sprite 2). L11: 3,448/3,450 (99.94%;
-  inky_sprite 2). L12: 3,373/3,432 (98.28%; inky_sprite 58, blinky_sprite 1).
-  L13: 3,019/3,078 (98.08%; inky_sprite 58, blinky_sprite 1).
-  L14: 2,121/3,498 (60.63%; inky_x/y diverge at frame 1,849 when Inky revives from eyes
-  one frame differently; route still clears with matching score/lives in full-game).
-  L15: 3,132/3,132 (100%). L16: 3,132/3,132 (100%). L17: 3,320/3,320 (100%).
-  L18: 3,132/3,132 (100%). L19: 3,354/3,354 (100%). L20: 3,354/3,354 (100%).
-  L21 transition: 4,118/4,128 (99.76%; pacman_sprite mouth 10 frames).
-- Fruit trace L2: 785/785 (100%) all 43 fields, including the exact fruit score jump at
-  frame 778 when Pac-Man is at (128,148). MAME eats fruit only at the fruit center pixel,
-  not on entering its tile.
+- L1: 3,666/3,666 (100%). L2: 2,944/2,944 (100%). L3: 3,390/3,390 (100%).
+  L4: 3,348/3,348 (100%). L5: 2,984/2,984 (100%). L6: 3,402/3,402 (100%).
+  L7: 6,246/6,246 (100%). L8: 6,246/6,246 (100%). L9: 2,687/2,687 (100%).
+  L10: 3,438/3,438 (100%). L11: 3,450/3,450 (100%). L12: 3,432/3,432 (100%).
+  L13: 3,078/3,078 (100%). L14: 3,498/3,498 (100%). L15: 3,132/3,132 (100%).
+  L16: 3,132/3,132 (100%). L17: 3,320/3,320 (100%). L18: 3,132/3,132 (100%).
+  L19: 3,354/3,354 (100%). L20: 3,354/3,354 (100%).
+  L21 transition: 4,128/4,128 (100%).
+- Fruit traces L2 (`fruit_L2`, `fruit_left_L2`, `fruit_rev_L2`): 785/785, 918/918 and
+  817/817 (100%) all 43 fields, including the exact fruit score jump when Pac-Man is at
+  (128,148). MAME eats fruit only at the fruit center pixel, not on entering its tile.
 - Noop trace L5: 2,405/2,405 (100%) all 43 fields, covering three deaths, death animations,
   resets and game-over substates up to the final game state frame.
-- Random/sticky traces at L5/L10/L15/L20 (4-frame steps) match movement, lives, deaths,
-  resets, frightened ghosts and ghost eating; remaining diffs are `pacman_sprite` mouth
-  phase at rapid corner-back/reversal sequences (the pre-existing mouth-phase gap).
+- Random/sticky policy traces at L1/L5/L10/L15/L20 (4-frame steps): 739/739, 591/591,
+  700/700, 588/588 and 585/585 exact states (100%) across all 43 fields.
 
-Simulator fixes for levels 1-20: frightened sprite registers swap Pac-Man and Blinky and
-draw blue ghost frames 112/116 with parity, held parity during pending-eyes freeze, and
-special eaten-ghost sprite 160+4*(combo-1) in slot 1 with the second-tick-slot one-frame
-delay; eyes keep planned direction on revival; ghost-eaten freeze cadence uses the next
-strict frame mod 6 == 5; collision checks ghosts last-to-first; Blinky returns at y=127
-with house phase 0 and suspends Elroy until the frame after leaving the house; home timer
-increments during ghost-eat freeze and is preserved across late-slot eat restoration;
-level-clear closed-mouth sprite faces the current direction; fruit uses exact center pixel;
-snapshot starts can carry sprite clock/phase and skip the initial sprite frame; kill-screen
-tiles replace the board at level 256.
+Follow-up fixes closing the earlier gaps:
+
+- Ghost house movement uses the global house-move phase; a side ghost revived from eyes
+  during a move frame gets the same-frame house step (x=143, facing Right, phase 0) and
+  otherwise waits at home (x=144, facing Down, phase 8). Blinky revival stays at y=127 with
+  phase 0. A side ghost revived while a ghost-eat freeze is active starts unreleased and
+  waits for the normal release logic. A collision on a house-move frame restores in-house
+  ghosts and Elroy state to the pre-house-move snapshot.
+- Ghost sprite direction display: in-house ghosts use last movement direction except during
+  the two-frame revival grace; out-of-house ghosts keep the previous facing after exit or
+  revival; pending-eyes cleared during a freeze draws the default eyes picture 128 on the
+  next frozen frame; the special eaten-ghost score sprite in slot 1 displaces Pinky's normal
+  sprite into the Pac-Man slot while shown and restores it when the score sprite ends.
+- Pac-Man mouth/facing: ghost-eat freeze and dot/energizer pause hold buffered turns until
+  the first unfrozen or unpaused movement frame; eyes/entering/returning ghosts keep moving
+  during ghost-eat freeze; mouth phase advances along the facing axis, corner-reversal turns
+  reset phase to `(2 - phase) & 7`, and house revival keeps the revived facing for two frames.
+- Personal ghost release counters survive a lost life (only the global dot counter resets);
+  level clear still resets all counters. Fresh level-1 starts place Blinky at the house exit
+  pixel (x=128); snapshot starts (route L1) still use the recorded frame-0 positions.
+- Fruit uses exact center pixel; snapshot starts can carry sprite clock/phase and skip the
+  initial sprite frame; kill-screen tiles replace the board at level 256.
+
+### Simulator route data (levels 1-20)
+
+`generate_sim_routes.py` replays the deterministic per-frame routes from
+`data/routes/L1..L20.npy` through the simulator and writes per-level
+`states.npy`, `keys.npy` and `actions.npy` in the same 43-key trace layout as the MAME
+route data, compatible with `killscreen.sim_planner.RouteData`. Output stays under
+gitignored `data/` or a temporary directory and is never committed.
+
+```bash
+PYTHONPATH=/tmp/fullgame_mod:src \
+  /path/to/killscreen/.venv/bin/python sim/validation/generate_sim_routes.py \
+  --board /path/to/killscreen/data/sim/board_l21.json \
+  --routes /path/to/killscreen/data/routes \
+  --out-root /path/to/killscreen/data/plans/sim_routes \
+  --random-directions /tmp/rng_cand.npy \
+  --l1-states /path/to/killscreen/data/plans/routes_frames_plus/L1/states.npy \
+  --l1-keys /path/to/killscreen/data/plans/routes_frames_plus/L1/keys.npy \
+  --traces data/sim/traces --json-out data/sim/sim_routes_report.json
+```
+
+Generated L1..L20 states matched the recorded MAME route traces for every compared row and
+all 43 fields (L1 3,314, L2 2,944, L3 3,035, L4 2,993, L5 2,984, L6 3,051, L7 5,895,
+L8 5,895, L9 2,687, L10 3,084, L11 3,097, L12 3,078, L13 3,078, L14 3,143, L15 2,777,
+L16 2,777, L17 3,320, L18 2,777, L19 3,001, L20 3,001 rows). Each folder ends at clear
+onset (`level_substate=12`, `dots_eaten=244`) and has `actions = frames - 1`. The generated
+L1/L2 shapes match the existing `routes_frames_plus` folders; `RouteData` loaded every level
+with 20 feature columns and non-empty tile runs. The script does not write
+`maze_turns_plus.npy` because simulator `state_json` does not expose VRAM/tilemap bytes
+needed by `TurnsPlusView`; `RouteData` builds its own feature table from `states.npy` and
+`keys.npy`.
+
+Using `SimRoutePlanner` on lower levels:
+
+```python
+from killscreen.sim_planner import evaluate_seed
+result = evaluate_seed(
+    seed=1234,
+    board="data/sim/board_l21.json",
+    route_dir="data/plans/sim_routes/L10",
+    level=10,
+    obs_mode="maze",
+    # planner options as usual
+)
+```
+
+Pass the same `level` to `SimPacmanEnv`/`evaluate_seed` and the matching
+`sim_routes/L{level}` folder. Short 20-step runs on levels 1, 2, 5, 10, 15 and 20 all chose
+valid actions and recorded route hits (22 to 35 per 20 steps). Note that route L1 begins
+from the recorded one-boot-frame-in snapshot (`mode_timer=2`, Pac-Man x=129), while a fresh
+`SimPacmanEnv(level=1)` starts at frame 0 (`mode_timer=1`, Pac-Man x=128); `RouteData`
+nearest-state matching still finds route states, but frame-0 matching is not exact.
 
 ### Tests
 
 ```bash
 cargo test --manifest-path sim/Cargo.toml --workspace
-# 71 passed: core lib 46 (10 new synthetic tests), core integration 9+3, search 7, CLI 6
+# 81 passed: core lib 56 (10 new synthetic tests in the follow-up),
+# core integration 9+3, search 7, CLI 6
 PYTHONPATH=/tmp/fullgame_mod:src /path/to/killscreen/.venv/bin/python \
   -m pytest sim/validation sim/py/tests -q
 # 6 passed
@@ -401,20 +459,20 @@ ruff check sim/validation
 # All checks passed
 ```
 
-Existing validation remained 100%: seven recorded routes (L1,L2,L5,L10,L15,L20,L21)
+Full-game replay after the follow-up fixes remained identical: reached 256 (raw 255,
+kill screen live), 0 deaths, 4 lives, score 668,800, `dots_eaten=0`, `dots_remaining=244`,
+1,045,787 frames, matching MAME on all compared fields (grid mask 120 dots/2 energizers;
+raw VRAM has one extra off-grid `0x10` padding byte).
+
+Existing validation remained 100%: seven recorded routes (L1, L2, L5, L10, L15, L20, L21)
 and all 21 level-21 policy traces across all 43 fields.
 
 ### Remaining gaps
 
 - Intermission animation actor positions/sprites (substates 32/33 and the 510-636 frame
-  waits after levels 2,5,9,13,17) are not frame-exact; live start state and full-game final
-  match, and route traces for those levels stop at clear onset.
-- L14 Inky ReturningHome revival/house-move phase is one frame off (movement divergence
-  from frame 1,849); other levels' revival timing matches.
-- Eyes/returning-home sprite direction previews differ by 1-3 frames on some transitions
-  (Inky/Clyde in L5-L13 route traces, L1 snapshot pinky/clyde 2 frames).
-- Pac-Man mouth phase during rapid corner-back/reversal sequences in random play.
-- After game over (game_state 1) MAME continues attract-mode sprite animation; the sim
+  waits after levels 2, 5, 9, 13, 17) are not frame-exact; live start state and full-game
+  final match, and route traces for those levels stop at clear onset.
+- After game over (`game_state=1`) MAME continues attract-mode sprite animation; the sim
   stops at the final game state.
 - The runtime frightened-turn table (`/tmp/rng_cand.npy`) is required for exact frightened
   turns and is never committed.

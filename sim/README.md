@@ -11,7 +11,8 @@ code or assets, and loads real boards only at runtime from the user's own ROM.
 - `py/`: PyO3 module `killscreen_sim` built with maturin.
 - `cli/`: `killscreen-sim` command line tool.
 - `validation/`: Python harness that compares the engine against MAME states kept under
-  gitignored `data/`.
+  gitignored `data/`, including `generate_sim_routes.py` for building simulator route state
+  folders compatible with `killscreen.sim_planner.RouteData`.
 
 ## Build and test
 
@@ -36,3 +37,8 @@ synthetic boards.
 `killscreen.sim_env.SimPacmanEnv` wraps the PyO3 module with the same `maze_turns` observations
 and info fields as `KillscreenEnv`, including sticky actions and the Pac-Man start delay. It
 loads a board JSON at runtime; the real board stays under gitignored `data/sim/`.
+
+`sim/validation/generate_sim_routes.py` replays the runtime per-frame routes L1..L20 and writes
+per-level `states.npy`, `keys.npy` and `actions.npy` folders under gitignored
+`data/plans/sim_routes/L1..L20` for `SimRoutePlanner` (`route_dir=.../L{level}`, `level=level`).
+See `sim/validation/README.md` for commands and validation counts.

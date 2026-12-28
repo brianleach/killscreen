@@ -183,6 +183,12 @@ pub struct GhostState {
     /// Eaten this slot, waiting to turn into eyes on the first unfrozen slot.
     #[serde(default)]
     pub pending_eyes: bool,
+    /// Pending eyes cleared during a ghost-eat freeze: draw the default eyes picture next frame.
+    #[serde(default)]
+    pub pending_eyes_default_sprite: bool,
+    /// Frames after revival during which the in-house sprite keeps the revived facing.
+    #[serde(default)]
+    pub revive_grace: u8,
     /// Skip maze ticks on the frame a ghost exits the house.
     #[serde(default)]
     pub just_exited: bool,
@@ -293,6 +299,9 @@ pub struct State {
     /// Ghost sprite clock within the 8-frame parity cycle.
     #[serde(default)]
     pub ghost_sprite_clock: u8,
+    /// Global ghost-house movement phase (8 = move this frame, 0 = skip).
+    #[serde(default)]
+    pub house_move_phase: u8,
     /// True while the bonus fruit is on the board.
     #[serde(default)]
     pub fruit_active: bool,
@@ -320,6 +329,9 @@ pub struct State {
     pub pending_special_value: Option<u8>,
     #[serde(default)]
     pub pending_special_ready: bool,
+    /// Normal Pinky sprite displaced when the eaten-ghost score sprite uses slot 1.
+    #[serde(default)]
+    pub displaced_pinky_sprite: Option<u8>,
     /// True after Blinky leaves the house following an eaten-ghost return.
     #[serde(default)]
     pub elroy_resume_pending: bool,
