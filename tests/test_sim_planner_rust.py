@@ -288,3 +288,55 @@ def test_adaptive_rechecks_when_danger_threshold_is_high() -> None:
         if env.last_state["lives"] == 0:
             break
     assert planner.adaptive_plans > 0
+
+
+def test_endgame_dots_triggers_adaptive_recheck() -> None:
+    board = _synthetic_board()
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.25,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=6)
+    planner = RustRoutePlanner(
+        env,
+        None,
+        board,
+        seed=6,
+        paths=4,
+        retries=0,
+        tiles=6,
+        steps=6,
+        adaptive=True,
+        danger_threshold=-1e9,
+        adaptive_trials=4,
+        endgame_dots=1000,
+    )
+    for _ in range(3):
+        action = planner.choose(env._last_action)
+        assert 0 <= action <= 4
+        env.step(action)
+    assert planner.adaptive_plans > 0
+
+    env.reset(seed=6)
+    disabled = RustRoutePlanner(
+        env,
+        None,
+        board,
+        seed=6,
+        paths=4,
+        retries=0,
+        tiles=6,
+        steps=6,
+        adaptive=True,
+        danger_threshold=-1e9,
+        adaptive_trials=4,
+        endgame_dots=0,
+    )
+    for _ in range(3):
+        action = disabled.choose(env._last_action)
+        assert 0 <= action <= 4
+        env.step(action)
+    assert disabled.adaptive_plans == 0

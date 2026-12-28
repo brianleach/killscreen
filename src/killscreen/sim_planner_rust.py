@@ -82,6 +82,7 @@ class RustRoutePlanner:
         adaptive: bool = True,
         danger_threshold: float = 5.0,
         adaptive_trials: int = 24,
+        endgame_dots: int = 16,
     ) -> None:
         self.env = env
         if board is None:
@@ -135,6 +136,7 @@ class RustRoutePlanner:
         self.adaptive = bool(adaptive)
         self.danger_threshold = float(danger_threshold)
         self.adaptive_trials = max(1, int(adaptive_trials))
+        self.endgame_dots = max(0, int(endgame_dots))
         self.path: list[int] | None = None
         self.at = 0
         self.age = 0
@@ -491,7 +493,8 @@ class RustRoutePlanner:
         best_path, best_action, best_kind, best_value, move_scores = self._score_candidates(
             here, path_candidates, action_candidates, config, seed
         )
-        if self.adaptive and best_value < self.danger_threshold:
+        endgame_danger = self.endgame_dots > 0 and len(remaining) <= self.endgame_dots
+        if self.adaptive and (best_value < self.danger_threshold or endgame_danger):
             self.adaptive_plans += 1
             adaptive_seed = self.rng.getrandbits(64)
             adaptive_config = dict(config)
@@ -570,6 +573,7 @@ def evaluate_seed(
     adaptive: bool = True,
     danger_threshold: float = 5.0,
     adaptive_trials: int = 24,
+    endgame_dots: int = 16,
     planner_seed: int | None = None,
 ) -> dict[str, Any]:
     """Play one level-21 game with ``SimPacmanEnv`` and ``RustRoutePlanner``."""
@@ -618,6 +622,7 @@ def evaluate_seed(
         adaptive=adaptive,
         danger_threshold=danger_threshold,
         adaptive_trials=adaptive_trials,
+        endgame_dots=endgame_dots,
     )
     began = time.perf_counter()
     cleared = False
@@ -734,6 +739,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--danger-threshold", type=float, default=5.0)
     parser.add_argument("--adaptive-trials", type=int, default=24)
+    parser.add_argument("--endgame-dots", type=int, default=16)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
@@ -767,6 +773,7 @@ def main(argv: list[str] | None = None) -> None:
         adaptive=args.adaptive,
         danger_threshold=args.danger_threshold,
         adaptive_trials=args.adaptive_trials,
+        endgame_dots=args.endgame_dots,
     )
     public = {key: value for key, value in summary.items() if key != "results"}
     print(json.dumps(public, sort_keys=True), flush=True)
