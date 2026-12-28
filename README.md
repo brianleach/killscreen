@@ -81,9 +81,10 @@ actions on.
 - Frogger games stop once level 15 is cleared, so the test does not say how far that agent can get.
 - Donkey Kong Jr. cleared level 1 in 196 of 200 practice games, so 296 of 300 together. It never
   clears level 2, whose second screen no net plays.
-- The model-based planner in the headless simulator now reaches Pac-Man's level-256 kill screen
-  under sticky actions 0.25, including a full-boot live MAME run (seed 760201). It is not a
-  learned policy, and full 235-board simulator runs succeeded on 3 of 4 seeds tried.
+- On December 28, 2026, the model-based planner in the headless simulator reached Pac-Man's
+  level-256 kill screen under sticky actions 0.25, including a full-boot live MAME run (seed
+  760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4
+  seeds tried.
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 
@@ -107,12 +108,13 @@ measurements.
 Gymnasium environment. It runs without MAME for faster training and planner rollouts, and is
 validated against recorded MAME traces, routes and closed-loop planner runs. Real boards,
 routes and traces are loaded at runtime from gitignored `data/`; nothing derived from the real
-maze is committed. Early-turn action buffering lets the planner reach the level-256 kill
-screen under sticky actions 0.25: 100/100 level-21 clears on seeds 760000-760099 with 0.01
-lives lost per board, a full 235-board simulator run on seed 760200, and a live MAME full-boot
-run through level 255. See [Headless simulator](docs/simulator.md) for build steps, runtime
-data, planners, training scripts and validation results. Proof recordings are on the
-[Pac-Man page](docs/pac-man.html#kill-screen) and in [docs/video](docs/video).
+maze is committed. On December 28, 2026, early-turn action buffering let the planner reach
+the level-256 kill screen under sticky actions 0.25: 100/100 level-21 clears on seeds
+760000-760099 with 0.01 lives lost per board, a full 235-board simulator run on seed 760200,
+and a live MAME full-boot run through level 255. See [Headless simulator](docs/simulator.md)
+for build steps, runtime data, planners, training scripts and validation results. Proof
+recordings are on the [Pac-Man page](docs/pac-man.html#kill-screen) and in
+[docs/video](docs/video).
 
 ## Adding a new game
 

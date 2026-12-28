@@ -565,6 +565,9 @@ Simulator results before the early-turn buffering change below:
 
 ## December 28, 2026: early-turn buffering and the sticky-actions kill screen
 
+On December 28, 2026, the planner reached the Pac-Man level-256 kill screen under sticky
+actions 0.25, in the simulator and in a live MAME full-boot run.
+
 **Early-turn buffering.** A sticky repeat costs a turn when the planner changes direction
 only at the turn tile. If Pac-Man's current direction can move, and the path's next turn
 direction is blocked at the current tile and at every tile before the turn tile, the planner
