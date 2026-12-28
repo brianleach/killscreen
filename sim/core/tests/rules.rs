@@ -20,6 +20,7 @@ fn small_board(tiles: Vec<Tile>, pacman_start: [u16; 2]) -> Board {
         tunnel: None,
         no_up_tiles: Vec::new(),
         scatter_targets: [[0, 0], [6, 0], [0, 4], [6, 4]],
+        random_directions: None,
     }
 }
 

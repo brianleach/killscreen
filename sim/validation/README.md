@@ -29,6 +29,22 @@ PYTHONPATH=src \
 `--route-dir` defaults to `data/plans/routes_frames_plus/L21` under `KILLSCREEN_DATA` or the
 sibling `killscreen` checkout. `replay` accepts `--json-out` for a machine-readable report.
 
+Frightened-ghost turns need the runtime candidate table (`/tmp/rng_cand.npy` during the
+recorded validation runs, or any table built by the user from their own MAME session):
+
+```bash
+PYTHONPATH=src /path/to/killscreen/.venv/bin/python sim/validation/validate.py replay \
+  --board data/sim/board_l21.json \
+  --route-dir /path/to/killscreen/data/plans/routes_frames_plus/L21 \
+  --level 21 --random-directions /tmp/rng_cand.npy
+```
+
+The table is never committed. Boards without `random_directions` use a deterministic synthetic
+fallback. For level 1 the recorder's frame 0 already contains one extra boot frame (Pac-Man at
+`x=129`, house ghosts at `y=123`, `mode_timer=2`, `home_timer=2`), so `replay --level 1` builds
+the sim with `new_with_start` from that recorded frame-0 snapshot unless `--fresh-start` is
+passed. Only the starting positions and timers come from the snapshot; all rules run normally.
+
 The replay report gives match counts and rates for `pacman_x`, `pacman_y`, each ghost's `x` and
 `y`, `dots_eaten`, `score` and `lives`, plus the first frame where any field differs. State 0
 is compared with the sim's initial state; each following recorded state is compared after
@@ -84,18 +100,32 @@ is needed.
   `data/sim/board_l21.json`.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 32 passed (including synthetic
-  tests for tunnel slow entry/clamping, tunnel phase shift, Clyde's target tile, energizer
-  freeze and Elroy phase handling).
-- Replay against the recorded level-21 route: **3,778/3,778 exact frames (100.00%)**, all
-  compared fields at 100% (`pacman_x/y`, `blinky_x/y`, `pinky_x/y`, `inky_x/y`, `clyde_x/y`,
-  `dots_eaten`, `score`, `lives`), first divergence: none. The sim reports level clear at
-  frames 3,776 and 3,777, matching the recorded route ending.
-- Tunnel slow traversal is modeled as entering on the first slow-zone pixel (clamping normal
-  movement at that pixel), a 63-frame 50% traversal with entry-phase reset from the entry
-  frame's normal phase, one-time tunnel speed-pattern shift per ghost, and base-speed normal
-  phase advance while slow. Ghosts pre-decide the turn at the next tile center using that
-  tile for Clyde's distance check. Energizer freeze and Elroy phase handling follow the
-  observed route behavior.
-- Remaining gaps outside this route: frightened-ghost randomness, eyes-to-house micro-pathing,
-  death/level-clear freeze timing, and unobserved multi-level/tunnel histories.
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 31 passed. Synthetic Rust tests
+  cover balanced pattern words, tunnel-pattern freezing, six-frame ghost-eat freezes with
+  moving eyes, runtime frightened candidate resolution and cyclic fallback, house bobbing and
+  exit, mode-timer reversal timing, and cornering reversal fixes.
+- Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
+  - L1: 3,314/3,314 exact frames (100.00%), all 13 compared fields 100%.
+  - L2: 2,944/2,944 exact frames (100.00%).
+  - L5: 2,984/2,984 exact frames (100.00%).
+  - L10: 3,084/3,084 exact frames (100.00%).
+  - L15: 2,777/2,777 exact frames (100.00%).
+  - L20: 3,001/3,001 exact frames (100.00%).
+  - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
+- A 300-frame random level-21 game (`frame_skip=1`, sticky 0, start delay 0, `start_at(21)`,
+  seed 0, `np.random.default_rng(42)`) matched all 13 fields on all 300 frames, including
+  Pac-Man, after the cornering reversal fixes.
+- Rules now modeled: balanced rotating speed words read at bit 15 (normal, frightened, tunnel,
+  Elroy and Pac-Man words initialized functionally from level/role phases); tunnel speed uses
+  the tunnel word while normal freezes; shared fright timer in tick slots; ghost-eat freeze
+  cadence on six-frame boundaries with existing eyes moving one pixel per frozen tick; house
+  half-pixel phase, waiting bobbing, release counters and dot/home timers; eyes, entering and
+  return-home paths; mode-timer updates only when the fright timer is zero, reversing every
+  ghost; Clyde's `>= 64` distance rule; Inky using Blinky's end-of-frame position for the
+  off-screen/next-centre reference; frightened turns using candidate codes from the runtime
+  table resolved cyclically; Pac-Man cornering reversal keeps the old axis adjustment when the
+  reverse direction is walkable, and ignores a reverse into a wall.
+- Remaining gaps outside these routes: death/level-clear freeze timing is only exercised by
+  synthetic tests (no recorded route dies), and later-level/multi-life histories are still
+  unobserved. The runtime random-direction table is needed for exact frightened turns; it is
+  not committed and must be supplied by the caller.

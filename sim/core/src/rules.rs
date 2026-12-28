@@ -1,16 +1,24 @@
 use crate::board::{Board, Tile};
-
 use crate::level::LevelParams;
 use crate::state::{
-    Action, Direction, Event, GhostState, GhostStatus, ModePhase, PacmanState, State, StepResult,
+    Action, Direction, Event, GhostReleaseState, GhostState, GhostStatus, ModePhase, PacmanState,
+    StartState, State, StepResult,
 };
 
-/// The engine. A state is plain data, so cloning a `Sim` is a save state.
+/// Clean-room rules engine. A state is plain data, so cloning a `Sim` is a save state.
 #[derive(Clone, Debug)]
 pub struct Sim {
     pub board: Board,
     pub params: LevelParams,
     pub state: State,
+    // Transient per-frame context used by the slot-ordered ghost phase.
+    cur_slot: usize,
+    cur_ghost_et: u16,
+    cur_elroy1: bool,
+    cur_elroy2: bool,
+    force_fright_slot: bool,
+    zero_fright_event: bool,
+    ghost_et_arr: [u16; 2],
 }
 
 fn delta(dir: Direction) -> (i32, i32) {
@@ -33,7 +41,7 @@ fn opposite(dir: Direction) -> Direction {
     }
 }
 
-fn all_dirs() -> [Direction; 4] {
+fn legal_dir_order() -> [Direction; 4] {
     [
         Direction::Up,
         Direction::Left,
@@ -42,22 +50,149 @@ fn all_dirs() -> [Direction; 4] {
     ]
 }
 
-fn default_speed_phase(units: u8) -> u8 {
-    // Phase offsets checked against black-box play for the common speed rows.
+fn frightened_dir_order() -> [Direction; 4] {
+    [
+        Direction::Up,
+        Direction::Down,
+        Direction::Left,
+        Direction::Right,
+    ]
+}
+
+fn code_to_dir(code: u8) -> Direction {
+    match code & 3 {
+        0 => Direction::Right,
+        1 => Direction::Down,
+        2 => Direction::Left,
+        _ => Direction::Up,
+    }
+}
+
+/// A balanced 32-bit movement word with `units` one bits spread over 32 tick slots.
+/// `phase` is the small functional starting accumulator offset for the role/level.
+fn pattern_word(units: u8, phase: u8) -> u32 {
+    let mut acc = phase as u32;
+    let mut word = 0u32;
+    for index in 0..32u32 {
+        acc += units as u32;
+        let bit = acc >= 32;
+        if bit {
+            acc -= 32;
+            word |= 1 << (31 - index);
+        }
+    }
+    word
+}
+
+fn pacman_normal_phase(units: u8) -> u8 {
     match units {
-        8 => 8,  // 40%: half a pixel per frame, moving on even frames
-        10 => 4, // 50%: 10/16, tunnel
-        18 => 14,
-        19 => 6,
-        20 => 0,
-        21 => 0,
+        16 => 16,
+        18 => 30,
+        20 => 28,
         _ => 0,
     }
+}
+
+fn pacman_fright_phase(units: u8) -> u8 {
+    match units {
+        18 => 12,
+        19 => 22,
+        20 => 8,
+        _ => 0,
+    }
+}
+
+fn ghost_normal_phase(units: u8, blinky: bool) -> u8 {
+    match (units, blinky) {
+        (15, false) => 16,
+        (15, true) => 12,
+        (17, false) => 30,
+        (17, true) => 0,
+        (19, false) => 22,
+        (19, true) => 28,
+        _ => 0,
+    }
+}
+
+fn ghost_fright_phase(units: u8) -> u8 {
+    match units {
+        9 => 29,
+        10 => 10,
+        11 => 16,
+        12 => 0,
+        _ => 0,
+    }
+}
+
+fn tunnel_phase(units: u8) -> u8 {
+    match units {
+        8 => 8,
+        9 => 29,
+        10 => 10,
+        _ => 0,
+    }
+}
+
+fn elroy_phase(units: u8) -> u8 {
+    match units {
+        16 => 0,
+        17 => 30,
+        18 => 12,
+        19 => 22,
+        20 => 8,
+        21 => 26,
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatternKind {
+    Normal,
+    Fright,
+    Tunnel,
+    Elroy1,
+    Elroy2,
+}
+
+#[derive(Clone, Debug)]
+struct PacSnapshot {
+    pacman: PacmanState,
+    score: u32,
+    dots_eaten: u16,
+    dots_remaining: u16,
+    eaten_mask: Vec<u8>,
+    release: GhostReleaseState,
+    elroy1: bool,
+    elroy2: bool,
+    elroy_suspended: bool,
+    ghosts_eaten: u8,
+    energizer_timer: u16,
+    done: bool,
+    extra_life_awarded: bool,
+    events_len: usize,
 }
 
 impl Sim {
     /// `display_level` is 1..=256. The state keeps the raw 0-based game level.
     pub fn new(board: Board, display_level: u8) -> Result<Self, String> {
+        let start = StartState {
+            pacman_x: board.pacman_start[0],
+            pacman_y: board.pacman_start[1],
+            ghost_positions: board.ghost_starts,
+            mode_timer: 1,
+            home_timer: 1,
+            house_phase: 8,
+        };
+        Self::new_with_start(board, display_level, start)
+    }
+
+    /// Build a fresh game from an explicit frame-0 snapshot (used when a recorded route
+    /// begins one boot frame after the normal starts).
+    pub fn new_with_start(
+        board: Board,
+        display_level: u8,
+        start: StartState,
+    ) -> Result<Self, String> {
         if board.tiles.len() != board.width as usize * board.height as usize {
             return Err("board tiles length does not match width * height".into());
         }
@@ -71,128 +206,149 @@ impl Sim {
             .count() as u16;
         let params = LevelParams::for_pacman(display_level);
         let ghost_house = board.ghost_house.clone();
-        let mut ghosts: [GhostState; 4] = std::array::from_fn(|index| {
-            let x = board.ghost_starts[index][0];
-            let y = board.ghost_starts[index][1];
+        let exit_x = (ghost_house.exit[0] as i16 - board.tile_x_offset) * 8;
+
+        let p_units = params.pacman_speed_units();
+        let pn = pattern_word(p_units, pacman_normal_phase(p_units));
+        let pf_units = if params.pacman_fright_speed > 0 {
+            params.pacman_fright_speed / 5
+        } else {
+            p_units
+        };
+        let pf = pattern_word(pf_units, pacman_fright_phase(pf_units));
+
+        let g_units = params.ghost_speed / 5;
+        let gf_units = if params.ghost_fright_speed > 0 {
+            params.ghost_fright_speed / 5
+        } else {
+            9
+        };
+        let gf = pattern_word(gf_units, ghost_fright_phase(gf_units));
+        let t_units = params.tunnel_speed / 5;
+        let tunnel_word = pattern_word(t_units, tunnel_phase(t_units));
+        let e1_units = params.elroy1_speed / 5;
+        let e2_units = params.elroy2_speed / 5;
+        let e1_word = pattern_word(e1_units, elroy_phase(e1_units));
+        let e2_word = pattern_word(e2_units, elroy_phase(e2_units));
+
+        let limits = [
+            0u16,
+            params.pinky_dot_limit,
+            params.inky_dot_limit,
+            params.clyde_dot_limit,
+        ];
+        let ghosts: [GhostState; 4] = std::array::from_fn(|index| {
+            let x = start.ghost_positions[index][0];
+            let y = start.ghost_positions[index][1];
             let (col, row) = board.tile_at_pixel(x, y);
             let in_house = col >= ghost_house.min[0] as i16
                 && col <= ghost_house.max[0] as i16
                 && row >= ghost_house.min[1] as i16
                 && row <= ghost_house.max[1] as i16;
-            GhostState {
-                x,
-                y,
-                dir: Direction::Left,
-                status: if in_house {
-                    GhostStatus::Alive
-                } else {
-                    GhostStatus::Alive
-                },
-                frightened: false,
-                speed_phase: if in_house {
-                    8
-                } else {
-                    default_speed_phase(params.ghost_speed / 5)
-                },
-                speed_units: if in_house { 8 } else { params.ghost_speed / 5 },
-                in_house,
-                planned_dir: None,
-                normal_phase: default_speed_phase(params.ghost_speed / 5),
-                normal_units: params.ghost_speed / 5,
-                normal_s: if params.ghost_speed / 5 == 19 { 2 } else { 0 },
-                in_tunnel: false,
-                tunnel_edge: false,
-                slow_remaining: 0,
-                tunnel_shifted: false,
-                slow_cooldown: false,
-            }
-        });
-        // Set each ghost's initial facing: Blinky moves left out of his start;
-        // ghosts in the house face along the path toward the exit.
-        let exit_x = (ghost_house.exit[0] as i16 - board.tile_x_offset) * 8;
-        for index in 0..4 {
-            let g = &mut ghosts[index];
-            if g.in_house {
-                if g.x as i32 != exit_x as i32 {
-                    g.dir = if (g.x as i32) < exit_x as i32 {
+            let released = if in_house { limits[index] == 0 } else { true };
+            let mut dir = if in_house {
+                Direction::Up
+            } else {
+                Direction::Left
+            };
+            if in_house && released {
+                if x as i32 != exit_x as i32 {
+                    dir = if (x as i32) < exit_x as i32 {
                         Direction::Left
                     } else {
                         Direction::Right
                     };
                 } else {
-                    g.dir = Direction::Up;
+                    dir = Direction::Up;
                 }
-            } else {
-                g.dir = Direction::Left;
             }
-        }
-        let pac_units = params.pacman_speed / 5;
+            GhostState {
+                x,
+                y,
+                dir,
+                status: GhostStatus::Alive,
+                frightened: false,
+                speed_phase: 0,
+                speed_units: 0,
+                in_house,
+                planned_dir: None,
+                normal_phase: 0,
+                normal_units: 0,
+                normal_s: 0,
+                in_tunnel: false,
+                tunnel_edge: false,
+                slow_remaining: 0,
+                tunnel_shifted: false,
+                slow_cooldown: false,
+                tile: [col, row],
+                normal_pattern: pattern_word(g_units, ghost_normal_phase(g_units, index == 0)),
+                fright_pattern: gf,
+                tunnel_pattern: tunnel_word,
+                elroy1_pattern: e1_word,
+                elroy2_pattern: e2_word,
+                released,
+                house_phase: start.house_phase,
+                fright_candidate: None,
+                pending_eyes: false,
+                just_exited: false,
+            }
+        });
+
         let state = State {
+            frame: 0,
+            score: 0,
             level: display_level.saturating_sub(1),
             lives: 3,
             dots_remaining: dots,
             dots_eaten: 0,
             pacman: PacmanState {
-                x: board.pacman_start[0],
-                y: board.pacman_start[1],
+                x: start.pacman_x,
+                y: start.pacman_y,
                 dir: Some(Direction::Left),
                 desired: None,
-                speed_phase: default_speed_phase(pac_units),
+                speed_phase: 0,
                 pause_frames: 0,
                 corner_from: None,
                 phase_hold: false,
                 pause_advances: false,
+                normal_pattern: pn,
+                fright_pattern: pf,
             },
             ghosts,
-            rng: 0x1a2b3c4d,
-            ..State::default()
+            mode_timer: start.mode_timer,
+            energizer_timer: 0,
+            ghosts_eaten: 0,
+            phase: ModePhase::Scatter,
+            release: GhostReleaseState {
+                home_timer: start.home_timer,
+                ..GhostReleaseState::default()
+            },
+            done: false,
+            eaten_mask: Vec::new(),
+            ghost_reverse: [false; 4],
+            ghost_freeze: 0,
+            elroy1: false,
+            elroy2: false,
+            elroy_suspended: false,
+            extra_life_awarded: false,
+            rng: 0,
+            energizer_count: 0,
+            freeze_ticks: 0,
         };
         let mut sim = Self {
             params,
             board,
             state,
+            cur_slot: 1,
+            cur_ghost_et: 0,
+            cur_elroy1: false,
+            cur_elroy2: false,
+            force_fright_slot: false,
+            zero_fright_event: false,
+            ghost_et_arr: [0, 0],
         };
-        sim.release_initial_ghosts();
+        sim.sync_elroy();
         Ok(sim)
-    }
-
-    fn release_initial_ghosts(&mut self) {
-        // Level 1: Pinky 0, Inky 30, Clyde 60. Level 2: Pinky 0, Inky 0,
-        // Clyde 50. Level 3+: all zero. Pinky always leaves immediately.
-        let limits = [
-            0u16,
-            self.params.pinky_dot_limit,
-            self.params.inky_dot_limit,
-            self.params.clyde_dot_limit,
-        ];
-        for index in 1..4 {
-            if self.state.ghosts[index].in_house
-                && self.state.ghosts[index].status == GhostStatus::Alive
-                && limits[index] == 0
-            {
-                self.begin_leaving_house(index);
-            }
-        }
-    }
-
-    fn begin_leaving_house(&mut self, index: usize) {
-        let ghost_house = self.board.ghost_house.clone();
-        let exit_x = (ghost_house.exit[0] as i16 - self.board.tile_x_offset) * 8;
-        let g = &mut self.state.ghosts[index];
-        g.in_house = true;
-        g.status = GhostStatus::LeavingHouse;
-        g.speed_units = 8; // 40% inside the house
-        g.speed_phase = 8;
-        g.planned_dir = None;
-        if g.x as i32 != exit_x as i32 {
-            g.dir = if (g.x as i32) < exit_x as i32 {
-                Direction::Left
-            } else {
-                Direction::Right
-            };
-        } else {
-            g.dir = Direction::Up;
-        }
     }
 
     pub fn from_state(board: Board, state: State) -> Result<Self, String> {
@@ -204,6 +360,13 @@ impl Sim {
             params: LevelParams::for_pacman(display_level),
             board,
             state,
+            cur_slot: 1,
+            cur_ghost_et: 0,
+            cur_elroy1: false,
+            cur_elroy2: false,
+            force_fright_slot: false,
+            zero_fright_event: false,
+            ghost_et_arr: [0, 0],
         })
     }
 
@@ -230,8 +393,7 @@ impl Sim {
     }
 
     fn tile_at(&self, x: u16, y: u16) -> (i16, i16) {
-        let (col, row) = self.board.tile_at_pixel(x, y);
-        (col, row)
+        self.board.tile_at_pixel(x, y)
     }
 
     fn tile_kind(&self, col: i16, row: i16) -> Tile {
@@ -260,8 +422,7 @@ impl Sim {
     }
 
     fn ghost_walkable(&self, col: i16, row: i16, allow_house: bool) -> bool {
-        let kind = self.tile_kind(col, row);
-        match kind {
+        match self.tile_kind(col, row) {
             Tile::Floor | Tile::Dot | Tile::Energizer => true,
             Tile::Door | Tile::House => allow_house,
             Tile::Wall => false,
@@ -315,19 +476,23 @@ impl Sim {
         }
     }
 
-    fn can_pacman_move(&self, x: u16, y: u16, dir: Direction) -> bool {
-        let (col, row) = self.tile_at(x, y);
-        let (dc, dr) = delta(dir);
-        let mut nc = col as i32 + dc;
-        let nr = row as i32 + dr;
-        // Tunnel wrap on the tunnel row.
+    fn wrapped_tile(&self, col: i16, row: i16) -> (i16, i16) {
+        let mut nc = col as i32;
+        let nr = row as i32;
         if let Some(tunnel) = &self.board.tunnel {
             if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
                 let w = self.board.width as i32;
                 nc = ((nc % w) + w) % w;
             }
         }
-        self.pacman_walkable(nc as i16, nr as i16)
+        (nc as i16, nr as i16)
+    }
+
+    fn can_pacman_move(&self, x: u16, y: u16, dir: Direction) -> bool {
+        let (col, row) = self.tile_at(x, y);
+        let (dc, dr) = delta(dir);
+        let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+        self.pacman_walkable(nc, nr)
     }
 
     fn dot_present(&self, col: i16, row: i16) -> bool {
@@ -363,37 +528,83 @@ impl Sim {
         }
     }
 
-    fn increment_elroy_for_dot(&mut self, col: i16, row: i16) {
-        let kind = self.tile_kind(col, row);
-        let _ = kind;
+    fn sync_elroy(&mut self) {
+        if self.state.elroy_suspended
+            && !self.state.ghosts[3].in_house
+            && self.state.ghosts[3].status == GhostStatus::Alive
+        {
+            self.state.elroy_suspended = false;
+        }
+        let remaining = self.state.dots_remaining;
+        self.state.elroy1 = !self.state.elroy_suspended && remaining <= self.params.elroy1_dots;
+        self.state.elroy2 = !self.state.elroy_suspended && remaining <= self.params.elroy2_dots;
+    }
+
+    fn ghost_exit_x(&self) -> i32 {
+        (self.board.ghost_house.exit[0] as i16 - self.board.tile_x_offset) as i32 * 8
+    }
+
+    fn ghost_exit_y(&self) -> i32 {
+        self.board
+            .pixel_at_tile(
+                self.board.ghost_house.exit[0],
+                self.board.ghost_house.exit[1],
+            )
+            .1 as i32
+    }
+
+    fn house_center_y(&self) -> i32 {
+        let house = &self.board.ghost_house;
+        let mid_row = ((house.min[1] + house.max[1]) / 2) as u16;
+        self.board.pixel_at_tile(house.min[0], mid_row).1 as i32
+    }
+
+    fn begin_leaving_house(&mut self, index: usize) {
+        let exit_x = self.ghost_exit_x();
+        let g = &mut self.state.ghosts[index];
+        g.released = true;
+        g.in_house = true;
+        g.planned_dir = None;
+        g.status = GhostStatus::Alive;
+        if g.x as i32 != exit_x {
+            g.dir = if (g.x as i32) < exit_x {
+                Direction::Left
+            } else {
+                Direction::Right
+            };
+        } else {
+            g.dir = Direction::Up;
+        }
+    }
+
+    fn release_dot_event(&mut self) {
         if self.state.release.died_in_level {
             self.state.release.global_dot_counter =
                 self.state.release.global_dot_counter.saturating_add(1);
-            let g = self.state.release.global_dot_counter;
-            if self.state.ghosts[1].in_house
-                && self.state.ghosts[1].status == GhostStatus::Alive
-                && g >= self.params.global_pinky_dots
-            {
-                self.begin_leaving_house(1);
+            let count = self.state.release.global_dot_counter;
+            let thresholds = [
+                (1usize, self.params.global_pinky_dots),
+                (2usize, self.params.global_inky_dots),
+                (3usize, self.params.global_clyde_dots),
+            ];
+            for (index, threshold) in thresholds {
+                let g = &self.state.ghosts[index];
+                if g.in_house && g.status == GhostStatus::Alive && !g.released && count >= threshold
+                {
+                    self.begin_leaving_house(index);
+                }
             }
-            if self.state.ghosts[2].in_house
-                && self.state.ghosts[2].status == GhostStatus::Alive
-                && g >= self.params.global_inky_dots
-            {
-                self.begin_leaving_house(2);
-            }
-            if self.state.ghosts[3].in_house
-                && self.state.ghosts[3].status == GhostStatus::Alive
-                && g >= self.params.global_clyde_dots
-            {
-                self.begin_leaving_house(3);
+            let waiting = (1..4).any(|i| {
+                let g = &self.state.ghosts[i];
+                g.in_house && g.status == GhostStatus::Alive && !g.released
+            });
+            if !waiting {
                 self.state.release.died_in_level = false;
             }
         } else {
-            // Only one personal counter is active at a time, in Pinky, Inky,
-            // Clyde order.
             let waiting = (1..4).find(|&i| {
-                self.state.ghosts[i].in_house && self.state.ghosts[i].status == GhostStatus::Alive
+                let g = &self.state.ghosts[i];
+                g.in_house && g.status == GhostStatus::Alive && !g.released
             });
             if let Some(index) = waiting {
                 let counter = match index {
@@ -415,20 +626,8 @@ impl Sim {
         }
     }
 
-    fn update_elroy_flags(&mut self) {
-        if self.state.elroy_suspended
-            && !self.state.ghosts[3].in_house
-            && self.state.ghosts[3].status == GhostStatus::Alive
-        {
-            self.state.elroy_suspended = false;
-        }
-        let remaining = self.state.dots_remaining;
-        self.state.elroy1 = !self.state.elroy_suspended && remaining <= self.params.elroy1_dots;
-        self.state.elroy2 = !self.state.elroy_suspended && remaining <= self.params.elroy2_dots;
-    }
-
-    fn pacman_try_turn(&mut self, desired: Direction) {
-        let pac = &self.state.pacman;
+    fn pacman_try_turn_inner(&mut self, desired: Direction) {
+        let pac = self.state.pacman.clone();
         let Some(current) = pac.dir else {
             if self.can_pacman_move(pac.x, pac.y, desired) {
                 self.state.pacman.dir = Some(desired);
@@ -436,17 +635,15 @@ impl Sim {
             return;
         };
         if desired == current || desired == opposite(current) {
-            if desired == opposite(current) {
+            if desired == opposite(current) && self.can_pacman_move(pac.x, pac.y, desired) {
+                // Reversing while cornering keeps the old axis adjustment.
                 self.state.pacman.dir = Some(desired);
-                self.state.pacman.corner_from = None;
             }
             return;
         }
         if !self.can_pacman_move(pac.x, pac.y, desired) {
             return;
         }
-        // Perpendicular turn: allowed near the tile centre, both before and
-        // a little after it; cornering moves diagonally to the new centre line.
         let offset = match current {
             Direction::Left | Direction::Right => (pac.x & 7) as i32 - 4,
             Direction::Up | Direction::Down => (pac.y & 7) as i32 - 4,
@@ -455,8 +652,7 @@ impl Sim {
             Direction::Left | Direction::Down => offset,
             Direction::Right | Direction::Up => -offset,
         };
-        let distance = progress.abs();
-        if distance <= 4 {
+        if progress.abs() <= 4 {
             self.state.pacman.corner_from = Some(current);
             self.state.pacman.dir = Some(desired);
         }
@@ -464,8 +660,6 @@ impl Sim {
 
     fn pacman_move_pixel(&mut self, events: &mut Vec<Event>) -> (bool, bool, bool) {
         // Returns (moved, energizer_eaten, dot_eaten).
-        let mut energizer = false;
-        let mut dot_eaten = false;
         let Some(dir) = self.state.pacman.dir else {
             return (false, false, false);
         };
@@ -473,23 +667,15 @@ impl Sim {
         let y = self.state.pacman.y;
         let tunnel_wrap = self.board.tunnel.is_some();
         if let Some(old) = self.state.pacman.corner_from {
-            if Sim::is_center_on_axis(x, y, old) {
+            if Self::is_center_on_axis(x, y, old) {
                 self.state.pacman.corner_from = None;
             }
         }
         if let Some(old) = self.state.pacman.corner_from {
-            // Diagonal cornering: one pixel in the new direction and one in
-            // the old axis toward its centre line.
             let (ndx, ndy) = delta(dir);
             let (col, row) = self.tile_at(x, y);
-            let (mut nc, nr) = (col as i32 + ndx, row as i32 + ndy);
-            if let Some(tunnel) = &self.board.tunnel {
-                if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                    let w = self.board.width as i32;
-                    nc = ((nc % w) + w) % w;
-                }
-            }
-            if !self.pacman_walkable(nc as i16, nr as i16) {
+            let (nc, nr) = self.wrapped_tile(col + ndx as i16, row + ndy as i16);
+            if !self.pacman_walkable(nc, nr) {
                 self.state.pacman.corner_from = None;
                 return (false, false, false);
             }
@@ -532,16 +718,14 @@ impl Sim {
             self.state.pacman.x = nx;
             self.state.pacman.y = ny;
         }
-        // Check for food in the new tile.
         let (col, row) = self.tile_at(self.state.pacman.x, self.state.pacman.y);
         if self.dot_present(col, row) {
             let kind = self.tile_kind(col, row);
-            dot_eaten = true;
             self.mark_dot_eaten(col, row);
             self.state.dots_eaten = self.state.dots_eaten.saturating_add(1);
             self.state.dots_remaining = self.state.dots_remaining.saturating_sub(1);
             self.state.release.home_timer = 0;
-            self.increment_elroy_for_dot(col, row);
+            self.release_dot_event();
             let old_score = self.state.score;
             match kind {
                 Tile::Energizer => {
@@ -550,174 +734,149 @@ impl Sim {
                     let fright = self.params.fright_frames;
                     self.state.energizer_timer = fright.saturating_mul(2);
                     self.state.ghosts_eaten = 0;
-                    for index in 0..4 {
-                        let is_alive = self.state.ghosts[index].status == GhostStatus::Alive;
-                        if is_alive {
-                            if fright > 0 {
-                                self.state.ghosts[index].frightened = true;
-                            }
-                            self.state.ghost_reverse[index] = true;
-                        }
+                    self.sync_elroy();
+                    if fright == 0 {
+                        self.zero_fright_event = true;
                     }
-                    self.state.ghost_freeze = 1;
-                    energizer = true;
+                    self.award_extra_life(old_score);
+                    return (true, true, true);
                 }
                 Tile::Dot => {
                     self.state.score = self.state.score.saturating_add(10);
                     events.push(Event::DotEaten);
+                    self.sync_elroy();
+                    self.award_extra_life(old_score);
+                    if self.state.dots_remaining == 0 {
+                        events.push(Event::LevelCleared);
+                        self.state.done = true;
+                    }
+                    return (true, false, true);
                 }
                 _ => {}
             }
-            if old_score < 10_000 && self.state.score >= 10_000 && !self.state.extra_life_awarded {
-                self.state.lives = self.state.lives.saturating_add(1);
-                self.state.extra_life_awarded = true;
-            }
-            if self.state.dots_remaining == 0 {
-                events.push(Event::LevelCleared);
-                self.state.done = true;
-            }
         }
-        (true, energizer, dot_eaten)
+        (true, false, false)
     }
 
-    fn step_pacman(&mut self, action: Action, events: &mut Vec<Event>) -> bool {
-        if self.state.done {
+    fn award_extra_life(&mut self, old_score: u32) {
+        if old_score < 10_000 && self.state.score >= 10_000 && !self.state.extra_life_awarded {
+            self.state.lives = self.state.lives.saturating_add(1);
+            self.state.extra_life_awarded = true;
+        }
+    }
+
+    fn snapshot_p(&self, events_len: usize) -> PacSnapshot {
+        PacSnapshot {
+            pacman: self.state.pacman.clone(),
+            score: self.state.score,
+            dots_eaten: self.state.dots_eaten,
+            dots_remaining: self.state.dots_remaining,
+            eaten_mask: self.state.eaten_mask.clone(),
+            release: self.state.release.clone(),
+            elroy1: self.state.elroy1,
+            elroy2: self.state.elroy2,
+            elroy_suspended: self.state.elroy_suspended,
+            ghosts_eaten: self.state.ghosts_eaten,
+            energizer_timer: self.state.energizer_timer,
+            done: self.state.done,
+            extra_life_awarded: self.state.extra_life_awarded,
+            events_len,
+        }
+    }
+
+    fn restore_p(&mut self, snap: &PacSnapshot, events: &mut Vec<Event>) {
+        self.state.pacman = snap.pacman.clone();
+        self.state.score = snap.score;
+        self.state.dots_eaten = snap.dots_eaten;
+        self.state.dots_remaining = snap.dots_remaining;
+        self.state.eaten_mask = snap.eaten_mask.clone();
+        self.state.release = snap.release.clone();
+        self.state.elroy1 = snap.elroy1;
+        self.state.elroy2 = snap.elroy2;
+        self.state.elroy_suspended = snap.elroy_suspended;
+        self.state.ghosts_eaten = snap.ghosts_eaten;
+        self.state.energizer_timer = snap.energizer_timer;
+        self.state.done = snap.done;
+        self.state.extra_life_awarded = snap.extra_life_awarded;
+        events.truncate(snap.events_len);
+    }
+
+    fn random_candidate(&self, old_rng: u32) -> u8 {
+        if let Some(table) = &self.board.random_directions {
+            if !table.is_empty() {
+                return table[(old_rng as usize) % table.len()] & 3;
+            }
+        }
+        // Deterministic fallback for boards with no runtime table.
+        ((old_rng.wrapping_mul(5).wrapping_add(1)) & 3) as u8
+    }
+
+    fn ghost_slow_tile(&self, x: u16, y: u16) -> bool {
+        let Some(tunnel) = &self.board.tunnel else {
+            return false;
+        };
+        let (col, row) = self.tile_at(x, y);
+        if row as i32 != tunnel.row as i32 {
             return false;
         }
-        // Movement uses the direction latched from the previous frame; the
-        // input for this frame is latched after moving.
-        if let Some(desired) = self.state.pacman.desired {
-            if self.state.pacman.dir.is_none() {
-                if self.can_pacman_move(self.state.pacman.x, self.state.pacman.y, desired) {
-                    self.state.pacman.dir = Some(desired);
-                }
-            } else if self.state.pacman.dir == Some(opposite(desired)) {
-                self.state.pacman.dir = Some(desired);
-                self.state.pacman.corner_from = None;
-            } else if self.state.pacman.dir != Some(desired) {
-                self.pacman_try_turn(desired);
-            }
-        }
-        if self.state.pacman.pause_frames > 0 {
-            self.state.pacman.pause_frames -= 1;
-            let units = self.params.pacman_speed / 5;
-            if self.state.pacman.pause_advances {
-                self.state.pacman.speed_phase =
-                    ((self.state.pacman.speed_phase as u16 + units as u16) % 16) as u8;
-            }
-            if self.state.pacman.pause_frames == 0 {
-                self.state.pacman.pause_advances = false;
-            }
-            if !self.state.pacman.pause_advances {
-                self.state.pacman.desired = action.direction();
-            }
+        if col < 0 || col >= self.board.width as i16 {
             return false;
         }
-        let speed = if self.state.energizer_timer > 0 && self.params.pacman_fright_speed > 0 {
-            self.params.pacman_fright_speed
-        } else {
-            self.params.pacman_speed
-        };
-        let units = speed / 5;
-        let raw = self.state.pacman.speed_phase as u16 + units as u16;
-        let m = raw / 16;
-        let rn = (raw % 16) as u8;
-        let mut energizer = false;
-        let mut mid_event = false;
-        let mut last_event = false;
-        let held = self.state.pacman.phase_hold;
-        for pixel in 0..m {
-            // Try a buffered turn before each pixel.
-            if let Some(desired) = self.state.pacman.desired {
-                if let Some(current) = self.state.pacman.dir {
-                    if desired != current && self.state.pacman.corner_from.is_none() {
-                        if desired == opposite(current) {
-                            self.state.pacman.dir = Some(desired);
-                        } else {
-                            self.pacman_try_turn(desired);
-                        }
-                    }
-                }
-            }
-            let (_did, en, ate) = self.pacman_move_pixel(events);
-            if en {
-                energizer = true;
-            }
-            if ate {
-                if pixel + 1 < m {
-                    mid_event = true;
-                    break;
-                }
-                last_event = true;
-            }
-            if self.state.done {
-                break;
-            }
-        }
-        if mid_event {
-            // A dot eaten before the frame's last pixel stops the remaining
-            // motion and holds the speed phase for the next frame.
-            self.state.pacman.speed_phase = rn;
-            self.state.pacman.phase_hold = true;
-        } else {
-            if last_event {
-                self.state.pacman.pause_frames = if energizer {
-                    if rn <= 6 {
-                        4
-                    } else {
-                        3
-                    }
-                } else {
-                    1
-                };
-                self.state.pacman.pause_advances = energizer;
-            }
-            if !held {
-                self.state.pacman.speed_phase = rn;
-            }
-            self.state.pacman.phase_hold = false;
-        }
-        if energizer {
-            self.state.energizer_count = self.state.energizer_count.saturating_add(1);
-            if self.state.energizer_count % 2 == 1 {
-                let units = self.params.pacman_speed / 5;
-                self.state.pacman.speed_phase =
-                    ((self.state.pacman.speed_phase as u16 + units as u16) % 16) as u8;
-            }
-        }
-        self.state.pacman.desired = action.direction();
-        energizer
+        let left = tunnel.left_col as i16;
+        let right = tunnel.right_col as i16;
+        (col >= left && col <= left + 4) || (col >= right - 4 && col <= right)
     }
 
-    #[cfg(test)]
-    fn ghost_target(&self, index: usize) -> (i16, i16) {
-        let (gcol, grow) = {
-            let ghost = &self.state.ghosts[index];
-            self.tile_at(ghost.x, ghost.y)
-        };
-        self.ghost_target_at(index, gcol, grow)
-    }
-
-    fn ghost_target_at(&self, index: usize, gcol: i16, grow: i16) -> (i16, i16) {
-        let pac = &self.state.pacman;
-        let (pcol, prow) = self.tile_at(pac.x, pac.y);
-        let dir = pac.dir.unwrap_or(Direction::Left);
-        let (ddx, ddy) = delta(dir);
-        let up_bug = if dir == Direction::Up { 1 } else { 0 };
-        let scatter = self.board.scatter_targets[index];
-        let ghost = &self.state.ghosts[index];
-        if ghost.status == GhostStatus::Eyes
-            || ghost.status == GhostStatus::EnteringHouse
-            || ghost.status == GhostStatus::LeavingHouse
+    fn blinky_tile_for_inky(&mut self) -> (u16, u16) {
+        if self.cur_slot == 0
+            && self.state.ghosts[0].status == GhostStatus::Alive
+            && !self.state.ghosts[0].in_house
+            && !(self.state.ghosts[2].frightened && self.cur_ghost_et > 0)
         {
+            let saved_ghost = self.state.ghosts[0].clone();
+            let saved_rng = self.state.rng;
+            let saved_reverse = self.state.ghost_reverse[0];
+            let saved_et = self.cur_ghost_et;
+            let saved_e1 = self.cur_elroy1;
+            let saved_e2 = self.cur_elroy2;
+            let saved_ff = self.force_fright_slot;
+            self.cur_ghost_et = self.ghost_et_arr[1];
+            self.force_fright_slot = false;
+            self.ghost_tick(0, 1);
+            let bx0 = self.state.ghosts[0].x;
+            let by0 = self.state.ghosts[0].y;
+            self.state.ghosts[0] = saved_ghost;
+            self.state.rng = saved_rng;
+            self.state.ghost_reverse[0] = saved_reverse;
+            self.cur_ghost_et = saved_et;
+            self.cur_elroy1 = saved_e1;
+            self.cur_elroy2 = saved_e2;
+            self.force_fright_slot = saved_ff;
+            return (bx0, by0);
+        }
+        (self.state.ghosts[0].x, self.state.ghosts[0].y)
+    }
+
+    fn ghost_target_at(&mut self, index: usize, gcol: i16, grow: i16) -> (i16, i16) {
+        let (pcol, prow) = self.tile_at(self.state.pacman.x, self.state.pacman.y);
+        let pd = self.state.pacman.dir.unwrap_or(Direction::Left);
+        let (ddx, ddy) = delta(pd);
+        let up_bug = if pd == Direction::Up { 1 } else { 0 };
+        let scatter = self.board.scatter_targets[index];
+        let status = self.state.ghosts[index].status;
+        if matches!(
+            status,
+            GhostStatus::Eyes | GhostStatus::EnteringHouse | GhostStatus::ReturningHome
+        ) {
             let exit = self.board.ghost_house.exit;
             return (exit[0] as i16, exit[1] as i16);
         }
-        if ghost.frightened {
+        let frightened_active = self.state.ghosts[index].frightened && self.cur_ghost_et > 0;
+        if frightened_active {
             return (pcol, prow);
         }
         if self.state.phase == ModePhase::Scatter {
-            if index == 0 && (self.state.elroy1 || self.state.elroy2) {
+            if index == 0 && (self.cur_elroy1 || self.cur_elroy2) {
                 return (pcol, prow);
             }
             return (scatter[0], scatter[1]);
@@ -729,7 +888,46 @@ impl Sim {
                 (prow as i32 + 4 * ddy) as i16,
             ),
             2 => {
-                let (bcol, brow) = self.tile_at(self.state.ghosts[0].x, self.state.ghosts[0].y);
+                let (bx0, by0) = self.blinky_tile_for_inky();
+                let (bcol, brow) = if bx0 < 16 || bx0 >= 240 {
+                    (self.state.ghosts[0].tile[0], self.state.ghosts[0].tile[1])
+                } else if (bx0 & 7) == 4 && (by0 & 7) == 4 {
+                    self.tile_at(bx0, by0)
+                } else {
+                    let bd = self.state.ghosts[0].dir;
+                    let (mut nx, mut ny) = (bx0 as i32, by0 as i32);
+                    match bd {
+                        Direction::Right => {
+                            let mut dd = (nx - 4).rem_euclid(8);
+                            if dd == 0 {
+                                dd = 8;
+                            }
+                            nx -= dd;
+                        }
+                        Direction::Left => {
+                            let mut dd = (4 - nx).rem_euclid(8);
+                            if dd == 0 {
+                                dd = 8;
+                            }
+                            nx += dd;
+                        }
+                        Direction::Up => {
+                            let mut dd = (ny - 4).rem_euclid(8);
+                            if dd == 0 {
+                                dd = 8;
+                            }
+                            ny -= dd;
+                        }
+                        Direction::Down => {
+                            let mut dd = (4 - ny).rem_euclid(8);
+                            if dd == 0 {
+                                dd = 8;
+                            }
+                            ny += dd;
+                        }
+                    }
+                    self.tile_at(nx.clamp(0, 255) as u16, ny.clamp(0, 255) as u16)
+                };
                 let ax = pcol as i32 + 2 * (ddx + up_bug);
                 let ay = prow as i32 + 2 * ddy;
                 ((2 * ax - bcol as i32) as i16, (2 * ay - brow as i32) as i16)
@@ -737,7 +935,7 @@ impl Sim {
             _ => {
                 let dx = gcol as i32 - pcol as i32;
                 let dy = grow as i32 - prow as i32;
-                if dx * dx + dy * dy > 64 {
+                if dx * dx + dy * dy >= 64 {
                     (pcol, prow)
                 } else {
                     (scatter[0], scatter[1])
@@ -763,7 +961,7 @@ impl Sim {
     ) -> Vec<Direction> {
         let mut dirs = Vec::with_capacity(4);
         let ghost = &self.state.ghosts[index];
-        for dir in all_dirs() {
+        for dir in legal_dir_order() {
             if dir == opposite(ghost.dir) {
                 continue;
             }
@@ -775,60 +973,34 @@ impl Sim {
                 continue;
             }
             let (dc, dr) = delta(dir);
-            let mut nc = col as i32 + dc;
-            let nr = row as i32 + dr;
-            if let Some(tunnel) = &self.board.tunnel {
-                if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                    let w = self.board.width as i32;
-                    nc = ((nc % w) + w) % w;
-                }
-            }
-            if self.ghost_walkable(nc as i16, nr as i16, allow_house) {
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            if self.ghost_walkable(nc, nr, allow_house) {
                 dirs.push(dir);
             }
         }
         if dirs.is_empty() {
-            // Dead end or forced reversal: the only way is back.
             dirs.push(opposite(ghost.dir));
         }
         dirs
     }
 
-    fn ghost_choose_dir(&mut self, index: usize, col: i16, row: i16) -> Direction {
-        let ghost = &self.state.ghosts[index];
-        let allow_house =
-            ghost.status == GhostStatus::Eyes || ghost.status == GhostStatus::EnteringHouse;
-        let frightened = ghost.frightened;
+    fn ghost_choose_target(
+        &mut self,
+        index: usize,
+        col: i16,
+        row: i16,
+        allow_house: bool,
+        frightened: bool,
+    ) -> Direction {
         let dirs = self.ghost_legal_dirs(index, col, row, allow_house, frightened);
-        if ghost.status == GhostStatus::Alive && frightened && dirs.len() > 1 {
-            // Pseudo-random turn for frightened ghosts.
-            let mut r = self
-                .state
-                .rng
-                .wrapping_mul(1664525)
-                .wrapping_add(1013904223);
-            if r == 0 {
-                r = 1;
-            }
-            self.state.rng = r;
-            let pick = (r as usize) % dirs.len();
-            return dirs[pick];
-        }
         let target = self.ghost_target_at(index, col, row);
         let mut best = dirs[0];
         let mut best_dist = i32::MAX;
         for dir in dirs {
             let (dc, dr) = delta(dir);
-            let mut nc = col as i32 + dc;
-            let nr = row as i32 + dr;
-            if let Some(tunnel) = &self.board.tunnel {
-                if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                    let w = self.board.width as i32;
-                    nc = ((nc % w) + w) % w;
-                }
-            }
-            let dx = nc - target.0 as i32;
-            let dy = nr - target.1 as i32;
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            let dx = nc as i32 - target.0 as i32;
+            let dy = nr as i32 - target.1 as i32;
             let dist = dx * dx + dy * dy;
             if dist < best_dist {
                 best_dist = dist;
@@ -838,443 +1010,547 @@ impl Sim {
         best
     }
 
-    fn ghost_tunnel_slow(&self, x: u16, y: u16) -> bool {
-        let Some(tunnel) = &self.board.tunnel else {
-            return false;
-        };
-        let (col, row) = self.tile_at(x, y);
-        if row as i32 != tunnel.row as i32 {
-            return false;
+    fn ghost_fright_choose(
+        &self,
+        index: usize,
+        col: i16,
+        row: i16,
+        candidate: Option<u8>,
+    ) -> Direction {
+        let cur = self.state.ghosts[index].dir;
+        let mut opts = Vec::new();
+        for dir in frightened_dir_order() {
+            if dir == opposite(cur) {
+                continue;
+            }
+            let (dc, dr) = delta(dir);
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            if self.ghost_walkable(nc, nr, false) {
+                opts.push(dir);
+            }
         }
-        if col < 0 || col >= self.board.width as i16 {
-            return false;
+        if opts.is_empty() {
+            return opposite(cur);
         }
-        let left = tunnel.left_col as i16;
-        let right = tunnel.right_col as i16;
-        (col >= left && col <= left + 4) || (col >= right - 4 && col <= right)
+        if let Some(a) = candidate {
+            for k in 0..4 {
+                let d = code_to_dir((a + k) & 3);
+                if opts.contains(&d) {
+                    return d;
+                }
+            }
+        }
+        opts[0]
     }
 
-    fn ghost_speed_percent(&self, index: usize, tunnel_slow: bool) -> u8 {
-        let ghost = &self.state.ghosts[index];
-        if ghost.status == GhostStatus::Eyes
-            || ghost.status == GhostStatus::EnteringHouse
-            || ghost.status == GhostStatus::LeavingHouse
-            || ghost.in_house
-        {
-            if ghost.in_house || ghost.status == GhostStatus::LeavingHouse {
-                return 40;
+    fn ghost_fright_planned(
+        &self,
+        col: i16,
+        row: i16,
+        cur_dir: Direction,
+        candidate: u8,
+    ) -> Direction {
+        let mut opts = Vec::new();
+        for dir in frightened_dir_order() {
+            if dir == opposite(cur_dir) {
+                continue;
             }
-            return 100;
+            let (dc, dr) = delta(dir);
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            if self.ghost_walkable(nc, nr, false) {
+                opts.push(dir);
+            }
         }
-        if tunnel_slow {
-            return self.params.tunnel_speed;
+        if opts.is_empty() {
+            return opposite(cur_dir);
         }
-        if ghost.frightened {
-            return if self.params.ghost_fright_speed > 0 {
-                self.params.ghost_fright_speed
+        for k in 0..4 {
+            let d = code_to_dir((candidate + k) & 3);
+            if opts.contains(&d) {
+                return d;
+            }
+        }
+        opts[0]
+    }
+
+    fn ghost_center_choice(&mut self, index: usize) {
+        let (x, y) = (self.state.ghosts[index].x, self.state.ghosts[index].y);
+        let (col, row) = self.tile_at(x, y);
+        let status = self.state.ghosts[index].status;
+        let allow_house = matches!(
+            status,
+            GhostStatus::EnteringHouse | GhostStatus::ReturningHome
+        );
+        let frightened = self.state.ghosts[index].frightened && self.cur_ghost_et > 0;
+        if self.state.ghost_reverse[index] {
+            let rev = opposite(self.state.ghosts[index].dir);
+            let (dc, dr) = delta(rev);
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            let mut dir_to_use = None;
+            if self.ghost_walkable(nc, nr, allow_house) {
+                dir_to_use = Some(rev);
+            }
+            self.state.ghost_reverse[index] = false;
+            let dir = if let Some(d) = dir_to_use {
+                d
+            } else if frightened {
+                let cand = self.state.ghosts[index].fright_candidate;
+                self.ghost_fright_choose(index, col, row, cand)
             } else {
-                self.params.ghost_speed
+                self.ghost_choose_target(index, col, row, allow_house, frightened)
             };
+            self.state.ghosts[index].dir = dir;
+            self.state.ghosts[index].planned_dir = None;
+        } else if status == GhostStatus::Alive && frightened {
+            let cand = self.state.ghosts[index].fright_candidate;
+            let dir_to_use = self.ghost_fright_choose(index, col, row, cand);
+            self.state.ghosts[index].dir = dir_to_use;
+            self.state.ghosts[index].planned_dir = None;
+            let tunnel_row = self
+                .board
+                .tunnel
+                .as_ref()
+                .map(|t| t.row as i16)
+                .unwrap_or(14);
+            let suppress = row == tunnel_row && (col <= 0 || col >= self.board.width as i16 - 1);
+            if !suppress {
+                let old = self.state.rng;
+                let new = (old.wrapping_mul(5).wrapping_add(1)) & 0x1fff;
+                self.state.rng = new;
+                let cand_next = self.random_candidate(old);
+                self.state.ghosts[index].fright_candidate = Some(cand_next);
+                let (dc, dr) = delta(dir_to_use);
+                let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+                if self.ghost_walkable(nc, nr, false) {
+                    let planned = self.ghost_fright_planned(nc, nr, dir_to_use, cand_next);
+                    self.state.ghosts[index].planned_dir = Some(planned);
+                }
+            }
+            return;
+        } else {
+            let planned = self.state.ghosts[index].planned_dir.take();
+            let mut use_dir = None;
+            if let Some(p) = planned {
+                let (dc, dr) = delta(p);
+                let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+                if p != opposite(self.state.ghosts[index].dir)
+                    && self.ghost_walkable(nc, nr, allow_house)
+                {
+                    use_dir = Some(p);
+                }
+            }
+            let dir = if let Some(d) = use_dir {
+                d
+            } else {
+                self.ghost_choose_target(index, col, row, allow_house, frightened)
+            };
+            self.state.ghosts[index].dir = dir;
+            self.state.ghosts[index].planned_dir = None;
+        }
+
+        if status == GhostStatus::Alive && frightened && !self.state.ghosts[index].in_house {
+            let tunnel_row = self
+                .board
+                .tunnel
+                .as_ref()
+                .map(|t| t.row as i16)
+                .unwrap_or(14);
+            let suppress = row == tunnel_row && (col <= 0 || col >= self.board.width as i16 - 1);
+            if !suppress {
+                let old = self.state.rng;
+                let new = (old.wrapping_mul(5).wrapping_add(1)) & 0x1fff;
+                self.state.rng = new;
+                let cand_next = self.random_candidate(old);
+                self.state.ghosts[index].fright_candidate = Some(cand_next);
+                let dir = self.state.ghosts[index].dir;
+                let (dc, dr) = delta(dir);
+                let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+                if self.ghost_walkable(nc, nr, false) {
+                    let planned = self.ghost_fright_planned(nc, nr, dir, cand_next);
+                    self.state.ghosts[index].planned_dir = Some(planned);
+                }
+            }
+        }
+        if !(status == GhostStatus::Alive && frightened) {
+            let dir = self.state.ghosts[index].dir;
+            let (dc, dr) = delta(dir);
+            let (nc, nr) = self.wrapped_tile(col + dc as i16, row + dr as i16);
+            if self.ghost_walkable(nc, nr, allow_house) {
+                let planned = self.ghost_choose_target(index, nc, nr, allow_house, frightened);
+                self.state.ghosts[index].planned_dir = Some(planned);
+            }
+        }
+    }
+
+    fn ghost_move_one_pixel(&mut self, index: usize) {
+        let (x, y) = (self.state.ghosts[index].x, self.state.ghosts[index].y);
+        if Self::is_tile_center(x, y) {
+            self.ghost_center_choice(index);
+        }
+        let dir = self.state.ghosts[index].dir;
+        let tunnel_wrap = self.board.tunnel.is_some();
+        let (nx, ny) = self.move_pixel(x, y, dir, tunnel_wrap);
+        self.state.ghosts[index].x = nx;
+        self.state.ghosts[index].y = ny;
+        if Self::is_tile_center(nx, ny) {
+            let tile = self.tile_at(nx, ny);
+            self.state.ghosts[index].tile = [tile.0, tile.1];
+        }
+        let exit_x = self.ghost_exit_x() as u16;
+        let exit_y = self.ghost_exit_y() as u16;
+        if self.state.ghosts[index].status == GhostStatus::Eyes && nx == exit_x && ny == exit_y {
+            self.state.ghosts[index].status = GhostStatus::EnteringHouse;
+            self.state.ghosts[index].planned_dir = None;
+        }
+    }
+
+    fn home_x(&self, index: usize) -> u16 {
+        if index == 0 {
+            self.ghost_exit_x() as u16
+        } else {
+            self.board.ghost_starts[index][0]
+        }
+    }
+
+    fn eyes_tick(&mut self, index: usize) {
+        let status = self.state.ghosts[index].status;
+        match status {
+            GhostStatus::Eyes => self.ghost_move_one_pixel(index),
+            GhostStatus::EnteringHouse => {
+                let exit_x = self.ghost_exit_x() as u16;
+                let ny = self.state.ghosts[index].y.saturating_add(1);
+                self.state.ghosts[index].x = exit_x;
+                self.state.ghosts[index].y = ny;
+                self.state.ghosts[index].dir = Direction::Down;
+                if ny >= 128 {
+                    self.state.ghosts[index].y = 128;
+                    if Self::is_tile_center(exit_x, 128) {
+                        let tile = self.tile_at(exit_x, 128);
+                        self.state.ghosts[index].tile = [tile.0, tile.1];
+                    }
+                    let home_x = self.home_x(index);
+                    if home_x == exit_x {
+                        let g = &mut self.state.ghosts[index];
+                        g.status = GhostStatus::Alive;
+                        g.in_house = true;
+                        g.released = true;
+                        g.house_phase = 8;
+                        g.dir = Direction::Up;
+                        g.planned_dir = None;
+                        g.frightened = false;
+                    } else {
+                        self.state.ghosts[index].status = GhostStatus::ReturningHome;
+                        self.state.ghosts[index].planned_dir = None;
+                        self.state.ghosts[index].dir = if exit_x < home_x {
+                            Direction::Left
+                        } else {
+                            Direction::Right
+                        };
+                    }
+                }
+            }
+            GhostStatus::ReturningHome => {
+                let home_x = self.home_x(index);
+                let x = self.state.ghosts[index].x;
+                let y = self.state.ghosts[index].y;
+                let dir = if x < home_x {
+                    Direction::Left
+                } else if x > home_x {
+                    Direction::Right
+                } else {
+                    Direction::Up
+                };
+                self.state.ghosts[index].dir = dir;
+                let (dx, dy) = delta(dir);
+                let nx = (x as i32 + dx).clamp(0, self.wrap_width() - 1) as u16;
+                let ny = (y as i32 + dy).clamp(0, 255) as u16;
+                self.state.ghosts[index].x = nx;
+                self.state.ghosts[index].y = ny;
+                if Self::is_tile_center(nx, ny) {
+                    let tile = self.tile_at(nx, ny);
+                    self.state.ghosts[index].tile = [tile.0, tile.1];
+                }
+                if nx == home_x {
+                    let g = &mut self.state.ghosts[index];
+                    g.status = GhostStatus::Alive;
+                    g.in_house = true;
+                    g.released = true;
+                    g.house_phase = 8;
+                    g.dir = Direction::Up;
+                    g.planned_dir = None;
+                    g.frightened = false;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn active_pattern(&self, index: usize) -> PatternKind {
+        if self.force_fright_slot {
+            return PatternKind::Fright;
+        }
+        let g = &self.state.ghosts[index];
+        if self.ghost_slow_tile(g.x, g.y) {
+            return PatternKind::Tunnel;
+        }
+        if self.cur_ghost_et > 0 && g.frightened {
+            return PatternKind::Fright;
         }
         if index == 0 && !self.state.elroy_suspended {
-            if self.state.elroy2 {
-                return self.params.elroy2_speed;
+            if self.cur_elroy2 {
+                return PatternKind::Elroy2;
             }
-            if self.state.elroy1 {
-                return self.params.elroy1_speed;
+            if self.cur_elroy1 {
+                return PatternKind::Elroy1;
             }
         }
-        self.params.ghost_speed
+        PatternKind::Normal
     }
 
-    fn ghost_house_step(&mut self, index: usize, pixels: u16) {
-        let ghost_house = self.board.ghost_house.clone();
-        let exit_x = (ghost_house.exit[0] as i16 - self.board.tile_x_offset) * 8 as i16;
-        let exit_y = self
-            .board
-            .pixel_at_tile(ghost_house.exit[0], ghost_house.exit[1])
-            .1;
-        let mid_row = ((ghost_house.min[1] as u16 + ghost_house.max[1] as u16) / 2) as u16;
-        let center_y = self.board.pixel_at_tile(ghost_house.min[0], mid_row).1;
-        let mut remaining = pixels;
-        while remaining > 0 {
-            if !self.state.ghosts[index].in_house {
-                break;
+    fn ghost_tick(&mut self, index: usize, _slot: usize) {
+        if self.state.ghosts[index].pending_eyes {
+            return;
+        }
+        if self.state.ghosts[index].status != GhostStatus::Alive {
+            self.eyes_tick(index);
+            return;
+        }
+        if self.state.ghosts[index].in_house {
+            return;
+        }
+        if self.state.ghosts[index].just_exited {
+            return;
+        }
+        let pat = self.active_pattern(index);
+        let word = match pat {
+            PatternKind::Normal => self.state.ghosts[index].normal_pattern,
+            PatternKind::Fright => self.state.ghosts[index].fright_pattern,
+            PatternKind::Tunnel => self.state.ghosts[index].tunnel_pattern,
+            PatternKind::Elroy1 => self.state.ghosts[index].elroy1_pattern,
+            PatternKind::Elroy2 => self.state.ghosts[index].elroy2_pattern,
+        };
+        let bit = (word >> 15) & 1;
+        let rotated = word.rotate_left(1);
+        match pat {
+            PatternKind::Normal => self.state.ghosts[index].normal_pattern = rotated,
+            PatternKind::Fright => self.state.ghosts[index].fright_pattern = rotated,
+            PatternKind::Tunnel => self.state.ghosts[index].tunnel_pattern = rotated,
+            PatternKind::Elroy1 => self.state.ghosts[index].elroy1_pattern = rotated,
+            PatternKind::Elroy2 => self.state.ghosts[index].elroy2_pattern = rotated,
+        }
+        if bit == 1 {
+            self.ghost_move_one_pixel(index);
+        }
+    }
+
+    fn house_move(&mut self) {
+        let exit_x = self.ghost_exit_x();
+        let exit_y = self.ghost_exit_y();
+        let center_y = self.house_center_y();
+        let wrap = self.wrap_width_for_house();
+        for index in 0..4 {
+            let g = &self.state.ghosts[index];
+            if !g.in_house || g.status != GhostStatus::Alive {
+                continue;
             }
-            let (gx, gy) = (self.state.ghosts[index].x, self.state.ghosts[index].y);
-            if gx as i32 != exit_x as i32 {
-                let dir = if (gx as i32) < exit_x as i32 {
-                    Direction::Left
-                } else {
-                    Direction::Right
+            let raw = g.house_phase as i32 + 8;
+            let m = raw / 16;
+            self.state.ghosts[index].house_phase = (raw % 16) as u8;
+            if m <= 0 {
+                continue;
+            }
+            let released = self.state.ghosts[index].released;
+            if !released {
+                let top = center_y - 4;
+                let bottom = center_y + 4;
+                let (mut dir, gx, gy) = {
+                    let g = &self.state.ghosts[index];
+                    (g.dir, g.x, g.y)
                 };
-                let (nx, ny) = self.move_pixel(gx, gy, dir, false);
+                if dir == Direction::Down {
+                    if gy as i32 >= bottom {
+                        dir = Direction::Up;
+                    }
+                } else if gy as i32 <= top {
+                    dir = Direction::Down;
+                }
+                let (dx, dy) = delta(dir);
+                let nx = (gx as i32 + dx).clamp(0, wrap - 1) as u16;
+                let ny = (gy as i32 + dy).clamp(0, 255) as u16;
+                let tile = if Self::is_tile_center(nx, ny) {
+                    let t = self.tile_at(nx, ny);
+                    Some([t.0, t.1])
+                } else {
+                    None
+                };
                 let g = &mut self.state.ghosts[index];
                 g.dir = dir;
                 g.x = nx;
                 g.y = ny;
-            } else if gy as i32 > exit_y as i32 {
-                let (nx, ny) = self.move_pixel(gx, gy, Direction::Up, false);
-                let g = &mut self.state.ghosts[index];
-                g.dir = Direction::Up;
-                g.x = nx;
-                g.y = ny;
-                if ny <= exit_y {
+                if let Some(t) = tile {
+                    g.tile = t;
+                }
+            } else {
+                let gx = self.state.ghosts[index].x;
+                let gy = self.state.ghosts[index].y;
+                if gx as i32 != exit_x {
+                    let dir = if (gx as i32) < exit_x {
+                        Direction::Left
+                    } else {
+                        Direction::Right
+                    };
+                    let (dx, _) = delta(dir);
+                    let nx = (gx as i32 + dx).clamp(0, wrap - 1) as u16;
+                    let tile = if Self::is_tile_center(nx, gy) {
+                        let t = self.tile_at(nx, gy);
+                        Some([t.0, t.1])
+                    } else {
+                        None
+                    };
+                    let g = &mut self.state.ghosts[index];
+                    g.dir = dir;
+                    g.x = nx;
+                    if let Some(t) = tile {
+                        g.tile = t;
+                    }
+                } else if gy as i32 > exit_y {
+                    let ny = (gy as i32 - 1).max(0) as u16;
+                    let tile = if Self::is_tile_center(gx, ny) {
+                        let t = self.tile_at(gx, ny);
+                        Some([t.0, t.1])
+                    } else {
+                        None
+                    };
+                    let mut exited = false;
+                    {
+                        let g = &mut self.state.ghosts[index];
+                        g.dir = Direction::Up;
+                        g.y = ny;
+                        if let Some(t) = tile {
+                            g.tile = t;
+                        }
+                        if g.y as i32 <= exit_y {
+                            g.x = exit_x as u16;
+                            g.y = exit_y as u16;
+                            exited = true;
+                        }
+                    }
+                    if exited {
+                        let t = self.tile_at(exit_x as u16, exit_y as u16);
+                        let g = &mut self.state.ghosts[index];
+                        g.tile = [t.0, t.1];
+                        g.in_house = false;
+                        g.status = GhostStatus::Alive;
+                        g.dir = Direction::Left;
+                        g.planned_dir = None;
+                        g.just_exited = true;
+                    }
+                } else {
+                    let g = &mut self.state.ghosts[index];
+                    g.x = exit_x as u16;
+                    g.y = exit_y as u16;
                     g.in_house = false;
                     g.status = GhostStatus::Alive;
                     g.dir = Direction::Left;
-                    g.x = exit_x as u16;
-                    g.y = exit_y;
-                    g.speed_units = 0;
-                    g.speed_phase = 0;
-                    break;
+                    g.planned_dir = None;
+                    g.just_exited = true;
                 }
-            } else {
-                // Reached the exit tile above the door.
-                let g = &mut self.state.ghosts[index];
-                g.in_house = false;
-                g.status = GhostStatus::Alive;
-                g.dir = Direction::Left;
-                g.x = exit_x as u16;
-                g.y = exit_y;
-                g.speed_units = 0;
-                g.speed_phase = 0;
-                break;
-            }
-            let _ = center_y;
-            remaining -= 1;
-        }
-    }
-
-    fn ghost_maze_step(&mut self, index: usize, pixels: u16, allow_house: bool, clamp_slow: bool) {
-        let mut remaining = pixels;
-        while remaining > 0 {
-            let (x, y) = {
-                let g = &self.state.ghosts[index];
-                (g.x, g.y)
-            };
-            if Self::is_tile_center(x, y) {
-                let (col, row) = self.tile_at(x, y);
-                let mut dir = self.state.ghosts[index].dir;
-                if self.state.ghost_reverse[index] {
-                    let rev = opposite(dir);
-                    let (dc, dr) = delta(rev);
-                    let mut nc = col as i32 + dc;
-                    let nr = row as i32 + dr;
-                    if let Some(tunnel) = &self.board.tunnel {
-                        if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                            let w = self.board.width as i32;
-                            nc = ((nc % w) + w) % w;
-                        }
-                    }
-                    if self.ghost_walkable(nc as i16, nr as i16, allow_house) {
-                        dir = rev;
-                        self.state.ghost_reverse[index] = false;
-                        self.state.ghosts[index].planned_dir = None;
-                    } else {
-                        self.state.ghost_reverse[index] = false;
-                        dir = self.ghost_choose_dir(index, col, row);
-                    }
-                } else if let Some(planned) = self.state.ghosts[index].planned_dir.take() {
-                    let (dc, dr) = delta(planned);
-                    let mut nc = col as i32 + dc;
-                    let nr = row as i32 + dr;
-                    if let Some(tunnel) = &self.board.tunnel {
-                        if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                            let w = self.board.width as i32;
-                            nc = ((nc % w) + w) % w;
-                        }
-                    }
-                    if planned != opposite(self.state.ghosts[index].dir)
-                        && self.ghost_walkable(nc as i16, nr as i16, allow_house)
-                    {
-                        dir = planned;
-                    } else {
-                        dir = self.ghost_choose_dir(index, col, row);
-                    }
-                } else {
-                    dir = self.ghost_choose_dir(index, col, row);
-                }
-                self.state.ghosts[index].dir = dir;
-                let (dc, dr) = delta(dir);
-                let mut nc = col as i32 + dc;
-                let nr = row as i32 + dr;
-                if let Some(tunnel) = &self.board.tunnel {
-                    if nr == tunnel.row as i32 && (nc < 0 || nc >= self.board.width as i32) {
-                        let w = self.board.width as i32;
-                        nc = ((nc % w) + w) % w;
-                    }
-                }
-                if self.ghost_walkable(nc as i16, nr as i16, allow_house) {
-                    let saved_dir = self.state.ghosts[index].dir;
-                    self.state.ghosts[index].dir = dir;
-                    let planned = self.ghost_choose_dir(index, nc as i16, nr as i16);
-                    self.state.ghosts[index].planned_dir = Some(planned);
-                    self.state.ghosts[index].dir = saved_dir;
-                }
-            }
-            let ghost = &self.state.ghosts[index];
-            let dir = ghost.dir;
-            let tunnel_wrap = self.board.tunnel.is_some();
-            let (nx, ny) = self.move_pixel(ghost.x, ghost.y, dir, tunnel_wrap);
-            self.state.ghosts[index].x = nx;
-            self.state.ghosts[index].y = ny;
-            if clamp_slow && self.ghost_tunnel_slow(nx, ny) {
-                break;
-            }
-            remaining -= 1;
-        }
-    }
-
-    fn step_ghosts(&mut self, _events: &mut Vec<Event>, elroy_changed: bool) {
-        let freeze_frame = self.state.ghost_freeze > 0;
-        if freeze_frame {
-            self.state.ghost_freeze -= 1;
-        }
-        for index in 0..4 {
-            let skip_freeze =
-                freeze_frame && (elroy_changed || self.state.ghosts[index].normal_s == 3);
-            let blinky_elroy_freeze = freeze_frame && elroy_changed && index == 0;
-            let apply_freeze = freeze_frame && !skip_freeze && !blinky_elroy_freeze;
-            let mut freeze_phase = [0u8; 4];
-            if apply_freeze || blinky_elroy_freeze {
-                freeze_phase[index] = self.state.ghosts[index].normal_phase;
-                if !blinky_elroy_freeze {
-                    self.ghost_shift_s(index, 2);
-                }
-            }
-            let in_house = self.state.ghosts[index].in_house;
-            let status = self.state.ghosts[index].status;
-            let normal_units = self.ghost_normal_units(index);
-            let mut slow_active = self.state.ghosts[index].slow_remaining > 0;
-            let in_slow_zone =
-                self.ghost_tunnel_slow(self.state.ghosts[index].x, self.state.ghosts[index].y);
-            if !in_slow_zone {
-                self.state.ghosts[index].slow_cooldown = false;
-            }
-            if !apply_freeze
-                && !blinky_elroy_freeze
-                && !in_house
-                && status == GhostStatus::Alive
-                && !slow_active
-                && !self.state.ghosts[index].slow_cooldown
-                && in_slow_zone
-            {
-                let np_before = self.state.ghosts[index].normal_phase;
-                let entry_phase = (np_before as i32 - normal_units as i32).rem_euclid(16);
-                let p0 = if entry_phase <= 1 { 0 } else { 4 };
-                if !self.state.ghosts[index].tunnel_shifted {
-                    self.ghost_shift_s(index, 3);
-                    self.state.ghosts[index].tunnel_shifted = true;
-                }
-                let ghost = &mut self.state.ghosts[index];
-                ghost.slow_remaining = 63;
-                ghost.speed_phase = p0;
-                ghost.speed_units = 10;
-                slow_active = true;
-            }
-            let units = if apply_freeze {
-                self.state.ghosts[index].speed_units
-            } else {
-                self.ghost_speed_percent(index, slow_active) / 5
-            };
-            let use_normal = !in_house
-                && status == GhostStatus::Alive
-                && !slow_active
-                && !self.state.ghosts[index].frightened;
-            let (phase, phase_units) = if blinky_elroy_freeze {
-                (freeze_phase[index], normal_units)
-            } else if apply_freeze {
-                if use_normal {
-                    (freeze_phase[index], normal_units)
-                } else {
-                    (self.state.ghosts[index].speed_phase, units)
-                }
-            } else if use_normal {
-                (self.state.ghosts[index].normal_phase, normal_units)
-            } else if slow_active {
-                (self.state.ghosts[index].speed_phase, 10)
-            } else {
-                {
-                    let ghost = &mut self.state.ghosts[index];
-                    if ghost.speed_units != units {
-                        ghost.speed_units = units;
-                        ghost.speed_phase = default_speed_phase(units);
-                    }
-                }
-                (self.state.ghosts[index].speed_phase, units)
-            };
-            let raw = phase as u16 + phase_units as u16;
-            let m = if apply_freeze || blinky_elroy_freeze {
-                (raw / 16).saturating_sub(1) as u16
-            } else {
-                (raw / 16) as u16
-            };
-            let rn = (raw % 16) as u8;
-            if in_house || status == GhostStatus::LeavingHouse {
-                self.ghost_house_step(index, m);
-            } else {
-                let allow_house =
-                    status == GhostStatus::Eyes || status == GhostStatus::EnteringHouse;
-                if status == GhostStatus::EnteringHouse {
-                    let ghost_house = self.board.ghost_house.clone();
-                    let exit_x = (ghost_house.exit[0] as i16 - self.board.tile_x_offset) * 8;
-                    let mid_row =
-                        ((ghost_house.min[1] as u16 + ghost_house.max[1] as u16) / 2) as u16;
-                    let center_y = self.board.pixel_at_tile(ghost_house.min[0], mid_row).1;
-                    let mut remaining = m;
-                    while remaining > 0 {
-                        let gy = self.state.ghosts[index].y;
-                        self.state.ghosts[index].x = exit_x as u16;
-                        if gy < center_y {
-                            let (nx, ny) =
-                                self.move_pixel(exit_x as u16, gy, Direction::Down, false);
-                            let g = &mut self.state.ghosts[index];
-                            g.dir = Direction::Down;
-                            g.x = nx;
-                            g.y = ny;
-                        } else {
-                            let g = &mut self.state.ghosts[index];
-                            g.status = GhostStatus::LeavingHouse;
-                            g.in_house = true;
-                            g.frightened = false;
-                            g.speed_units = 8;
-                            g.speed_phase = 8;
-                            break;
-                        }
-                        remaining -= 1;
-                    }
-                } else {
-                    let clamp_slow = !apply_freeze
-                        && !blinky_elroy_freeze
-                        && !slow_active
-                        && status == GhostStatus::Alive
-                        && !self.state.ghosts[index].frightened;
-                    self.ghost_maze_step(index, m, allow_house, clamp_slow);
-                    let status = self.state.ghosts[index].status;
-                    if status == GhostStatus::Eyes {
-                        let exit = self.board.ghost_house.exit;
-                        let (col, row) =
-                            self.tile_at(self.state.ghosts[index].x, self.state.ghosts[index].y);
-                        if col == exit[0] as i16 && row == exit[1] as i16 {
-                            self.state.ghosts[index].status = GhostStatus::EnteringHouse;
-                        }
-                    }
-                }
-            }
-            if apply_freeze {
-                let ghost = &mut self.state.ghosts[index];
-                let np = ghost.normal_phase as u16 + normal_units as u16;
-                ghost.normal_phase = (np % 16) as u8;
-                let sp = ghost.speed_phase as u16 + ghost.speed_units as u16;
-                ghost.speed_phase = (sp % 16) as u8;
-                ghost.normal_units = normal_units;
-            } else if blinky_elroy_freeze {
-                let ghost = &mut self.state.ghosts[index];
-                let p = freeze_phase[index].wrapping_sub(1);
-                ghost.normal_phase = p;
-                ghost.speed_phase = p;
-                ghost.speed_units = normal_units;
-                ghost.normal_units = normal_units;
-            } else if use_normal {
-                if skip_freeze {
-                    self.state.ghosts[index].normal_phase = rn;
-                    self.ghost_shift_s(index, 2);
-                    let g = &mut self.state.ghosts[index];
-                    let p = g.normal_phase;
-                    g.speed_units = normal_units;
-                    g.speed_phase = p;
-                    g.normal_units = normal_units;
-                } else {
-                    self.state.ghosts[index].normal_phase = rn;
-                    self.state.ghosts[index].speed_units = normal_units;
-                    self.state.ghosts[index].speed_phase = rn;
-                    self.state.ghosts[index].normal_units = normal_units;
-                }
-            } else if slow_active {
-                self.state.ghosts[index].speed_phase = rn;
-                let stored_units = (self.params.ghost_speed / 5) as u8;
-                let np = self.state.ghosts[index].normal_phase as u16 + stored_units as u16;
-                self.state.ghosts[index].normal_phase = (np % 16) as u8;
-                let ghost = &mut self.state.ghosts[index];
-                ghost.slow_remaining = ghost.slow_remaining.saturating_sub(1);
-                if ghost.slow_remaining == 0 {
-                    ghost.speed_units = normal_units;
-                    ghost.slow_cooldown = true;
-                }
-            } else {
-                self.state.ghosts[index].speed_phase = rn;
-                let np = self.state.ghosts[index].normal_phase as u16 + normal_units as u16;
-                self.state.ghosts[index].normal_phase = (np % 16) as u8;
-                self.state.ghosts[index].normal_units = normal_units;
             }
         }
     }
 
-    fn ghost_normal_units(&self, index: usize) -> u8 {
-        let ghost = &self.state.ghosts[index];
-        if index == 0 && !self.state.elroy_suspended && !ghost.in_house {
-            if self.state.elroy2 {
-                return self.params.elroy2_speed / 5;
-            }
-            if self.state.elroy1 {
-                return self.params.elroy1_speed / 5;
-            }
-        }
-        self.params.ghost_speed / 5
+    fn wrap_width_for_house(&self) -> i32 {
+        self.wrap_width()
     }
 
-    fn ghost_shift_s(&mut self, index: usize, delta: i32) {
+    fn eat_ghost(&mut self, index: usize, slot: usize, events: &mut Vec<Event>) {
+        let points = 200u32 << self.state.ghosts_eaten.min(3);
+        self.state.score = self.state.score.saturating_add(points);
+        self.state.ghosts_eaten = self.state.ghosts_eaten.saturating_add(1);
+        events.push(Event::GhostEaten { index });
         let g = &mut self.state.ghosts[index];
-        let old = g.normal_s as i32;
-        let new = ((old + delta).rem_euclid(5)) as u8;
-        let ds = new as i32 - old;
-        g.normal_s = new;
-        let step = ((self.params.ghost_speed / 5) % 16) as i32;
-        g.normal_phase = ((g.normal_phase as i32 + step * ds).rem_euclid(16)) as u8;
+        g.pending_eyes = true;
+        g.planned_dir = None;
+        g.fright_candidate = None;
+        let frame = self.state.frame;
+        let gclear = frame + ((5 - frame % 6) % 6) + 54;
+        self.state.freeze_ticks = (2 * (gclear - frame) + if slot == 0 { 1 } else { 0 }) as u32;
+    }
+
+    fn find_collision(&self, px: u16, py: u16) -> Option<i32> {
+        let (pc, pr) = self.tile_at(px, py);
+        for (index, g) in self.state.ghosts.iter().enumerate() {
+            if g.pending_eyes || g.status != GhostStatus::Alive || g.in_house {
+                continue;
+            }
+            let (gc, gr) = self.tile_at(g.x, g.y);
+            if gc == pc && gr == pr {
+                if g.frightened && self.state.energizer_timer > 0 {
+                    return Some(index as i32);
+                }
+                return Some(-1);
+            }
+        }
+        None
     }
 
     fn reset_after_death(&mut self) {
-        let ghost_house = self.board.ghost_house.clone();
-        let exit_x = (ghost_house.exit[0] as i16 - self.board.tile_x_offset) * 8;
-        let pac_units = self.params.pacman_speed / 5;
+        let board = self.board.clone();
+        let params = self.params.clone();
+        let ghost_house = board.ghost_house.clone();
+        let exit_x = (ghost_house.exit[0] as i16 - board.tile_x_offset) * 8;
+        let p_units = params.pacman_speed / 5;
+        let pn = pattern_word(p_units, pacman_normal_phase(p_units));
+        let pf_units = if params.pacman_fright_speed > 0 {
+            params.pacman_fright_speed / 5
+        } else {
+            p_units
+        };
+        let pf = pattern_word(pf_units, pacman_fright_phase(pf_units));
         self.state.pacman = PacmanState {
-            x: self.board.pacman_start[0],
-            y: self.board.pacman_start[1],
+            x: board.pacman_start[0],
+            y: board.pacman_start[1],
             dir: Some(Direction::Left),
             desired: None,
-            speed_phase: default_speed_phase(pac_units),
+            speed_phase: 0,
             pause_frames: 0,
             corner_from: None,
             phase_hold: false,
             pause_advances: false,
+            normal_pattern: pn,
+            fright_pattern: pf,
         };
+        let limits = [
+            0u16,
+            params.pinky_dot_limit,
+            params.inky_dot_limit,
+            params.clyde_dot_limit,
+        ];
         for index in 0..4 {
-            let x = self.board.ghost_starts[index][0];
-            let y = self.board.ghost_starts[index][1];
-            let (col, row) = self.board.tile_at_pixel(x, y);
+            let x = board.ghost_starts[index][0];
+            let y = board.ghost_starts[index][1];
+            let (col, row) = board.tile_at_pixel(x, y);
             let in_house = col >= ghost_house.min[0] as i16
                 && col <= ghost_house.max[0] as i16
                 && row >= ghost_house.min[1] as i16
                 && row <= ghost_house.max[1] as i16;
+            let released = if in_house { limits[index] == 0 } else { true };
             let g = &mut self.state.ghosts[index];
             g.x = x;
             g.y = y;
             g.in_house = in_house;
+            g.released = released;
             g.status = GhostStatus::Alive;
             g.frightened = false;
             g.planned_dir = None;
-            g.normal_units = self.params.ghost_speed / 5;
-            g.normal_phase = default_speed_phase(g.normal_units);
-            g.normal_s = if g.normal_units == 19 { 2 } else { 0 };
-            g.in_tunnel = false;
-            g.tunnel_edge = false;
-            g.slow_remaining = 0;
-            g.tunnel_shifted = false;
-            g.slow_cooldown = false;
-            if in_house {
-                g.speed_units = 8;
-                g.speed_phase = 8;
+            g.fright_candidate = None;
+            g.pending_eyes = false;
+            g.just_exited = false;
+            g.house_phase = 8;
+            g.tile = [col, row];
+            let g_units = params.ghost_speed / 5;
+            g.normal_pattern = pattern_word(g_units, ghost_normal_phase(g_units, index == 0));
+            if in_house && released {
                 if x as i32 != exit_x as i32 {
                     g.dir = if (x as i32) < exit_x as i32 {
                         Direction::Left
@@ -1284,112 +1560,62 @@ impl Sim {
                 } else {
                     g.dir = Direction::Up;
                 }
+            } else if in_house {
+                g.dir = Direction::Up;
             } else {
-                g.speed_units = self.params.ghost_speed / 5;
-                g.speed_phase = default_speed_phase(g.speed_units);
                 g.dir = Direction::Left;
             }
         }
-        self.state.mode_timer = 0;
+        self.state.mode_timer = 1;
         self.state.energizer_timer = 0;
         self.state.ghosts_eaten = 0;
         self.state.phase = ModePhase::Scatter;
         self.state.release.died_in_level = true;
         self.state.release.global_dot_counter = 0;
-        self.state.release.home_timer = 0;
+        self.state.release.home_timer = 1;
         self.state.elroy_suspended = true;
         self.state.elroy1 = false;
         self.state.elroy2 = false;
         self.state.ghost_reverse = [false; 4];
         self.state.ghost_freeze = 0;
-    }
-
-    fn check_collisions(&mut self, events: &mut Vec<Event>) {
-        if self.state.done {
-            return;
-        }
-        let (pcol, prow) = self.tile_at(self.state.pacman.x, self.state.pacman.y);
-        for index in 0..4 {
-            let ghost = &self.state.ghosts[index];
-            if ghost.status != GhostStatus::Alive || ghost.in_house {
-                continue;
-            }
-            let (gcol, grow) = self.tile_at(ghost.x, ghost.y);
-            if gcol != pcol || grow != prow {
-                continue;
-            }
-            if ghost.frightened {
-                let points = 200u32 << self.state.ghosts_eaten.min(3);
-                self.state.score = self.state.score.saturating_add(points);
-                self.state.ghosts_eaten = self.state.ghosts_eaten.saturating_add(1);
-                let old_score = self.state.score - points;
-                if old_score < 10_000
-                    && self.state.score >= 10_000
-                    && !self.state.extra_life_awarded
-                {
-                    self.state.lives = self.state.lives.saturating_add(1);
-                    self.state.extra_life_awarded = true;
-                }
-                events.push(Event::GhostEaten { index });
-                let g = &mut self.state.ghosts[index];
-                g.status = GhostStatus::Eyes;
-                g.planned_dir = None;
-                g.in_house = false;
-            } else {
-                events.push(Event::PacmanDied);
-                self.state.lives = self.state.lives.saturating_sub(1);
-                if self.state.lives == 0 {
-                    self.state.done = true;
-                } else {
-                    self.reset_after_death();
-                }
-                return;
-            }
-        }
+        self.state.freeze_ticks = 0;
     }
 
     /// Advance one frame.
-    pub fn step_frame(&mut self, action: Action) -> StepResult {
+    pub fn step_frame_impl(&mut self, action: Action) -> StepResult {
         if self.state.done {
             return StepResult::empty(true);
         }
         let mut events = Vec::new();
         self.state.frame += 1;
+        self.zero_fright_event = false;
 
-        // Fright timer counts down by two per frame, matching the game RAM.
-        if self.state.energizer_timer > 0 {
-            self.state.energizer_timer = self.state.energizer_timer.saturating_sub(2);
-            if self.state.energizer_timer == 0 {
-                for ghost in &mut self.state.ghosts {
-                    ghost.frightened = false;
+        // Frame-start buffered direction handling.
+        if let Some(desired) = self.state.pacman.desired {
+            let current = self.state.pacman.dir;
+            if current.is_none() {
+                if self.can_pacman_move(self.state.pacman.x, self.state.pacman.y, desired) {
+                    self.state.pacman.dir = Some(desired);
                 }
-                self.state.ghosts_eaten = 0;
-            }
-        }
-        if self.state.energizer_timer == 0 {
-            let old_phase = self.state.phase;
-            self.state.mode_timer = self.state.mode_timer.saturating_add(1);
-            let (phase, _) = self.params.phase_at(self.state.mode_timer);
-            if phase != old_phase {
-                self.state.phase = phase;
-                for index in 0..4 {
-                    let ghost = &self.state.ghosts[index];
-                    if ghost.status == GhostStatus::Alive && !ghost.in_house {
-                        self.state.ghost_reverse[index] = true;
-                    }
+            } else if current == Some(opposite(desired)) {
+                if self.can_pacman_move(self.state.pacman.x, self.state.pacman.y, desired) {
+                    // Reversing while cornering keeps the old axis adjustment.
+                    self.state.pacman.dir = Some(desired);
                 }
+            } else if current != Some(desired) {
+                self.pacman_try_turn_inner(desired);
             }
         }
 
-        // No-dot release timer runs every frame unless a dot resets it.
+        // No-dot release timer.
         let home_limit = self.params.home_timer_frames;
         if home_limit > 0 {
             self.state.release.home_timer = self.state.release.home_timer.saturating_add(1);
             if self.state.release.home_timer >= home_limit {
                 self.state.release.home_timer = 0;
                 let waiting = (1..4).find(|&i| {
-                    self.state.ghosts[i].in_house
-                        && self.state.ghosts[i].status == GhostStatus::Alive
+                    let g = &self.state.ghosts[i];
+                    g.in_house && g.status == GhostStatus::Alive && !g.released
                 });
                 if let Some(index) = waiting {
                     self.begin_leaving_house(index);
@@ -1397,13 +1623,216 @@ impl Sim {
             }
         }
 
-        let old_elroy1 = self.state.elroy1;
-        let old_elroy2 = self.state.elroy2;
-        let _energizer = self.step_pacman(action, &mut events);
-        self.update_elroy_flags();
-        let elroy_changed = self.state.elroy1 != old_elroy1 || self.state.elroy2 != old_elroy2;
-        self.step_ghosts(&mut events, elroy_changed);
-        self.check_collisions(&mut events);
+        let frozen_pre = self.state.freeze_ticks.min(2) as usize;
+        let mut start_collision = false;
+        let mut death_reset = false;
+        if frozen_pre == 0 {
+            let px = self.state.pacman.x;
+            let py = self.state.pacman.y;
+            if let Some(ci) = self.find_collision(px, py) {
+                if ci >= 0 {
+                    self.eat_ghost(ci as usize, 0, &mut events);
+                } else {
+                    events.push(Event::PacmanDied);
+                    self.state.lives = self.state.lives.saturating_sub(1);
+                    if self.state.lives == 0 {
+                        self.state.done = true;
+                    } else {
+                        death_reset = true;
+                    }
+                }
+                start_collision = true;
+            }
+        }
+
+        let mut p_snaps: [Option<PacSnapshot>; 2] = [None, None];
+        let mut et_dec = [false, false];
+        let mut ghost_et = [self.state.energizer_timer; 2];
+        let mut elroy_snap = [
+            (self.state.elroy1, self.state.elroy2),
+            (self.state.elroy1, self.state.elroy2),
+        ];
+        let mut events_slots: Vec<(usize, u16)> = Vec::new();
+        let mut p_processed = [false, false];
+
+        if !start_collision {
+            for slot in 0..2usize {
+                if slot < frozen_pre {
+                    continue;
+                }
+                p_processed[slot] = true;
+                p_snaps[slot] = Some(self.snapshot_p(events.len()));
+                if self.state.pacman.pause_frames > 0 {
+                    self.state.pacman.pause_frames -= 1;
+                } else {
+                    let fright = self.state.energizer_timer > 0;
+                    let word = if fright {
+                        self.state.pacman.fright_pattern
+                    } else {
+                        self.state.pacman.normal_pattern
+                    };
+                    let bit = (word >> 15) & 1;
+                    let rotated = word.rotate_left(1);
+                    if fright {
+                        self.state.pacman.fright_pattern = rotated;
+                    } else {
+                        self.state.pacman.normal_pattern = rotated;
+                    }
+                    if bit == 1 {
+                        if let Some(desired) = self.state.pacman.desired {
+                            if let Some(current) = self.state.pacman.dir {
+                                if desired != current && self.state.pacman.corner_from.is_none() {
+                                    if desired == opposite(current) {
+                                        if self.can_pacman_move(
+                                            self.state.pacman.x,
+                                            self.state.pacman.y,
+                                            desired,
+                                        ) {
+                                            self.state.pacman.dir = Some(desired);
+                                        }
+                                    } else {
+                                        self.pacman_try_turn_inner(desired);
+                                    }
+                                }
+                            }
+                        }
+                        let (moved, en, ate) = self.pacman_move_pixel(&mut events);
+                        if moved && (en || ate) {
+                            self.state.pacman.pause_frames = if en { 7 } else { 2 };
+                            if en {
+                                let ff = self.params.fright_frames;
+                                events_slots.push((slot, ff));
+                                if ff == 0 {
+                                    self.zero_fright_event = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                ghost_et[slot] = self.state.energizer_timer;
+                elroy_snap[slot] = (self.state.elroy1, self.state.elroy2);
+                if self.state.energizer_timer > 0 {
+                    self.state.energizer_timer -= 1;
+                    et_dec[slot] = true;
+                }
+            }
+        }
+        self.ghost_et_arr = ghost_et;
+
+        if !start_collision && frozen_pre <= 1 {
+            self.house_move();
+        }
+
+        let mut applied_events = [false; 2];
+        let mut frozen_slots = [false, false];
+        for slot in 0..2usize {
+            self.cur_slot = slot;
+            for (idx, &(ev_slot, ff)) in events_slots.iter().enumerate() {
+                if ev_slot <= slot && !applied_events[idx] {
+                    applied_events[idx] = true;
+                    for index in 0..4 {
+                        if self.state.ghosts[index].status == GhostStatus::Alive && ff > 0 {
+                            self.state.ghosts[index].frightened = true;
+                        }
+                        self.state.ghost_reverse[index] = true;
+                    }
+                }
+            }
+            if self.state.freeze_ticks > 0 {
+                for index in 0..4 {
+                    if self.state.ghosts[index].pending_eyes {
+                        continue;
+                    }
+                    if self.state.ghosts[index].status == GhostStatus::Eyes {
+                        self.ghost_move_one_pixel(index);
+                    }
+                }
+                self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
+                frozen_slots[slot] = true;
+                continue;
+            }
+            if start_collision {
+                frozen_slots[slot] = true;
+                continue;
+            }
+            for index in 0..4 {
+                if self.state.ghosts[index].pending_eyes {
+                    self.state.ghosts[index].pending_eyes = false;
+                    self.state.ghosts[index].status = GhostStatus::Eyes;
+                    self.state.ghosts[index].planned_dir = None;
+                }
+            }
+            if slot == 1 {
+                let (cpx, cpy) = if p_processed[1] {
+                    p_snaps[1]
+                        .as_ref()
+                        .map(|s| (s.pacman.x, s.pacman.y))
+                        .unwrap_or((self.state.pacman.x, self.state.pacman.y))
+                } else {
+                    (self.state.pacman.x, self.state.pacman.y)
+                };
+                if let Some(ci) = self.find_collision(cpx, cpy) {
+                    if p_processed[1] {
+                        if let Some(snap) = p_snaps[1].clone() {
+                            self.restore_p(&snap, &mut events);
+                        }
+                        p_processed[1] = false;
+                        et_dec[1] = false;
+                    }
+                    if ci >= 0 {
+                        self.eat_ghost(ci as usize, slot, &mut events);
+                        self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
+                    } else {
+                        events.push(Event::PacmanDied);
+                        self.state.lives = self.state.lives.saturating_sub(1);
+                        if self.state.lives == 0 {
+                            self.state.done = true;
+                        } else {
+                            death_reset = true;
+                        }
+                        self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
+                    }
+                    frozen_slots[slot] = true;
+                    continue;
+                }
+            }
+            self.cur_ghost_et = ghost_et[slot];
+            self.cur_elroy1 = elroy_snap[slot].0;
+            self.cur_elroy2 = elroy_snap[slot].1;
+            self.force_fright_slot = self.zero_fright_event && slot == 1;
+            for index in 0..4 {
+                self.ghost_tick(index, slot);
+            }
+        }
+
+        for slot in 0..2usize {
+            if frozen_slots[slot] && p_processed[slot] && et_dec[slot] {
+                self.state.energizer_timer = self.state.energizer_timer.saturating_add(1);
+            }
+        }
+        if self.state.energizer_timer == 0 {
+            for ghost in &mut self.state.ghosts {
+                ghost.frightened = false;
+            }
+            self.state.ghosts_eaten = 0;
+        }
+        if self.state.energizer_timer == 0 {
+            self.state.mode_timer = self.state.mode_timer.saturating_add(1);
+            let (phase, _) = self.params.phase_at(self.state.mode_timer);
+            if phase != self.state.phase {
+                self.state.phase = phase;
+                for index in 0..4 {
+                    self.state.ghost_reverse[index] = true;
+                }
+            }
+        }
+        for ghost in &mut self.state.ghosts {
+            ghost.just_exited = false;
+        }
+        self.state.pacman.desired = action.direction();
+        if death_reset {
+            self.reset_after_death();
+        }
         StepResult {
             events,
             done: self.state.done,
@@ -1415,7 +1844,7 @@ impl Sim {
         let mut events = Vec::new();
         let mut done = self.state.done;
         for _ in 0..frames {
-            let result = self.step_frame(action);
+            let result = self.step_frame_impl(action);
             events.extend(result.events);
             done = result.done;
             if done {
@@ -1423,6 +1852,10 @@ impl Sim {
             }
         }
         StepResult { events, done }
+    }
+
+    pub fn step_frame(&mut self, action: Action) -> StepResult {
+        self.step_frame_impl(action)
     }
 
     pub fn to_state_json(&self) -> Result<String, String> {
@@ -1436,255 +1869,256 @@ impl Sim {
     }
 }
 
+// Keep the old public helper name used by some callers/tests.
+impl LevelParams {
+    fn pacman_speed_units(&self) -> u8 {
+        self.pacman_speed / 5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{Board, GhostHouse, Tile, Tunnel};
+    use crate::board::{GhostHouse, Tunnel};
 
-    fn test_board() -> Board {
-        // Cross-shaped board with the centre at tile (5, 5).
-        let mut tiles = vec![Tile::Wall; 12 * 10];
-        for c in 0..12 {
-            tiles[5 * 12 + c] = Tile::Floor;
-        }
-        for r in 0..10 {
-            tiles[r * 12 + 5] = Tile::Floor;
-        }
+    fn floor_board(width: u16, height: u16) -> Board {
         Board {
-            width: 12,
-            height: 10,
-            tiles,
+            width,
+            height,
+            tiles: vec![Tile::Floor; width as usize * height as usize],
             tile_x_offset: 0,
             tile_y_offset: 0,
             pacman_start: [44, 44],
-            ghost_starts: [[44, 4], [4, 4], [84, 4], [84, 76]],
+            ghost_starts: [[4, 4], [12, 4], [20, 4], [28, 4]],
             ghost_house: GhostHouse {
-                door: [11, 9],
-                exit: [11, 8],
-                min: [10, 8],
-                max: [11, 9],
+                door: [0, 4],
+                exit: [0, 0],
+                min: [0, 4],
+                max: [1, 4],
             },
             tunnel: None,
             no_up_tiles: Vec::new(),
-            scatter_targets: [[0, 0], [11, 0], [0, 9], [11, 9]],
+            scatter_targets: [[0, 0], [6, 0], [0, 4], [6, 4]],
+            random_directions: None,
         }
     }
 
-    fn place_pacman(sim: &mut Sim, col: i16, row: i16, dir: Direction) {
-        sim.state.pacman.x = (col * 8 + 4) as u16;
-        sim.state.pacman.y = (row * 8 + 4) as u16;
-        sim.state.pacman.dir = Some(dir);
-    }
-
-    fn place_ghost(sim: &mut Sim, index: usize, col: i16, row: i16) {
-        sim.state.ghosts[index].x = (col * 8 + 4) as u16;
-        sim.state.ghosts[index].y = (row * 8 + 4) as u16;
-        sim.state.ghosts[index].in_house = false;
-        sim.state.ghosts[index].status = GhostStatus::Alive;
+    #[test]
+    fn pattern_words_are_balanced_bresenham_rotations() {
+        assert_eq!(pattern_word(16, 16), 0xaaaa_aaaa);
+        assert_eq!(pattern_word(20, 4), 0x6b6b_6b6b);
+        assert_eq!(pattern_word(10, 10), 0x2492_2492);
+        for units in [8u8, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21] {
+            let word = pattern_word(units, 7);
+            assert_eq!(word.count_ones() as u8, units);
+        }
     }
 
     #[test]
-    fn pinky_and_inky_have_the_upward_target_bug() {
-        let mut sim = Sim::new(test_board(), 1).unwrap();
-        sim.state.phase = ModePhase::Chase;
-        place_pacman(&mut sim, 5, 5, Direction::Up);
-        // Board columns increase to the left, so Up+Left is (+4 columns, -4 rows).
-        assert_eq!(sim.ghost_target(1), (9, 1));
-        // Inky doubles the vector from Blinky (tile 5, 2) to two ahead (7, 3).
-        place_ghost(&mut sim, 0, 5, 2);
-        let two_ahead = (7, 3);
-        let blinky = (5, 2);
-        assert_eq!(
-            sim.ghost_target(2),
-            (2 * two_ahead.0 - blinky.0, 2 * two_ahead.1 - blinky.1)
-        );
+    fn cornering_reversal_keeps_the_old_axis_adjustment() {
+        let mut sim = Sim::new(floor_board(8, 8), 1).unwrap();
+        sim.state.pacman.x = 11;
+        sim.state.pacman.y = 11;
+        sim.state.pacman.dir = Some(Direction::Right);
+        sim.state.pacman.desired = Some(Direction::Left);
+        sim.state.pacman.corner_from = Some(Direction::Up);
+        sim.state.pacman.normal_pattern = 0xffff_ffff;
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+            g.status = GhostStatus::Alive;
+        }
+        sim.step_frame(Action::Noop);
+        // One diagonal pixel (Left + old-axis Down) then one Left pixel.
+        assert_eq!((sim.state.pacman.x, sim.state.pacman.y), (13, 12));
+        assert_eq!(sim.state.pacman.corner_from, None);
     }
 
     #[test]
-    fn scatter_targets_and_clyde_distance_rule() {
-        let mut sim = Sim::new(test_board(), 1).unwrap();
-        sim.state.phase = ModePhase::Scatter;
-        place_pacman(&mut sim, 5, 5, Direction::Left);
-        place_ghost(&mut sim, 0, 1, 1);
-        place_ghost(&mut sim, 1, 1, 1);
-        place_ghost(&mut sim, 2, 1, 1);
-        place_ghost(&mut sim, 3, 1, 1);
-        assert_eq!(sim.ghost_target(0), (0, 0));
-        assert_eq!(sim.ghost_target(1), (11, 0));
-        assert_eq!(sim.ghost_target(2), (0, 9));
-        assert_eq!(sim.ghost_target(3), (11, 9));
-        // Clyde far from Pac-Man chases him, close returns to his corner.
-        sim.state.phase = ModePhase::Chase;
-        place_pacman(&mut sim, 11, 0, Direction::Down);
-        place_ghost(&mut sim, 3, 0, 0);
-        assert_eq!(sim.ghost_target(3), (11, 0));
-        place_pacman(&mut sim, 5, 5, Direction::Down);
-        place_ghost(&mut sim, 3, 5, 5);
-        assert_eq!(sim.ghost_target(3), (11, 9));
+    fn reversal_into_a_wall_is_ignored() {
+        let mut board = floor_board(8, 8);
+        board.tiles[6 * 8 + 5] = Tile::Wall;
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.state.pacman.x = 44;
+        sim.state.pacman.y = 43;
+        sim.state.pacman.dir = Some(Direction::Up);
+        sim.state.pacman.desired = Some(Direction::Down);
+        sim.state.pacman.normal_pattern = 0xffff_ffff;
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.pacman.dir, Some(Direction::Up));
+        assert_eq!((sim.state.pacman.x, sim.state.pacman.y), (44, 41));
     }
 
     #[test]
-    fn elroy_blinky_chases_during_scatter() {
-        let mut sim = Sim::new(test_board(), 21).unwrap();
-        sim.state.phase = ModePhase::Scatter;
-        sim.state.elroy1 = true;
-        place_pacman(&mut sim, 5, 5, Direction::Down);
-        assert_eq!(sim.ghost_target(0), (5, 5));
-    }
-
-    #[test]
-    fn ghost_turns_choose_the_closest_target_with_up_left_down_ties() {
-        let mut sim = Sim::new(test_board(), 1).unwrap();
-        place_ghost(&mut sim, 0, 5, 5);
-        sim.state.ghosts[0].dir = Direction::Right;
-        place_pacman(&mut sim, 5, 0, Direction::Up);
-        sim.state.phase = ModePhase::Chase;
-        let dir = sim.ghost_choose_dir(0, 5, 5);
-        assert_eq!(dir, Direction::Up);
-        sim.board.no_up_tiles.push([5, 5]);
-        let dir = sim.ghost_choose_dir(0, 5, 5);
-        assert_ne!(dir, Direction::Up);
-    }
-    #[test]
-    fn tunnel_slow_entry_clamps_and_runs_63_frames() {
-        let mut board = test_board();
+    fn tunnel_pattern_runs_while_normal_pattern_is_frozen() {
+        let mut board = floor_board(8, 6);
         board.tunnel = Some(Tunnel {
-            row: 5,
-            left_col: 0,
-            right_col: 11,
+            row: 2,
+            left_col: 1,
+            right_col: 5,
             offscreen_pixels: 0,
         });
-        // Keep Pac-Man pinned in a dead-end tile away from the ghost.
-        board.pacman_start = [44, 76];
+        board.pacman_start = [4, 44];
+        board.ghost_starts = [[13, 20], [4, 44], [28, 44], [36, 44]];
         let mut sim = Sim::new(board, 21).unwrap();
-        sim.state.elroy_suspended = true;
-        {
-            let g = &mut sim.state.ghosts[0];
-            g.x = 40;
-            g.y = 44;
-            g.dir = Direction::Right;
-            g.in_house = false;
-            g.status = GhostStatus::Alive;
-            g.frightened = false;
-            g.planned_dir = None;
-            g.normal_phase = 14;
-            g.normal_units = 19;
-            g.normal_s = 2;
-            g.speed_phase = 14;
-            g.speed_units = 19;
-            g.slow_remaining = 0;
-            g.slow_cooldown = false;
-            g.tunnel_shifted = false;
+        sim.state.ghosts[0].status = GhostStatus::Alive;
+        sim.state.ghosts[0].in_house = false;
+        sim.state.ghosts[0].dir = Direction::Left;
+        sim.state.ghosts[0].normal_pattern = 0x1234_5678;
+        sim.state.ghosts[0].tunnel_pattern = 0x0000_8000;
+        sim.state.ghosts[0].frightened = false;
+        for g in &mut sim.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
         }
         sim.step_frame(Action::Noop);
         let g = &sim.state.ghosts[0];
-        // Normal move of two pixels stops at the first slow pixel.
-        assert_eq!((g.x, g.y), (39, 44));
-        assert_eq!(g.normal_phase, 1);
-        assert_eq!(g.slow_remaining, 0);
-        assert!(!g.tunnel_shifted);
+        assert_eq!(g.normal_pattern, 0x1234_5678);
+        assert_eq!(g.tunnel_pattern, 0x0002_0000);
+        assert_eq!((g.x, g.y), (14, 20));
+    }
 
+    #[test]
+    fn eaten_ghost_freezes_on_six_frame_cadence_and_moves_eyes() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [44, 44];
+        board.ghost_starts = [[44, 44], [4, 44], [20, 44], [28, 44]];
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.state.ghosts[0].status = GhostStatus::Alive;
+        sim.state.ghosts[0].in_house = false;
+        sim.state.ghosts[0].frightened = true;
+        sim.state.ghosts[1].status = GhostStatus::Eyes;
+        sim.state.ghosts[1].in_house = false;
+        sim.state.ghosts[1].x = 21;
+        sim.state.ghosts[1].y = 44;
+        sim.state.ghosts[1].dir = Direction::Left;
+        sim.state.ghosts[1].normal_pattern = 0xffff_ffff;
+        sim.state.energizer_timer = 20;
         sim.step_frame(Action::Noop);
-        let g = &sim.state.ghosts[0];
-        // Slow phase resets to 4; the one-time tunnel shift moves s 2 -> 0.
-        assert_eq!((g.x, g.y), (39, 44));
-        assert_eq!(g.speed_phase, 14);
-        assert_eq!(g.normal_phase, 14);
-        assert_eq!(g.normal_s, 0);
-        assert_eq!(g.speed_units, 10);
-        assert_eq!(g.slow_remaining, 62);
-        assert!(g.tunnel_shifted);
-
-        for _ in 0..62 {
-            sim.step_frame(Action::Noop);
-        }
-        let g = &sim.state.ghosts[0];
-        assert_eq!(g.slow_remaining, 0);
-        assert!(g.slow_cooldown);
-        assert_ne!(g.speed_units, 10);
-        // 63 slow frames at p0=4 move 39 pixels.
-        assert_eq!(g.x, 0);
-        assert_eq!(g.y, 44);
+        assert_eq!(sim.state.score, 200);
+        assert!(sim.state.ghosts[0].pending_eyes);
+        // Frame 1: gclear = 1 + ((5 - 1) % 6) + 54 = 59; freeze = 2*58 + 1 = 117,
+        // then the two frozen slots of this frame consume two ticks.
+        assert_eq!(sim.state.freeze_ticks, 115);
+        // Existing eyes still move one pixel per frozen tick (two this frame).
+        assert_eq!(sim.state.ghosts[1].x, 23);
     }
 
     #[test]
-    fn tunnel_shift_uses_base_ghost_speed_step() {
-        let mut sim = Sim::new(test_board(), 21).unwrap();
-        {
-            let g = &mut sim.state.ghosts[0];
-            g.normal_units = 20;
-            g.normal_s = 4;
-            g.normal_phase = 14;
+    fn frightened_turn_uses_runtime_candidate_table_and_wraps() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [4, 4];
+        board.ghost_starts = [[44, 44], [4, 4], [20, 4], [28, 4]];
+        board.random_directions = Some(vec![1]); // candidate code 1 = Down
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.state.ghosts[0].status = GhostStatus::Alive;
+        sim.state.ghosts[0].in_house = false;
+        sim.state.ghosts[0].frightened = true;
+        sim.state.ghosts[0].dir = Direction::Right;
+        sim.state.ghosts[0].fright_candidate = Some(1);
+        sim.state.ghosts[0].fright_pattern = 0xffff_ffff;
+        for g in &mut sim.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
         }
-        sim.ghost_shift_s(0, 2);
-        let g = &sim.state.ghosts[0];
-        assert_eq!(g.normal_s, 1);
-        assert_eq!(g.normal_phase, 5);
+        sim.state.energizer_timer = 20;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.ghosts[0].dir, Direction::Down);
+        assert_eq!((sim.state.ghosts[0].x, sim.state.ghosts[0].y), (44, 46));
+        assert_eq!(sim.state.rng, 1);
+        assert_eq!(sim.state.ghosts[0].fright_candidate, Some(1));
+
+        // Candidate Left is the forbidden reverse, so the cyclic fallback picks Up.
+        let mut board2 = floor_board(8, 8);
+        board2.pacman_start = [4, 4];
+        board2.ghost_starts = [[44, 44], [4, 4], [20, 4], [28, 4]];
+        board2.random_directions = Some(vec![2]); // code 2 = Left (reverse)
+        let mut sim2 = Sim::new(board2, 21).unwrap();
+        sim2.state.ghosts[0].status = GhostStatus::Alive;
+        sim2.state.ghosts[0].in_house = false;
+        sim2.state.ghosts[0].frightened = true;
+        sim2.state.ghosts[0].dir = Direction::Right;
+        sim2.state.ghosts[0].fright_candidate = Some(2);
+        sim2.state.ghosts[0].fright_pattern = 0xffff_ffff;
+        for g in &mut sim2.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
+        }
+        sim2.state.energizer_timer = 20;
+        sim2.step_frame(Action::Noop);
+        assert_eq!(sim2.state.ghosts[0].dir, Direction::Up);
     }
 
     #[test]
-    fn clyde_distance_uses_the_tile_being_decided_for() {
-        let mut sim = Sim::new(test_board(), 21).unwrap();
-        sim.state.phase = ModePhase::Chase;
-        sim.state.ghosts[3].status = GhostStatus::Alive;
-        sim.state.ghosts[3].in_house = false;
-        place_pacman(&mut sim, 0, 0, Direction::Down);
-        // Far from Pac-Man: chase target.
-        assert_eq!(sim.ghost_target_at(3, 11, 9), (0, 0));
-        // Within eight tiles: scatter corner.
-        assert_eq!(sim.ghost_target_at(3, 0, 0), (11, 9));
+    fn waiting_ghosts_bob_and_released_ghost_exits_without_ticks() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [4, 4];
+        board.ghost_house = GhostHouse {
+            door: [3, 2],
+            exit: [3, 1],
+            min: [3, 3],
+            max: [4, 3],
+        };
+        board.ghost_starts = [[28, 12], [28, 28], [36, 28], [44, 28]];
+        let mut sim = Sim::new(board, 21).unwrap();
+        let center_y = sim.house_center_y() as u16;
+        sim.state.ghosts[1].in_house = true;
+        sim.state.ghosts[1].released = false;
+        sim.state.ghosts[1].house_phase = 0;
+        sim.state.ghosts[1].x = 28;
+        sim.state.ghosts[1].y = center_y;
+        sim.state.ghosts[1].dir = Direction::Up;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.ghosts[1].house_phase, 8);
+        assert_eq!(sim.state.ghosts[1].y, center_y);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.ghosts[1].house_phase, 0);
+        assert_eq!(sim.state.ghosts[1].y, center_y - 1);
+
+        // Released at one pixel below the exit: exits this frame and skips maze ticks.
+        let exit_x = sim.ghost_exit_x() as u16;
+        let exit_y = sim.ghost_exit_y() as u16;
+        let g = &mut sim.state.ghosts[2];
+        g.in_house = true;
+        g.released = true;
+        g.status = GhostStatus::Alive;
+        g.house_phase = 8;
+        g.x = exit_x;
+        g.y = exit_y + 1;
+        g.dir = Direction::Up;
+        g.normal_pattern = 0x1234_5678;
+        sim.step_frame(Action::Noop);
+        let g = &sim.state.ghosts[2];
+        assert!(!g.in_house);
+        assert_eq!((g.x, g.y), (exit_x, exit_y));
+        assert_eq!(g.normal_pattern, 0x1234_5678);
     }
 
     #[test]
-    fn energizer_freeze_skips_for_speed_state_three() {
-        for (s, expected_moved) in [(2u8, 1u16), (3u8, 2u16)] {
-            let mut sim = Sim::new(test_board(), 21).unwrap();
-            {
-                let g = &mut sim.state.ghosts[0];
-                g.x = 44;
-                g.y = 44;
-                g.dir = Direction::Right;
-                g.in_house = false;
-                g.status = GhostStatus::Alive;
-                g.frightened = false;
-                g.planned_dir = None;
-                g.normal_phase = 13;
-                g.normal_units = 19;
-                g.normal_s = s;
-                g.speed_phase = 13;
-                g.speed_units = 19;
-            }
-            sim.state.ghost_freeze = 1;
-            sim.step_ghosts(&mut Vec::new(), false);
-            let g = &sim.state.ghosts[0];
-            let moved = (g.x as i32 - 44).unsigned_abs() + (g.y as i32 - 44).unsigned_abs();
-            assert_eq!(moved as u16, expected_moved);
+    fn mode_timer_waits_for_fright_and_reverses_all_ghosts_on_phase_change() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [4, 4];
+        let mut sim = Sim::new(board, 1).unwrap();
+        sim.state.mode_timer = 419; // next frame enters chase at 420
+        sim.state.phase = ModePhase::Scatter;
+        sim.state.energizer_timer = 4;
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
         }
-    }
-
-    #[test]
-    fn elroy_change_keeps_blinky_phase_minus_one() {
-        let mut sim = Sim::new(test_board(), 21).unwrap();
-        {
-            let g = &mut sim.state.ghosts[0];
-            g.x = 44;
-            g.y = 44;
-            g.dir = Direction::Right;
-            g.in_house = false;
-            g.status = GhostStatus::Alive;
-            g.frightened = false;
-            g.planned_dir = None;
-            g.normal_phase = 14;
-            g.normal_units = 19;
-            g.normal_s = 4;
-            g.speed_phase = 14;
-            g.speed_units = 19;
-        }
-        sim.state.elroy1 = true;
-        sim.state.ghost_freeze = 1;
-        sim.step_ghosts(&mut Vec::new(), true);
-        let g = &sim.state.ghosts[0];
-        assert_eq!(g.normal_phase, 13);
-        assert_eq!(g.speed_units, 20);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.mode_timer, 419);
+        assert_eq!(sim.state.phase, ModePhase::Scatter);
+        // Two virtual ticks decrement et from 4 to 2; next frame it reaches 0 and
+        // the mode timer advances, reversing every ghost including house ghosts.
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.energizer_timer, 0);
+        assert_eq!(sim.state.mode_timer, 420);
+        assert_eq!(sim.state.phase, ModePhase::Chase);
+        assert_eq!(sim.state.ghost_reverse, [true; 4]);
     }
 }

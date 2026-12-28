@@ -53,6 +53,7 @@ pub enum GhostStatus {
     Eyes,
     EnteringHouse,
     LeavingHouse,
+    ReturningHome,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -83,6 +84,12 @@ pub struct PacmanState {
     /// Whether the current pause advances the speed phase (energizer pause).
     #[serde(default)]
     pub pause_advances: bool,
+    /// Rotating normal-speed bit pattern (bit 15 read before each rotate-left).
+    #[serde(default)]
+    pub normal_pattern: u32,
+    /// Rotating frightened-speed bit pattern.
+    #[serde(default)]
+    pub fright_pattern: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -130,6 +137,39 @@ pub struct GhostState {
     /// Suppresses re-entering slow mode until the ghost leaves the slow zone.
     #[serde(default)]
     pub slow_cooldown: bool,
+    /// Last tile centre reached (used for Inky's off-screen Blinky reference).
+    #[serde(default)]
+    pub tile: [i16; 2],
+    /// Rotating normal-speed bit pattern.
+    #[serde(default)]
+    pub normal_pattern: u32,
+    /// Rotating frightened-speed bit pattern.
+    #[serde(default)]
+    pub fright_pattern: u32,
+    /// Rotating tunnel-speed bit pattern.
+    #[serde(default)]
+    pub tunnel_pattern: u32,
+    /// Rotating Elroy-1 bit pattern.
+    #[serde(default)]
+    pub elroy1_pattern: u32,
+    /// Rotating Elroy-2 bit pattern.
+    #[serde(default)]
+    pub elroy2_pattern: u32,
+    /// House release flag (leaving ghosts stay in_house until the exit).
+    #[serde(default)]
+    pub released: bool,
+    /// Half-pixel house movement phase (0..16).
+    #[serde(default)]
+    pub house_phase: u8,
+    /// Frightened-turn candidate direction code (0=R, 1=D, 2=L, 3=U).
+    #[serde(default)]
+    pub fright_candidate: Option<u8>,
+    /// Eaten this slot, waiting to turn into eyes on the first unfrozen slot.
+    #[serde(default)]
+    pub pending_eyes: bool,
+    /// Skip maze ticks on the frame a ghost exits the house.
+    #[serde(default)]
+    pub just_exited: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -183,6 +223,21 @@ pub struct State {
     /// cadence of Pac-Man's speed pattern).
     #[serde(default)]
     pub energizer_count: u8,
+    /// Tick slots remaining in a ghost-eaten freeze.
+    #[serde(default)]
+    pub freeze_ticks: u32,
+}
+
+/// Optional recorded frame-0 starting snapshot, used when a route begins after an
+/// extra boot frame (the level-1 recording).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct StartState {
+    pub pacman_x: u16,
+    pub pacman_y: u16,
+    pub ghost_positions: [[u16; 2]; 4],
+    pub mode_timer: u32,
+    pub home_timer: u16,
+    pub house_phase: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

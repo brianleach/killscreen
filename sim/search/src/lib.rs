@@ -438,6 +438,7 @@ mod tests {
             }),
             no_up_tiles: Vec::new(),
             scatter_targets: [[0, 0], [6, 0], [6, 4], [0, 4]],
+            random_directions: None,
         }
     }
 

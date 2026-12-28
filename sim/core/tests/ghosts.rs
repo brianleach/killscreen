@@ -26,6 +26,7 @@ fn board() -> Board {
         tunnel: None,
         no_up_tiles: Vec::new(),
         scatter_targets: [[0, 0], [6, 0], [0, 4], [6, 4]],
+        random_directions: None,
     }
 }
 
@@ -86,6 +87,7 @@ fn fright_turns_ghosts_blue_when_the_level_allows_it() {
         tunnel: None,
         no_up_tiles: Vec::new(),
         scatter_targets: [[0, 0], [6, 0], [0, 4], [6, 4]],
+        random_directions: None,
     };
     b.tiles[2 * 7 + 2] = Tile::Floor;
     // Pac-Man starts left of the energizer and moves Left into it.

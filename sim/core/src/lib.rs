@@ -8,5 +8,5 @@ pub use level::LevelParams;
 pub use rules::Sim;
 pub use state::{
     Action, Direction, Event, GhostReleaseState, GhostState, GhostStatus, ModePhase, PacmanState,
-    State, StepResult,
+    StartState, State, StepResult,
 };

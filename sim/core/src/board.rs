@@ -43,6 +43,11 @@ pub struct Board {
     pub tunnel: Option<Tunnel>,
     pub no_up_tiles: Vec<[u16; 2]>,
     pub scatter_targets: [[i16; 2]; 4],
+    /// Optional runtime-only frightened-turn candidate table, indexed by the old
+    /// 13-bit random value. Never committed; synthetic boards may supply a small
+    /// made-up table for tests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_directions: Option<Vec<u8>>,
 }
 
 impl Board {

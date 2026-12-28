@@ -26,5 +26,7 @@ cd py && ../../.venv/bin/maturin develop
 
 `Board` is JSON: `width`, `height`, row-major `tiles` (`wall`, `floor`, `dot`, `energizer`,
 `door`, `house`), pixel/tile offsets, Pac-Man and ghost starts, ghost house, tunnel, no-up
-tiles and scatter targets. The validation harness builds it from a live MAME session; tests
-construct synthetic boards.
+tiles and scatter targets. An optional `random_directions` array can hold a runtime-only
+frightened-turn candidate table (never committed; synthetic boards may use a small made-up
+table). The validation harness builds the board from a live MAME session; tests construct
+synthetic boards.

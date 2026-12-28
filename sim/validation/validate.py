@@ -292,6 +292,26 @@ def _step_result(sim: Any, action: int) -> dict[str, Any]:
     return {}
 
 
+def route_start_state(states: np.ndarray, keys: list[str]) -> dict[str, Any]:
+    """Frame-0 snapshot for a route whose first state is one boot frame in (level 1)."""
+    column = {key: index for index, key in enumerate(keys)}
+    row = np.asarray(states)[0]
+
+    def value(name: str, default: int) -> int:
+        return int(row[column[name]]) if name in column else default
+
+    return {
+        "pacman_x": value("pacman_x", 0),
+        "pacman_y": value("pacman_y", 0),
+        "ghost_positions": [
+            [value(f"{name}_x", 0), value(f"{name}_y", 0)] for name in GHOST_NAMES
+        ],
+        "mode_timer": value("mode_timer", 1),
+        "home_timer": value("home_timer", 1),
+        "house_phase": 0,
+    }
+
+
 def replay(
     board: dict[str, Any],
     states: np.ndarray,
@@ -299,6 +319,8 @@ def replay(
     actions: np.ndarray,
     *,
     level: int = 21,
+    start_state: dict[str, Any] | None = None,
+    random_directions: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Replay one action per frame through killscreen_sim and compare with recorded states."""
     import killscreen_sim
@@ -312,7 +334,18 @@ def replay(
     if missing:
         raise KeyError(f"recorded route is missing fields: {', '.join(missing)}")
 
-    sim = sim_class(json.dumps(board), level)
+    if random_directions is not None:
+        board = dict(board)
+        flat = np.asarray(random_directions).reshape(-1)
+        board["random_directions"] = [int(v) & 3 for v in flat.tolist()]
+    if start_state is not None:
+        if not hasattr(sim_class, "new_with_start"):
+            raise RuntimeError("killscreen_sim binding does not expose new_with_start")
+        sim = sim_class.new_with_start(
+            json.dumps(board), level, json.dumps(start_state)
+        )
+    else:
+        sim = sim_class(json.dumps(board), level)
     states = np.asarray(states)
     actions = np.asarray(actions).reshape(-1)
     if states.ndim != 2:
@@ -439,6 +472,17 @@ def main(argv: list[str] | None = None) -> int:
     replay_cmd.add_argument("--route-dir", type=Path, default=_default_route_dir())
     replay_cmd.add_argument("--level", type=int, default=21)
     replay_cmd.add_argument("--json-out", type=Path, default=None)
+    replay_cmd.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime-only 8192-entry frightened-turn candidate table (.npy)",
+    )
+    replay_cmd.add_argument(
+        "--fresh-start",
+        action="store_true",
+        help="do not use the route frame-0 snapshot for level 1",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "extract":
@@ -452,7 +496,21 @@ def main(argv: list[str] | None = None) -> int:
 
     board = json.loads(args.board.read_text())
     states, keys, actions = load_route(args.route_dir)
-    report = replay(board, states, keys, actions, level=args.level)
+    random_directions = (
+        np.load(args.random_directions) if args.random_directions is not None else None
+    )
+    start_state = None
+    if args.level == 1 and not args.fresh_start:
+        start_state = route_start_state(states, keys)
+    report = replay(
+        board,
+        states,
+        keys,
+        actions,
+        level=args.level,
+        start_state=start_state,
+        random_directions=random_directions,
+    )
     print_report(report)
     if args.json_out is not None:
         _safe_output_path(args.json_out).write_text(json.dumps(report, indent=2) + "\n")

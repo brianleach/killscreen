@@ -1,4 +1,4 @@
-use killscreen_sim_core::{Action, Board, Sim};
+use killscreen_sim_core::{Action, Board, Sim, StartState};
 use killscreen_sim_search::{plan, SearchConfig};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -57,6 +57,17 @@ impl PySim {
     fn new(board_json: &str, level: u8) -> PyResult<Self> {
         let board = Board::from_json(board_json).map_err(value_error)?;
         let inner = Sim::new(board, level).map_err(value_error)?;
+        Ok(Self { inner })
+    }
+
+    /// Build a fresh game from a frame-0 snapshot JSON (used for routes that start
+    /// one boot frame after the normal starts).
+    #[staticmethod]
+    fn new_with_start(board_json: &str, level: u8, start_json: &str) -> PyResult<Self> {
+        let board = Board::from_json(board_json).map_err(value_error)?;
+        let start: StartState =
+            serde_json::from_str(start_json).map_err(|e| value_error(e.to_string()))?;
+        let inner = Sim::new_with_start(board, level, start).map_err(value_error)?;
         Ok(Self { inner })
     }
 
