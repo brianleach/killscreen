@@ -160,12 +160,12 @@ is needed.
   house movement restoring house ghosts and Elroy state, slot-0 immediate and slot-1 deferred
   Clyde dot release, dot-release and home-timer Elroy clear timing, energizer-last-dot level
   clear, level-clear substate 12 parity and sprite direction updates, zero-fright planned
-  direction only for ghosts newly reversed by that event, delayed zero-fright reversals
-  consuming an RNG draw with a normal planned direction, the slot/phase/centre guards for
-  that pending RNG draw, non-game-over death preserving release counters through age 221 and
-  resetting them at age 225, the deterministic frightened fallback candidate, Blinky's
-  projected tile for Inky using the simulated tick direction and left-side wrap special case,
-  and level-clear substates through the next-level reset.
+  direction only for ghosts newly reversed by that event, delayed zero-fright reversals not
+  consuming an extra RNG draw, the next-level live start keeping the initial ghost sprite
+  frame, non-game-over death preserving release counters through age 221 and resetting them
+  at age 225, the deterministic frightened fallback candidate, Blinky's projected tile for
+  Inky using the simulated tick direction and left-side wrap special case, and level-clear
+  substates through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -476,3 +476,121 @@ and all 21 level-21 policy traces across all 43 fields.
   stops at the final game state.
 - The runtime frightened-turn table (`/tmp/rng_cand.npy`) is required for exact frightened
   turns and is never committed.
+
+## Follow-up: zero-fright RNG, level transitions, and planner chains (Dec 28, 2026)
+
+### Fixes
+
+- Removed the extra RNG draw from a delayed zero-fright reversal. MAME does not consume an
+  additional random number when a centred ghost on the second tick in chase reverses on the
+  frame after an energizer; the reversal plans from the normal target without touching the
+  RNG pointer. This fixes the level-20 seed 720003 divergence, where the simulator's RNG had
+  been one ahead at step 109 (frame 446, 42 dots eaten) and the planner's later frightened
+  choices drifted. The `zero_fright_pending_rng` state and its guards are gone.
+- Forced the initial ghost sprite frame on the settled live frame after a level transition.
+  `initialize_level_start(false)` sets `force_initial_sprite_frame`, and
+  `ghost_display_dirs()` uses the initial `[Left, Down, Up, Up]` sprite directions on that
+  frame. The flag is cleared after the sprite pass in `finish_sprites_live`,
+  `finish_sprites_collision` and `finish_sprites_death`. This removes the one-frame ghost
+  sprite mismatch at the level 20 to 21 transition (previously seen in seed 720000 at step
+  997).
+
+### Validation results
+
+Rebuilt the isolated extension from the updated `sim/core` and replayed all existing
+runtime traces against the real MAME recordings. Reports and traces stay under gitignored
+`data/sim/`.
+
+- Frame traces, all 43 fields: all 21 route traces (L1 to L21) matched 100%; the three L2
+  fruit traces matched 785/785, 918/918 and 817/817; the L5 noop trace matched
+  2,405/2,405; the L5 random frame trace matched 2,361/2,361; and all policy frame traces
+  matched 100% except `policy_level2_seed700002_frame.npz` (7,729/8,365, first difference
+  at frame 7,729 in intermission substate 32). `policy_level2_seed700003_frame.npz`
+  matched 1,481/1,481.
+- Step traces, all 43 fields: all 5 random traces matched 100% (739/739, 591/591, 700/700,
+  588/588, 585/585). All 10 non-level-2 policy step traces matched 100%; the two level-2
+  policy step traces first diverge in intermission substates:
+  `policy_level2_seed700002.npz` 1,933/2,092 (first at step 1,933) and
+  `policy_level2_seed700003.npz` 3,661/3,821 (first at step 3,661).
+- Full-game deterministic route replay remained identical: reached level 256 (raw 255,
+  kill screen live), 0 deaths, 4 lives, score 668,800, `dots_eaten=0`, `dots_remaining=244`,
+  1,045,787 frames, matching MAME on all compared fields.
+- Greedy policy evaluation at levels 1, 2, 5, 10, 15 and 20 (seeds 700000-700004, sticky
+  0.25, start delay 0-30, frame skip 4): all 30 seeds matched MAME exactly on cleared,
+  steps and lives lost. Level means (cleared/5, mean lives lost, mean steps): L1 5/5, 1.0,
+  2072.2; L2 5/5, 1.6, 2187.2; L5 2/5, 2.4, 2123.8; L10 5/5, 1.0, 1494.4; L15 1/5, 2.6,
+  1336.4; L20 3/5, 1.8, 1311.0.
+- Closed-loop Rust planner against live MAME, per level (levels 1, 2, 5, 10, 15, 20, 21;
+  seeds 720000-720004; sticky 0.25; start delay 30; frame skip 4; max steps 5,000; runtime
+  frightened-turn table; `--continue-on-mismatch`):
+
+  ```bash
+  KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=/tmp/fullgame_mod:src \
+    /path/to/killscreen/.venv/bin/python sim/validation/validate_planner_mame.py \
+    --board /path/to/killscreen/data/sim/board_l21.json \
+    --routes-root /path/to/killscreen/data/plans/sim_routes \
+    --l21-route-dir /path/to/killscreen/data/plans/routes_frames_plus/L21 \
+    --levels 1,2,5,10,15,20,21 --seeds 720000-720004 \
+    --sticky 0.25 --start-delay-max-frames 30 --frame-skip 4 --max-steps 5000 \
+    --workers 5 --random-directions /tmp/rng_cand.npy --continue-on-mismatch \
+    --json-out data/sim/mame_planner_validation_720000_720004.json
+  ```
+
+  All 35 games cleared (5/5 on every level). Mean lives lost and mean steps: L1 0.0,
+  1037.8; L2 0.0, 1482.6; L5 0.0, 1132.6; L10 0.4, 1010.0; L15 0.2, 1013.8; L20 0.4,
+  1136.8; L21 0.2, 1689.2. State match rates: L1 5,194/5,194 (100%), L2 6,618/7,418
+  (89.2154%), L5 5,048/5,668 (89.0614%), L10 5,055/5,055 (100%), L15 5,074/5,074 (100%),
+  L20 5,689/5,689 (100%), L21 8,451/8,451 (100%); total 41,129/42,549 (96.66%). Every
+  L2/L5 mismatch occurs in intermission substates 32, 33, 34 or 36 after the level clear
+  (first mismatch at steps 886 and 945); all live play matched.
+- Longer closed-loop MAME planner chain, levels 20 through 22 (seeds 720000-720004; sticky
+  0.25; start delay 30; frame skip 4; max steps 8,000; runtime frightened-turn table;
+  `--continue-on-mismatch`):
+
+  ```bash
+  KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=/tmp/fullgame_mod:src \
+    /path/to/killscreen/.venv/bin/python sim/validation/validate_planner_mame.py \
+    --board /path/to/killscreen/data/sim/board_l21.json \
+    --routes-root /path/to/killscreen/data/plans/sim_routes \
+    --l21-route-dir /path/to/killscreen/data/plans/routes_frames_plus/L21 \
+    --chain-start-level 20 --chain-stop-level 22 --seeds 720000-720004 \
+    --sticky 0.25 --start-delay-max-frames 30 --frame-skip 4 --max-steps 8000 \
+    --random-directions /tmp/rng_cand.npy --continue-on-mismatch \
+    --json-out data/sim/mame_planner_chain_20_22_720000_720004.json
+  ```
+
+  Results by seed (level: cleared, lives lost, steps): 720000: L20 0, 967; L21 0, 1206;
+  L22 0, 1707 (3,880 steps total); 720001: L20 1, 1060; L21 2, 807 (not cleared, 1,867
+  steps); 720002: L20 0, 1315; L21 0, 1165; L22 0, 1475 (3,955 steps); 720003: L20 0,
+  1232; L21 0, 1388; L22 0, 1581 (4,201 steps); 720004: L20 1, 1110; L21 1, 1397; L22 0,
+  1363 (3,870 steps). Level 20 cleared in 5/5 games, level 21 in 4/5, level 22 in 4/4 games
+  that reached it (4/5 of all games), with 5 lives lost across all chains. All 17,778
+  compared states (17,773 steps plus initial states) matched MAME exactly (100%), across
+  13 level transitions, proving multi-board transfer from level 20 through level 22.
+
+### Remaining gap: intermission cutscene animation
+
+Intermission cutscene actor positions/sprites and timers (substates 32/33/34/36 and the
+510-636 frame waits after levels 2, 5, 9, 13 and 17) are still not frame-exact. MAME moves
+Pac-Man and the ghosts through the cutscene and updates timers; the simulator keeps the
+placeholder positions and frozen actors during those substates. The mismatches are confined
+to the intermission substates and do not affect cleared, steps or lives: all 30 greedy
+policy seeds match MAME on those metrics, live play in the per-level planner runs matches
+100%, and the level 20 to 22 chain (which has no intermission after levels 20 or 21) is
+100% exact across all 17,778 states. Route traces for levels 2, 5, 9, 13 and 17 stop at
+clear onset, and the level-2 policy traces above first diverge only once the intermission
+begins.
+
+### Tests
+
+```bash
+cargo test --manifest-path sim/Cargo.toml --workspace
+# 93 passed: core lib 60 (including the two new synthetic tests for the zero-fright RNG
+# and next-level initial sprite frame), core integration 3 and 9, search 7, CLI 14
+PYTHONPATH=/tmp/fullgame_mod:src /path/to/killscreen/.venv/bin/python -m pytest \
+  tests/test_sim_fullgame.py tests/test_sim_planner_rust.py tests/test_sim_planner.py \
+  tests/test_sim_validation_mame.py tests/test_sim_train.py sim/validation sim/py/tests -q
+# 50 passed
+ruff check sim/validation tests/test_sim_*.py scripts/eval_sim_levels.py
+# All checks passed
+```
