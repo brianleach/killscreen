@@ -48,6 +48,10 @@ pub struct Board {
     /// made-up table for tests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_directions: Option<Vec<u8>>,
+    /// Optional runtime-only tilemap used on the level-256 kill screen. Never
+    /// committed; synthetic boards may supply their own made-up tiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kill_screen_tiles: Option<Vec<Tile>>,
 }
 
 impl Board {
