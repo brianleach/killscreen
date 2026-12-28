@@ -477,9 +477,13 @@ def replay_policy_trace(
     *,
     level: int = 21,
     frames_per_step: int = 4,
+    start_delay: int = 0,
     random_directions: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Replay a step-level policy trace: each held action is applied for ``frames_per_step`` frames."""
+    """Replay a step-level policy trace.
+
+    Each held action is applied for ``frames_per_step`` frames.
+    """
     import killscreen_sim
 
     sim_class = getattr(killscreen_sim, "Sim", None) or getattr(killscreen_sim, "PySim", None)
@@ -538,6 +542,8 @@ def replay_policy_trace(
         elif first_divergence is None:
             first_divergence = {"step": row_index, "fields": diffs}
 
+    if start_delay > 0:
+        sim.step(0, int(start_delay))
     compare(0, _sim_state(sim))
     steps = min(len(held), len(states) - 1)
     for index in range(steps):
@@ -679,6 +685,12 @@ def main(argv: list[str] | None = None) -> int:
     trace_cmd.add_argument("--trace", type=Path, default=_default_trace_path())
     trace_cmd.add_argument("--level", type=int, default=21)
     trace_cmd.add_argument("--frames-per-step", type=int, default=4)
+    trace_cmd.add_argument(
+        "--start-delay",
+        type=int,
+        default=0,
+        help="noop frames before the trace's initial state (default 0)",
+    )
     trace_cmd.add_argument("--json-out", type=Path, default=None)
     trace_cmd.add_argument(
         "--random-directions",
@@ -713,6 +725,7 @@ def main(argv: list[str] | None = None) -> int:
             held,
             level=args.level,
             frames_per_step=args.frames_per_step,
+            start_delay=args.start_delay,
             random_directions=random_directions,
         )
         print_trace_report(report)

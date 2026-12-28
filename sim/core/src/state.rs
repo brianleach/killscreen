@@ -271,6 +271,12 @@ pub struct State {
     /// Frames since the fatal collision frame (0 on the collision frame).
     #[serde(default)]
     pub death_age: u32,
+    /// Frames since the level-clear frame (0 on the last-dot frame).
+    #[serde(default)]
+    pub level_clear_age: u32,
+    /// True when the fatal collision happened in the second tick slot of the frame.
+    #[serde(default)]
+    pub death_late_slot: bool,
     /// Frame-counter threshold after death-flag reset at age 225.
     #[serde(default)]
     pub death_resume_threshold: u16,

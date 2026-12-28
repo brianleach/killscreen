@@ -31,6 +31,13 @@ PYTHONPATH=src \
   --board data/sim/board_l21.json \
   --trace /path/to/killscreen/data/sim/policy_death_720000.npz \
   --level 21 --frames-per-step 4
+
+# Replay a trace recorded after a noop start delay (state 0 is after the delay).
+PYTHONPATH=src \
+/path/to/killscreen/.venv/bin/python sim/validation/validate.py replay-trace \
+  --board data/sim/board_l21.json \
+  --trace /path/to/killscreen/data/sim/policy_delay3_720000.npz \
+  --level 21 --frames-per-step 4 --start-delay 3
 ```
 
 `--route-dir` defaults to `data/plans/routes_frames_plus/L21` under `KILLSCREEN_DATA` or the
@@ -59,10 +66,12 @@ is compared with the sim's initial state; each following recorded state is compa
 stepping one action for one frame.
 
 `replay-trace` compares every state in the trace against the decoded sim state after stepping
-each `held` action for `frames-per-step` frames. It reports every trace field, including the
-five MAME sprite registers (`blinky_sprite`/`pinky_sprite`/`inky_sprite`/`clyde_sprite` and
-`pacman_sprite`), `death_flag`, `level_substate`, `mode_timer`, `home_timer`, `game_state`,
-`credits`, release counters, Elroy flags, ghost states and frightened flags.
+each `held` action for `frames-per-step` frames. `--start-delay` applies that many noop frames
+before comparing trace state 0, matching traces recorded after a delayed start. It reports every
+trace field, including the five MAME sprite registers (`blinky_sprite`/`pinky_sprite`/
+`inky_sprite`/`clyde_sprite` and `pacman_sprite`), `death_flag`, `level_substate`,
+`mode_timer`, `home_timer`, `game_state`, `credits`, release counters, Elroy flags, ghost states
+and frightened flags.
 
 To build the Python module:
 
@@ -111,10 +120,14 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 36 passed. New synthetic Rust tests
-  cover death animation timing, delayed life loss at age 220, death substates 4/6/9/10,
-  actor freeze/zeroing/reset, mode-timer-based resume thresholds, game-over on the last life,
-  initial in-house ghost sprites, and ghost sprite planned-direction preview timing.
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 42 passed. Synthetic Rust tests
+  cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
+  age 220, death substates 4/6/9/10, actor freeze/zeroing/reset, mode-timer-based resume
+  thresholds, game-over on the last life, initial in-house ghost sprites, ghost sprite
+  planned-direction preview timing, tunnel speed-pattern priority over a zero-fright slot,
+  post-death dot-counter reset at the Clyde threshold, paused death home-timer gating, ghost
+  sprite parity clock in substates 4/6, wrap-aware sprite phase and movement direction, and
+  level-clear substates through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -132,9 +145,16 @@ is needed.
   matched every frame including both deaths and resets. Both deaths (step 220 caught by Pinky
   and step 525 caught by Blinky) match freeze, animation flags, lives loss, reset and resume
   timing, including play after both resets through step 700.
+- Replay against `data/sim/policy_delay3_720000.npz` with `replay-trace --start-delay 3`:
+  **1481/1481 states exact (100.00%)**, 1480/1480 steps, all 43 trace fields 100%, first
+  divergence none, no skipped fields. Checked at frame granularity over the full 5,920-frame
+  trace, all 43 fields matched every frame. The trace covers the delayed level-21 start,
+  tunnel reversal timing, both deaths, the post-death dot-counter period, and the level-clear
+  transition into the next level.
 - Death/life model: collision sets `death_flag` to the caught ghost number (1..4), freezes
-  actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 ghosts move to `(0,0)`
-  and `death_flag` steps through 5..16. At age 220 the life is lost, positions are zeroed and
+  actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 (or 61 when the
+  collision happened in the second tick slot) ghosts move to `(0,0)` and `death_flag` steps
+  through 5..16. At age 220 the life is lost, positions are zeroed and
   `level_substate` goes 4; ages 221/222/223 set substates 6/9/10 and `died_in_level`; age 225
   clears `death_flag` and resets `mode_timer`/`home_timer`; age 228 resets actors and patterns
   (Blinky at the exit pixel, house ghosts waiting with house phase 0, Pac-Man in a two-tick
@@ -151,8 +171,15 @@ is needed.
   by one frame; the mouth phase advances with moved pixel slots, resets on turns/reversals,
   forces half-open on dot frames and closed on pause frames, and has a 208..252 death
   animation plus reset sprites at ages 227/229/230.
+- Rules tightened by the delayed trace: the tunnel speed pattern takes precedence over the
+  zero-fright slot; the post-death global dot counter resets at the Clyde threshold instead of
+  when no ghost is waiting; death home-timer increments wait for Pac-Man's eating pause; the
+  death animation 7/8-frame phase depends on whether the collision happened in the second tick
+  slot; the ghost sprite parity clock runs through substates 4 and 6 and stops at 9/10; tunnel
+  wrapping uses the actual wrapped pixel delta for sprite phase and movement direction; and
+  level clear runs through substates 12..36, actor reset, and the next-level dot reset.
 - Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
-  the recorded trace can still differ in random play; death-animation 7/8-frame phase outside
-  this trace can vary by a frame in other recorded games (this trace's two deaths use the
-  97-frame transition offset); and the runtime frightened-turn table is still required for
-  exact frightened turns and is never committed.
+  the recorded trace can still differ in random play; the level-clear transition timing is
+  pinned by this delayed trace at the level 20 to 21 boundary and was not separately recorded
+  on other levels; and the runtime frightened-turn table is still required for exact
+  frightened turns and is never committed.

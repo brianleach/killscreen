@@ -41,6 +41,17 @@ fn opposite(dir: Direction) -> Direction {
     }
 }
 
+fn wrapped_axis_delta(old: u16, new: u16, wrap: i32) -> i32 {
+    let raw = new as i32 - old as i32;
+    if wrap > 0 && raw > wrap / 2 {
+        raw - wrap
+    } else if wrap > 0 && raw < -wrap / 2 {
+        raw + wrap
+    } else {
+        raw
+    }
+}
+
 fn legal_dir_order() -> [Direction; 4] {
     [
         Direction::Up,
@@ -121,7 +132,7 @@ fn sprite_turn_offset(dir: Direction) -> u8 {
     }
 }
 
-fn death_sprite_for_age(age: u32) -> Option<u8> {
+fn death_sprite_for_age(age: u32, late_slot: bool) -> Option<u8> {
     const STEPS: [(u32, u8); 12] = [
         (61, 208),
         (91, 212),
@@ -136,11 +147,27 @@ fn death_sprite_for_age(age: u32) -> Option<u8> {
         (159, 248),
         (174, 252),
     ];
-    if !(61..=226).contains(&age) {
+    const STEPS_LATE: [(u32, u8); 12] = [
+        (62, 208),
+        (92, 212),
+        (99, 216),
+        (107, 220),
+        (114, 224),
+        (122, 228),
+        (129, 232),
+        (137, 236),
+        (144, 240),
+        (152, 244),
+        (159, 248),
+        (174, 252),
+    ];
+    let steps = if late_slot { &STEPS_LATE } else { &STEPS };
+    let first = steps[0].0;
+    if !(first..=226).contains(&age) {
         return None;
     }
     let mut value = 208;
-    for (threshold, sprite) in STEPS {
+    for &(threshold, sprite) in steps {
         if age >= threshold {
             value = sprite;
         }
@@ -471,6 +498,8 @@ impl Sim {
             level_substate: 3,
             game_state: 3,
             death_age: 0,
+            level_clear_age: 0,
+            death_late_slot: false,
             death_resume_threshold: 0,
             credits: 0,
             ghost_sprite_parity: false,
@@ -670,12 +699,6 @@ impl Sim {
     }
 
     fn sync_elroy(&mut self) {
-        if self.state.elroy_suspended
-            && !self.state.ghosts[3].in_house
-            && self.state.ghosts[3].status == GhostStatus::Alive
-        {
-            self.state.elroy_suspended = false;
-        }
         let remaining = self.state.dots_remaining;
         self.state.elroy1 = !self.state.elroy_suspended && remaining <= self.params.elroy1_dots;
         self.state.elroy2 = !self.state.elroy_suspended && remaining <= self.params.elroy2_dots;
@@ -735,11 +758,7 @@ impl Sim {
                     self.begin_leaving_house(index);
                 }
             }
-            let waiting = (1..4).any(|i| {
-                let g = &self.state.ghosts[i];
-                g.in_house && g.status == GhostStatus::Alive && !g.released
-            });
-            if !waiting {
+            if count >= self.params.global_clyde_dots {
                 self.state.release.died_in_level = false;
                 self.state.release.global_dot_counter = 0;
             }
@@ -867,6 +886,7 @@ impl Sim {
             self.state.dots_eaten = self.state.dots_eaten.saturating_add(1);
             self.state.dots_remaining = self.state.dots_remaining.saturating_sub(1);
             self.state.release.home_timer = 0;
+            self.sync_elroy();
             self.release_dot_event();
             let old_score = self.state.score;
             match kind {
@@ -876,7 +896,6 @@ impl Sim {
                     let fright = self.params.fright_frames;
                     self.state.energizer_timer = fright.saturating_mul(2);
                     self.state.ghosts_eaten = 0;
-                    self.sync_elroy();
                     if fright == 0 {
                         self.zero_fright_event = true;
                     }
@@ -886,11 +905,11 @@ impl Sim {
                 Tile::Dot => {
                     self.state.score = self.state.score.saturating_add(10);
                     events.push(Event::DotEaten);
-                    self.sync_elroy();
                     self.award_extra_life(old_score);
                     if self.state.dots_remaining == 0 {
                         events.push(Event::LevelCleared);
                         self.state.done = true;
+                        self.state.level_clear_age = 0;
                     }
                     return (true, false, true);
                 }
@@ -1428,12 +1447,12 @@ impl Sim {
     }
 
     fn active_pattern(&self, index: usize) -> PatternKind {
-        if self.force_fright_slot {
-            return PatternKind::Fright;
-        }
         let g = &self.state.ghosts[index];
         if self.ghost_slow_tile(g.x, g.y) {
             return PatternKind::Tunnel;
+        }
+        if self.force_fright_slot {
+            return PatternKind::Fright;
         }
         if self.cur_ghost_et > 0 && g.frightened {
             return PatternKind::Fright;
@@ -1533,6 +1552,9 @@ impl Sim {
                     g.tile = t;
                 }
             } else {
+                if index == 3 && self.state.elroy_suspended {
+                    self.state.elroy_suspended = false;
+                }
                 let gx = self.state.ghosts[index].x;
                 let gy = self.state.ghosts[index].y;
                 if gx as i32 != exit_x {
@@ -1639,7 +1661,7 @@ impl Sim {
     fn death_increment_timers(&mut self) {
         self.state.mode_timer = self.state.mode_timer.saturating_add(1);
         let home_limit = self.params.home_timer_frames;
-        if home_limit > 0 {
+        if home_limit > 0 && self.state.pacman.pause_frames == 0 {
             let next = self.state.release.home_timer.saturating_add(1);
             if next >= home_limit {
                 self.state.release.home_timer = 0;
@@ -1649,8 +1671,9 @@ impl Sim {
         }
     }
 
-    fn start_death(&mut self, ghost_index: usize) {
+    fn start_death(&mut self, ghost_index: usize, late_slot: bool) {
         self.state.death_flag = (ghost_index as u8).saturating_add(1);
+        self.state.death_late_slot = late_slot;
         self.state.level_substate = 3;
         self.state.death_age = 0;
         self.state.energizer_timer = 0;
@@ -1778,7 +1801,7 @@ impl Sim {
     }
 
     fn update_ghost_sprite_parity(&mut self, prev_mode_timer: u32) {
-        if self.state.level_substate == 3 && prev_mode_timer > 0 {
+        if prev_mode_timer > 0 && matches!(self.state.level_substate, 3 | 4 | 6) {
             self.state.ghost_sprite_clock = (self.state.ghost_sprite_clock + 1) & 7;
             if self.state.ghost_sprite_clock == 0 {
                 self.state.ghost_sprite_parity = !self.state.ghost_sprite_parity;
@@ -1838,7 +1861,8 @@ impl Sim {
         }
 
         let old_p = &prev.pacman;
-        let dx = (self.state.pacman.x as i32 - old_p.x as i32).unsigned_abs() as u8;
+        let wrap = self.wrap_width();
+        let dx = wrapped_axis_delta(old_p.x, self.state.pacman.x, wrap).unsigned_abs() as u8;
         let dy = (self.state.pacman.y as i32 - old_p.y as i32).unsigned_abs() as u8;
         let moves = dx.max(dy);
         let dot = self.state.dots_eaten > prev.dots_eaten;
@@ -1884,7 +1908,7 @@ impl Sim {
             let (old_x, old_y) = prev.ghost_pos[index];
             let new_x = self.state.ghosts[index].x;
             let new_y = self.state.ghosts[index].y;
-            let gdx = new_x as i32 - old_x as i32;
+            let gdx = wrapped_axis_delta(old_x, new_x, wrap);
             let gdy = new_y as i32 - old_y as i32;
             if gdx != 0 || gdy != 0 {
                 let move_dir = if gdx != 0 {
@@ -1933,7 +1957,7 @@ impl Sim {
         match age {
             1..=60 => {}
             61..=226 => {
-                if let Some(sprite) = death_sprite_for_age(age) {
+                if let Some(sprite) = death_sprite_for_age(age, self.state.death_late_slot) {
                     self.state.pacman.sprite = sprite;
                 }
             }
@@ -1950,31 +1974,128 @@ impl Sim {
         self.shift_sprite_histories(prev);
     }
 
+    fn step_level_clear(&mut self, action: Action, events: Vec<Event>) -> StepResult {
+        let age = self.state.level_clear_age.saturating_add(1);
+        self.state.level_clear_age = age;
+        match age {
+            1 => {
+                self.state.level_substate = 12;
+                self.state.pacman.sprite = 192;
+            }
+            2 => {
+                self.state.level_substate = 13;
+            }
+            119 => {
+                self.state.level_substate = 15;
+                for ghost in &mut self.state.ghosts {
+                    ghost.x = 0;
+                    ghost.y = 0;
+                    ghost.tile = [0, 0];
+                }
+            }
+            a if a >= 119 && a <= 215 && (a - 119) % 12 == 0 => {
+                self.state.level_substate = 15 + (((a - 119) / 12) as u8) * 2;
+            }
+            216 => {
+                self.state.mode_timer = 0;
+                self.state.pacman.x = 0;
+                self.state.pacman.y = 0;
+                self.state.release.global_dot_counter = 0;
+                self.state.elroy1 = false;
+                self.state.elroy2 = false;
+            }
+            218 => {
+                self.state.pacman.x = 8;
+                self.state.pacman.y = 148;
+                self.state.pacman.sprite = 184;
+                for ghost in &mut self.state.ghosts {
+                    ghost.x = 0;
+                    ghost.y = 148;
+                    ghost.sprite = 128;
+                }
+            }
+            219 => {
+                self.state.pacman.sprite = 176;
+            }
+            220 => {
+                self.state.pacman.sprite = 194;
+                for ghost in &mut self.state.ghosts {
+                    ghost.sprite = 144;
+                }
+            }
+            233 => {
+                self.state.level_substate = 34;
+            }
+            234 => {
+                self.state.level_substate = 35;
+                self.state.level = self.state.level.saturating_add(1);
+                self.state.dots_eaten = 0;
+                let total = self
+                    .board
+                    .tiles
+                    .iter()
+                    .filter(|t| matches!(t, Tile::Dot | Tile::Energizer))
+                    .count() as u16;
+                self.state.dots_remaining = total;
+                self.state.eaten_mask.clear();
+                self.state.release.died_in_level = false;
+            }
+            235 => {
+                self.state.level_substate = 36;
+            }
+            _ => {}
+        }
+        self.state.pacman.desired = action.direction();
+        StepResult {
+            events,
+            done: self.state.done,
+        }
+    }
+
     fn step_death(&mut self, action: Action, events: Vec<Event>, prev: &SpritePrev) -> StepResult {
         let age = self.state.death_age.saturating_add(1);
         self.state.death_age = age;
         if age <= 220 {
             self.death_increment_timers();
         }
-        let flag = match age {
-            0..=59 => self.state.death_flag,
-            60..=89 => 5,
-            90..=96 => 6,
-            97..=104 => 7,
-            105..=111 => 8,
-            112..=119 => 9,
-            120..=126 => 10,
-            127..=134 => 11,
-            135..=141 => 12,
-            142..=149 => 13,
-            150..=156 => 14,
-            157..=171 => 15,
-            _ => 16,
+        let flag = if self.state.death_late_slot {
+            match age {
+                0..=59 => self.state.death_flag,
+                60..=89 => 5,
+                90..=97 => 6,
+                98..=104 => 7,
+                105..=112 => 8,
+                113..=119 => 9,
+                120..=127 => 10,
+                128..=134 => 11,
+                135..=142 => 12,
+                143..=149 => 13,
+                150..=157 => 14,
+                158..=172 => 15,
+                _ => 16,
+            }
+        } else {
+            match age {
+                0..=59 => self.state.death_flag,
+                60..=89 => 5,
+                90..=96 => 6,
+                97..=104 => 7,
+                105..=111 => 8,
+                112..=119 => 9,
+                120..=126 => 10,
+                127..=134 => 11,
+                135..=141 => 12,
+                142..=149 => 13,
+                150..=156 => 14,
+                157..=171 => 15,
+                _ => 16,
+            }
         };
         if age < 220 {
             self.state.death_flag = flag;
         }
-        if age == 60 {
+        let zero_age = if self.state.death_late_slot { 61 } else { 60 };
+        if age == zero_age {
             for g in &mut self.state.ghosts {
                 g.x = 0;
                 g.y = 0;
@@ -2007,6 +2128,9 @@ impl Sim {
             self.state.death_flag = 0;
             self.state.mode_timer = 0;
             self.state.release.home_timer = 0;
+            self.state.elroy1 = false;
+            self.state.elroy2 = false;
+            self.state.elroy_suspended = true;
         } else if age == 228 {
             self.reset_positions_after_death();
         } else if age == 225 + self.state.death_resume_threshold as u32 {
@@ -2030,17 +2154,24 @@ impl Sim {
 
     /// Advance one frame.
     pub fn step_frame_impl(&mut self, action: Action) -> StepResult {
-        if self.state.done {
+        if self.state.done && self.state.lives == 0 {
             return StepResult::empty(true);
         }
         let prev = SpritePrev::capture(&self.state);
         let mut events = Vec::new();
         self.state.frame += 1;
+        if self.state.done
+            && self.state.lives > 0
+            && (self.state.dots_remaining == 0 || self.state.level_substate >= 12)
+        {
+            return self.step_level_clear(action, events);
+        }
         if self.state.death_flag != 0 || self.state.level_substate != 3 || self.state.death_age > 0
         {
             return self.step_death(action, events, &prev);
         }
         self.zero_fright_event = false;
+        self.sync_elroy();
 
         // Frame-start buffered direction handling.
         if let Some(desired) = self.state.pacman.desired {
@@ -2072,7 +2203,7 @@ impl Sim {
                     }
                     Collision::PacmanDeath(index) => {
                         events.push(Event::PacmanDied);
-                        self.start_death(index);
+                        self.start_death(index, false);
                         self.state.pacman.desired = action.direction();
                         self.finish_sprites_collision(&prev);
                         return StepResult {
@@ -2091,6 +2222,7 @@ impl Sim {
         let start_pause = self.state.pacman.pause_frames;
         let mut et_dec = [false, false];
         let mut ghost_et = [self.state.energizer_timer; 2];
+        let mut home_timer_released_clyde = false;
         let mut elroy_snap = [
             (self.state.elroy1, self.state.elroy2),
             (self.state.elroy1, self.state.elroy2),
@@ -2183,12 +2315,17 @@ impl Sim {
                 });
                 if let Some(index) = waiting {
                     self.begin_leaving_house(index);
+                    if index == 3 {
+                        home_timer_released_clyde = true;
+                    }
                 }
             }
         }
 
         if !start_collision && frozen_pre <= 1 {
             self.house_move();
+            self.sync_elroy();
+            elroy_snap[1] = (self.state.elroy1, self.state.elroy2);
         }
 
         let mut applied_events = [false; 2];
@@ -2256,7 +2393,7 @@ impl Sim {
                         }
                         Collision::PacmanDeath(index) => {
                             events.push(Event::PacmanDied);
-                            self.start_death(index);
+                            self.start_death(index, true);
                             self.state.pacman.desired = action.direction();
                             self.finish_sprites_collision(&prev);
                             return StepResult {
@@ -2276,6 +2413,9 @@ impl Sim {
             }
         }
 
+        if home_timer_released_clyde {
+            self.state.elroy_suspended = false;
+        }
         for slot in 0..2usize {
             if frozen_slots[slot] && p_processed[slot] && et_dec[slot] {
                 self.state.energizer_timer = self.state.energizer_timer.saturating_add(1);
@@ -2316,7 +2456,7 @@ impl Sim {
             let result = self.step_frame_impl(action);
             events.extend(result.events);
             done = result.done;
-            if done {
+            if done && self.state.lives == 0 {
                 break;
             }
         }
@@ -2686,7 +2826,7 @@ mod tests {
         for (residue, threshold) in expected.into_iter().enumerate() {
             let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
             sim.state.mode_timer = if residue == 0 { 5 } else { residue as u32 - 1 };
-            sim.start_death(0);
+            sim.start_death(0, false);
             assert_eq!(sim.state().mode_timer % 6, residue as u32);
             assert_eq!(sim.state().death_resume_threshold, threshold);
         }
@@ -2717,5 +2857,240 @@ mod tests {
         assert_eq!(sim.state().lives, 0);
         assert_eq!(sim.state().level_substate, 4);
         assert!(sim.state().done);
+    }
+    #[test]
+    fn tunnel_speed_pattern_precedes_zero_fright_slot() {
+        let mut board = floor_board(8, 6);
+        board.tunnel = Some(Tunnel {
+            row: 2,
+            left_col: 1,
+            right_col: 5,
+            offscreen_pixels: 0,
+        });
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.cur_ghost_et = 0;
+        sim.force_fright_slot = true;
+        sim.state.ghosts[0].frightened = true;
+        sim.state.ghosts[0].x = 13;
+        sim.state.ghosts[0].y = 20;
+        assert_eq!(sim.active_pattern(0), PatternKind::Tunnel);
+        sim.state.ghosts[0].x = 52;
+        sim.state.ghosts[0].y = 20;
+        assert_eq!(sim.active_pattern(0), PatternKind::Fright);
+    }
+
+    #[test]
+    fn post_death_dot_counter_resets_at_clyde_threshold() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.release.died_in_level = true;
+        sim.state.release.global_dot_counter = 0;
+        for g in &mut sim.state.ghosts {
+            g.in_house = false;
+            g.released = true;
+            g.status = GhostStatus::Alive;
+        }
+        for _ in 0..31 {
+            sim.release_dot_event();
+        }
+        assert!(sim.state.release.died_in_level);
+        assert_eq!(sim.state.release.global_dot_counter, 31);
+        sim.release_dot_event();
+        assert!(!sim.state.release.died_in_level);
+        assert_eq!(sim.state.release.global_dot_counter, 0);
+    }
+
+    #[test]
+    fn death_home_timer_waits_for_pause_and_late_slot_shifts_animation() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.release.home_timer = 5;
+        sim.state.pacman.pause_frames = 1;
+        sim.death_increment_timers();
+        assert_eq!(sim.state.release.home_timer, 5);
+        sim.state.pacman.pause_frames = 0;
+        sim.death_increment_timers();
+        assert_eq!(sim.state.release.home_timer, 6);
+
+        assert_eq!(death_sprite_for_age(61, false), Some(208));
+        assert_eq!(death_sprite_for_age(61, true), None);
+        assert_eq!(death_sprite_for_age(62, true), Some(208));
+        assert_eq!(death_sprite_for_age(91, false), Some(212));
+        assert_eq!(death_sprite_for_age(91, true), Some(208));
+        assert_eq!(death_sprite_for_age(92, true), Some(212));
+
+        let mut late = Sim::new(floor_board(8, 8), 21).unwrap();
+        late.state.death_flag = 1;
+        late.state.death_late_slot = true;
+        late.state.death_age = 97;
+        late.state.mode_timer = 1;
+        late.step_frame(Action::Noop);
+        assert_eq!(late.state.death_age, 98);
+        assert_eq!(late.state.death_flag, 7);
+        let mut early = Sim::new(floor_board(8, 8), 21).unwrap();
+        early.state.death_flag = 1;
+        early.state.death_age = 96;
+        early.state.mode_timer = 1;
+        early.step_frame(Action::Noop);
+        assert_eq!(early.state.death_age, 97);
+        assert_eq!(early.state.death_flag, 7);
+
+        let mut zero_late = Sim::new(floor_board(8, 8), 21).unwrap();
+        zero_late.state.death_flag = 1;
+        zero_late.state.death_late_slot = true;
+        zero_late.state.death_age = 59;
+        zero_late.state.mode_timer = 1;
+        zero_late.state.ghosts[0].x = 44;
+        zero_late.state.ghosts[0].y = 44;
+        zero_late.step_frame(Action::Noop);
+        assert_eq!(zero_late.state.death_age, 60);
+        assert_eq!(
+            (zero_late.state.ghosts[0].x, zero_late.state.ghosts[0].y),
+            (44, 44)
+        );
+        zero_late.step_frame(Action::Noop);
+        assert_eq!(zero_late.state.death_age, 61);
+        assert_eq!(
+            (zero_late.state.ghosts[0].x, zero_late.state.ghosts[0].y),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn ghost_sprite_parity_clock_runs_in_substates_4_and_6_but_not_9_or_10() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.ghost_sprite_parity = false;
+        sim.state.ghost_sprite_clock = 6;
+        sim.state.level_substate = 4;
+        sim.update_ghost_sprite_parity(1);
+        assert_eq!(sim.state.ghost_sprite_clock, 7);
+        assert!(!sim.state.ghost_sprite_parity);
+        sim.state.level_substate = 6;
+        sim.update_ghost_sprite_parity(1);
+        assert_eq!(sim.state.ghost_sprite_clock, 0);
+        assert!(sim.state.ghost_sprite_parity);
+        sim.state.level_substate = 9;
+        sim.update_ghost_sprite_parity(1);
+        assert_eq!(sim.state.ghost_sprite_clock, 0);
+        assert!(sim.state.ghost_sprite_parity);
+        sim.state.level_substate = 10;
+        sim.update_ghost_sprite_parity(1);
+        assert_eq!(sim.state.ghost_sprite_clock, 0);
+        assert!(sim.state.ghost_sprite_parity);
+    }
+
+    #[test]
+    fn tunnel_wrap_uses_actual_pixel_moves_for_sprite_phase_and_direction() {
+        let mut board = floor_board(8, 6);
+        board.tunnel = Some(Tunnel {
+            row: 2,
+            left_col: 1,
+            right_col: 5,
+            offscreen_pixels: 0,
+        });
+        board.pacman_start = [1, 20];
+        let mut sim = Sim::new(board.clone(), 21).unwrap();
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        sim.state.pacman.x = 1;
+        sim.state.pacman.y = 20;
+        sim.state.pacman.dir = Some(Direction::Right);
+        sim.state.pacman.desired = Some(Direction::Right);
+        sim.state.pacman.corner_from = None;
+        sim.state.pacman.pause_frames = 0;
+        sim.state.pacman.normal_pattern = 0xffff_ffff;
+        sim.state.pacman.sprite_phase = 0;
+        sim.step_frame(Action::Right);
+        assert_eq!(sim.state.pacman.x, 63);
+        assert_eq!(sim.state.pacman.sprite_phase, 2);
+
+        let mut ghost_board = board;
+        ghost_board.pacman_start = [44, 44];
+        ghost_board.ghost_starts = [[1, 20], [4, 44], [28, 44], [36, 44]];
+        let mut sim = Sim::new(ghost_board, 21).unwrap();
+        sim.state.pacman.normal_pattern = 0;
+        sim.state.elroy_suspended = true;
+        sim.state.elroy1 = false;
+        sim.state.elroy2 = false;
+        for g in &mut sim.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
+        }
+        let g = &mut sim.state.ghosts[0];
+        g.x = 1;
+        g.y = 20;
+        g.dir = Direction::Right;
+        g.in_house = false;
+        g.status = GhostStatus::Alive;
+        g.frightened = false;
+        g.normal_pattern = 0xffff_ffff;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.ghosts[0].x, 63);
+        assert_eq!(sim.state.ghosts[0].last_move_dir, Direction::Right);
+    }
+
+    #[test]
+    fn level_clear_runs_through_substates_and_resets_for_next_level() {
+        let mut board = floor_board(8, 6);
+        board.pacman_start = [12, 20];
+        board.tiles[2 * 8 + 2] = Tile::Dot;
+        let mut sim = Sim::new(board, 1).unwrap();
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        for _ in 0..4 {
+            sim.step_frame(Action::Left);
+        }
+        assert!(sim.state.done);
+        assert_eq!(sim.state.level_substate, 3);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.level_substate, 12);
+        assert_eq!(sim.state.pacman.sprite, 192);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.level_substate, 13);
+        while sim.state.level_clear_age < 119 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state.level_substate, 15);
+        assert_eq!(
+            [
+                sim.state.ghosts[0].x,
+                sim.state.ghosts[1].x,
+                sim.state.ghosts[2].x,
+                sim.state.ghosts[3].x
+            ],
+            [0, 0, 0, 0]
+        );
+        while sim.state.level_clear_age < 216 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state.mode_timer, 0);
+        assert_eq!((sim.state.pacman.x, sim.state.pacman.y), (0, 0));
+        while sim.state.level_clear_age < 218 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!((sim.state.pacman.x, sim.state.pacman.y), (8, 148));
+        assert_eq!(sim.state.pacman.sprite, 184);
+        assert_eq!(sim.state.ghosts[0].y, 148);
+        assert_eq!(sim.state.ghosts[0].sprite, 128);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.pacman.sprite, 176);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.pacman.sprite, 194);
+        assert_eq!(sim.state.ghosts[0].sprite, 144);
+        while sim.state.level_clear_age < 233 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state.level_substate, 34);
+        sim.state.release.died_in_level = true;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.level_substate, 35);
+        assert_eq!(sim.state.level, 1);
+        assert_eq!(sim.state.dots_eaten, 0);
+        assert_eq!(sim.state.dots_remaining, 1);
+        assert!(!sim.state.release.died_in_level);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.level_substate, 36);
     }
 }
