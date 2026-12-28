@@ -52,7 +52,18 @@ PYTHONPATH=src \
   --board data/sim/board_l21.json \
   --trace /path/to/killscreen/data/sim/policy_720021.npz \
   --level 21 --frames-per-step 4 --start-delay 18
+
+# A 30-frame delayed trace for the 2908-state policy run.
+PYTHONPATH=src \
+/path/to/killscreen/.venv/bin/python sim/validation/validate.py replay-trace \
+  --board data/sim/board_l21.json \
+  --trace /path/to/killscreen/data/sim/policy_720024.npz \
+  --level 21 --frames-per-step 4 --start-delay 30 \
+  --random-directions /tmp/rng_cand.npy
 ```
+
+Batch traces named `data/sim/policy_<seed>.npz` carry their own `delay` field; pass that
+value as `--start-delay` and use the runtime frightened-turn table for exact turns.
 
 `--route-dir` defaults to `data/plans/routes_frames_plus/L21` under `KILLSCREEN_DATA` or the
 sibling `killscreen` checkout. `replay` and `replay-trace` accept `--json-out` for a
@@ -134,16 +145,22 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 46 passed. Synthetic Rust tests
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 53 passed. Synthetic Rust tests
   cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
-  age 220, death substates 4/6/9/10, game-over substates 6/7, actor freeze/zeroing/reset,
+  age 220, death substates 4/6/9/10, game-over substates 6/7 and the game-over end at age
+  341, game-over counter preservation and parity refresh, actor freeze/zeroing/reset,
   mode-timer-based resume thresholds, initial in-house ghost sprites, ghost sprite
-  planned-direction preview timing, tunnel speed-pattern priority over a zero-fright slot,
-  post-death dot-counter reset at the Clyde threshold, paused death home-timer gating, ghost
-  sprite parity clock in substates 4/6, wrap-aware sprite phase and movement direction,
-  mode-phase transition target choice, collision sprite preview direction, deferred Clyde
-  dot release, dot-release and home-timer Elroy clear timing, and level-clear substates
-  through the next-level reset.
+  planned-direction preview timing, death display-direction updates before the age 227
+  override, tunnel speed-pattern priority over a zero-fright slot, post-death dot-counter
+  reset only when Clyde is actually released, paused death home-timer gating, ghost sprite
+  parity clock in substates 4/6/12, wrap-aware sprite phase and movement direction,
+  mode-phase transition target choice, collision sprite preview direction, collision after
+  house movement restoring house ghosts and Elroy state, slot-0 immediate and slot-1 deferred
+  Clyde dot release, dot-release and home-timer Elroy clear timing, energizer-last-dot level
+  clear, level-clear substate 12 parity and sprite direction updates, zero-fright planned
+  direction only for ghosts newly reversed by that event, Blinky's projected tile for Inky
+  using the simulated tick direction and left-side wrap special case, and level-clear
+  substates through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -154,31 +171,41 @@ is needed.
   - L15: 2,777/2,777 exact frames (100.00%).
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
-- Replay against `data/sim/policy_death_720000.npz` with `replay-trace`:
-  **701/701 states exact (100.00%)**, 700/700 steps, all 43 trace fields 100%, first
-  divergence none, no skipped fields. The five sprite registers are exact at all 701 states;
-  checked at frame granularity over the full 2,800-frame trace, all five sprite registers
-  matched every frame including both deaths and resets. Both deaths (step 220 caught by Pinky
-  and step 525 caught by Blinky) match freeze, animation flags, lives loss, reset and resume
-  timing, including play after both resets through step 700.
-- Replay against `data/sim/policy_delay3_720000.npz` with `replay-trace --start-delay 3`:
-  **1481/1481 states exact (100.00%)**, 1480/1480 steps, all 43 trace fields 100%, first
-  divergence none, no skipped fields. Checked at frame granularity over the full 5,920-frame
-  trace, all 43 fields matched every frame. The trace covers the delayed level-21 start,
-  tunnel reversal timing, both deaths, the post-death dot-counter period, and the level-clear
-  transition into the next level.
-- Replay against `data/sim/policy_720001.npz` with `replay-trace --start-delay 20`:
-  **1915/1915 states exact (100.00%)**, 1914/1914 steps, all 43 trace fields 100%, first
-  divergence none, no skipped fields. Checked at frame granularity over the full 7,656-frame
-  trace, all 43 fields matched every frame. The trace covers a mode-phase transition while
-  ghosts are between tile centres, a death collision with a pending planned direction, two
-  post-death Elroy activations, and the level-clear transition.
-- Replay against `data/sim/policy_720021.npz` with `replay-trace --start-delay 18`:
-  **1339/1339 states exact (100.00%)**, 1338/1338 steps, all 43 trace fields 100%, first
-  divergence none, no skipped fields. Checked at frame granularity over the full 5,352-frame
-  trace, all 43 fields matched every frame. The trace covers a Clyde dot-counter release on
-  a house-bobbing phase, its deferred house movement and Elroy activation, and the final
-  game-over death substates.
+- Replay against all 16 policy traces with `replay-trace --random-directions /tmp/rng_cand.npy`
+  matched every state and all 43 fields 100%, with no skipped fields and no first divergence:
+  - `policy_death_720000.npz` (delay 0): 701/701 states exact. Checked at frame granularity
+    over the full 2,800-frame trace, all 43 fields matched every frame including both deaths
+    and resets. Both deaths (step 220 caught by Pinky and step 525 caught by Blinky) match
+    freeze, animation flags, lives loss, reset and resume timing, including play after both
+    resets through step 700.
+  - `policy_delay3_720000.npz` (delay 3): 1481/1481 states exact. Checked at frame granularity
+    over the full 5,920-frame trace, all 43 fields matched every frame. The trace covers the
+    delayed level-21 start, tunnel reversal timing, both deaths, the post-death dot-counter
+    period, and the level-clear transition into the next level.
+  - `policy_720001.npz` (delay 20): 1915/1915 states exact. Checked at frame granularity over
+    the full 7,656-frame trace, all 43 fields matched every frame. The trace covers a
+    mode-phase transition while ghosts are between tile centres, a death collision with a
+    pending planned direction, two post-death Elroy activations, and the level-clear
+    transition.
+  - `policy_720021.npz` (delay 18): 1339/1339 states exact. Checked at frame granularity over
+    the full 5,352-frame trace, all 43 fields matched every frame. The trace covers a Clyde
+    dot-counter release on a house-bobbing phase, its deferred house movement and Elroy
+    activation, and the final game-over death substates.
+  - `policy_720024.npz` (delay 30): 2908/2908 states exact. Checked at frame granularity over
+    the full 11,632-frame trace, all 43 fields matched every frame (500,004/500,004 field
+    comparisons).
+  - Batch traces, each replayed with its own `delay` field: `policy_720030.npz` (delay 23)
+    1145/1145; `policy_720041.npz` (delay 16) 1329/1329; `policy_720048.npz` (delay 2)
+    1353/1353; `policy_720057.npz` (delay 16) 1316/1316; `policy_720058.npz` (delay 28)
+    2370/2370; `policy_720063.npz` (delay 15) 2165/2165; `policy_720072.npz` (delay 20)
+    1962/1962; `policy_720075.npz` (delay 10) 1628/1628; `policy_720084.npz` (delay 29)
+    1199/1199; `policy_720086.npz` (delay 22) 1400/1400; `policy_720097.npz` (delay 2)
+    1320/1320.
+  - Frame-level all-43 checks against saved MAME dumps also matched every frame:
+    `policy_death_720000` 120,400/120,400; `policy_delay3_720000` 254,560/254,560;
+    `policy_720001` 329,208/329,208; `policy_720021` 230,136/230,136;
+    `policy_720024` 500,004/500,004; `policy_720058` 407,468/407,468;
+    `policy_720075` 279,844/279,844; `policy_720084` 206,056/206,056.
 - Death/life model: collision sets `death_flag` to the caught ghost number (1..4), freezes
   actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 (or 61 when the
   collision happened in the second tick slot) ghosts move to `(0,0)` and `death_flag` steps
@@ -190,33 +217,45 @@ is needed.
   `118 - ((mode_timer_at_death % 6 + 1) % 6)` frames after age 225. `home_timer` advances on
   normal frames with an executed Pac-Man tick (unless food resets it) and on death frames.
   Scatter target row `-4` fixes Pinky's tie at the top corridor during post-reset scatter.
+  On the last life, the game-over branch sets substate 6 at age 221, substate 7 at ages
+  222/223, and substate 0 with `game_state=1` at age 341; it preserves release counters,
+  updates ghost sprite parity and refreshes sprites, and the sim keeps stepping until that
+  final game state.
 - Sprite model: ghost sprites use `128 + direction*8 + parity*4` with direction order
   Right/Down/Left/Up; their direction uses the one-tile `planned_dir` preview with the
-  one-frame lag, and the shared parity toggles every 8 qualifying frames (substates 3, 4 and
-  6 with previous `mode_timer > 0`), resetting at age 227. The collision frame also computes
-  ghost sprite directions from the planned preview before freezing. Ghost sprites force `128`
-  at age 227, and use the initial special directions `[Left, Down, Up, Up]` from age 230.
-  Pac-Man's sprite direction lags the movement direction by one frame; the mouth phase
-  advances with moved pixel slots, resets on turns/reversals, forces half-open on dot frames
-  and closed on pause frames, and has a 208..252 death animation plus reset sprites at ages
-  227/229/230.
-- Rules tightened by the delayed traces: the tunnel speed pattern takes precedence over the
-  zero-fright slot; ghost target selection uses the next mode phase on the frame of a phase
-  change while the reversal request applies at frame end; the collision frame computes ghost
-  sprite directions from the planned preview; the post-death global dot counter resets at the
-  Clyde threshold instead of when no ghost is waiting; a Clyde dot-counter release defers its
-  house movement to the end of the release frame, so a same-frame bob still runs, while
-  Elroy suspension clears in house movement even on a no-move phase, at different points for
-  slot-0 dot release, slot-1 dot release, and home-timer release; death home-timer increments
-  wait for Pac-Man's eating pause; the death animation 7/8-frame phase depends on whether the
-  collision happened in the second tick slot; the ghost sprite parity clock runs through
-  substates 4 and 6 and stops at 9/10; tunnel wrapping uses the actual wrapped pixel delta for
-  sprite phase and movement direction; game over uses substates 6 and 7 through age 223 and
-  enters substate 0 with game state 1 at age 341; and level clear runs through substates
-  12..36, actor reset, and the next-level dot reset, with the ghost-hide transition aligned
-  to the six-frame cadence at frame mod 6 == 5 after at least 117 frames.
+  one-frame lag, and the shared parity toggles every 8 qualifying frames (substates 3, 4, 6
+  and 12 with previous `mode_timer > 0`), resetting at age 227. The collision frame computes
+  ghost sprite directions from the planned preview before freezing. Death frames update ghost
+  display directions before the age 227/230 overrides. Level-clear frames update ghost display
+  directions and sprites through the hide transition and advance parity in substate 12. Ghost
+  sprites force `128` at age 227, and use the initial special directions `[Left, Down, Up, Up]`
+  from age 230. Pac-Man's sprite direction lags the movement direction by one frame; the mouth
+  phase advances with moved pixel slots, resets on turns/reversals, forces half-open on dot
+  frames and closed on pause frames, and has a 208..252 death animation plus reset sprites at
+  ages 227/229/230.
+- Rules tightened by the delayed and batch traces: the tunnel speed pattern takes precedence
+  over the zero-fright slot; ghost target selection uses the next mode phase on the frame of a
+  phase change while the reversal request applies at frame end; the collision frame computes
+  ghost sprite directions from the planned preview; a collision after house movement restores
+  in-house ghosts and Elroy flags to the pre-house-move snapshot; the post-death global dot
+  counter resets only when Clyde is actually released by the dot counter; a Clyde dot-counter
+  release begins leaving the house immediately on slot 0 and is deferred to the end of the
+  release frame on slot 1, while non-Clyde dot releases remain immediate; Elroy suspension
+  clears in house movement even on a no-move phase, at different points for slot-0 dot
+  release, slot-1 dot release, and home-timer release; an energizer eaten as the last dot
+  starts the level-clear state; Blinky's projected tile for Inky uses the simulated tick's
+  direction and projects on the right side of the tunnel while keeping the left-side stale
+  tile special case; a zero-fright event uses the frightened planned choice only for ghosts
+  newly reversed by that event; death home-timer increments wait for Pac-Man's eating pause;
+  the death animation 7/8-frame phase depends on whether the collision happened in the second
+  tick slot; the ghost sprite parity clock runs through substates 4, 6 and 12 and stops at
+  9/10; tunnel wrapping uses the actual wrapped pixel delta for sprite phase and movement
+  direction; game over uses substates 6 and 7 through age 223 and enters substate 0 with game
+  state 1 at age 341; and level clear runs through substates 12..36, actor reset, and the
+  next-level dot reset, with the ghost-hide transition aligned to the six-frame cadence at
+  frame mod 6 == 5 after at least 117 frames.
 - Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
   the recorded trace can still differ in random play; the level-clear transition timing is
-  pinned at the level 20 to 21 boundary by the two delayed traces and the level-21 route and
-  was not separately recorded on other levels; and the runtime frightened-turn table is still
+  pinned at the level 20 to 21 boundary by the delayed traces and the level-21 route and was
+  not separately recorded on other levels; and the runtime frightened-turn table is still
   required for exact frightened turns and is never committed.
