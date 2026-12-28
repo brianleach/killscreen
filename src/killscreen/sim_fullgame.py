@@ -50,6 +50,8 @@ RUST_OPTION_KEYS = (
     "death_step_bonus",
     "risk_weight",
     "ghost_weight",
+    "danger_radius",
+    "step_danger_weight",
     "rollout_sticky",
     "common_random",
     "keep_previous",
@@ -64,6 +66,36 @@ RUST_OPTION_KEYS = (
     "adaptive",
     "danger_threshold",
     "adaptive_trials",
+    "recover_path",
+    "adversarial_stickies",
+    "recover_ghost_weight",
+    "recover_greedy",
+    "adversarial_double_stickies",
+    "adversarial_triple_stickies",
+    "max_dots_diff",
+    "adaptive_paths",
+    "adaptive_on_death",
+    "threads",
+    "death_rate_weight",
+    "adaptive_death_threshold",
+    "adaptive_steps",
+    "endgame_dots",
+    "expectimax",
+    "expectimax_horizon",
+    "expectimax_beam",
+    "expectimax_risk",
+    "expectimax_death_penalty",
+    "expectimax_clear_bonus",
+    "expectimax_dot_reward",
+    "expectimax_progress_weight",
+    "expectimax_danger_weight",
+    "expectimax_threads",
+    "expectimax_survival_reward",
+    "path_lookahead",
+    "death_tolerance",
+    "near_route_candidates",
+    "route_dots_diff",
+    "route_max_tile_distance",
 )
 
 
@@ -552,6 +584,8 @@ def _add_planner_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--replan", type=int, default=None)
     parser.add_argument("--route-candidates", type=int, default=None)
     parser.add_argument("--danger-weight", type=float, default=None)
+    parser.add_argument("--danger-radius", type=float, default=None)
+    parser.add_argument("--step-danger-weight", type=float, default=None)
     parser.add_argument("--planner-seed", type=int, default=None)
     parser.add_argument("--trials", type=int, default=None)
     parser.add_argument("--death-penalty", type=float, default=None)
@@ -572,6 +606,36 @@ def _add_planner_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--danger-threshold", type=float, default=None)
     parser.add_argument("--adaptive-trials", type=int, default=None)
+    parser.add_argument("--recover-path", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--adversarial-stickies", type=int, default=None)
+    parser.add_argument("--recover-ghost-weight", type=float, default=None)
+    parser.add_argument("--recover-greedy", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--adversarial-double-stickies", type=int, default=None)
+    parser.add_argument("--adversarial-triple-stickies", type=int, default=None)
+    parser.add_argument("--max-dots-diff", type=int, default=None)
+    parser.add_argument("--adaptive-paths", type=int, default=None)
+    parser.add_argument("--adaptive-on-death", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--threads", type=int, default=None)
+    parser.add_argument("--death-rate-weight", type=float, default=None)
+    parser.add_argument("--adaptive-death-threshold", type=float, default=None)
+    parser.add_argument("--adaptive-steps", type=int, default=None)
+    parser.add_argument("--endgame-dots", type=int, default=None)
+    parser.add_argument("--expectimax", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--expectimax-horizon", type=int, default=None)
+    parser.add_argument("--expectimax-beam", type=int, default=None)
+    parser.add_argument("--expectimax-risk", type=float, default=None)
+    parser.add_argument("--expectimax-death-penalty", type=float, default=None)
+    parser.add_argument("--expectimax-clear-bonus", type=float, default=None)
+    parser.add_argument("--expectimax-dot-reward", type=float, default=None)
+    parser.add_argument("--expectimax-progress-weight", type=float, default=None)
+    parser.add_argument("--expectimax-danger-weight", type=float, default=None)
+    parser.add_argument("--expectimax-threads", type=int, default=None)
+    parser.add_argument("--expectimax-survival-reward", type=float, default=None)
+    parser.add_argument("--path-lookahead", type=int, default=None)
+    parser.add_argument("--death-tolerance", type=float, default=None)
+    parser.add_argument("--near-route-candidates", type=int, default=None)
+    parser.add_argument("--route-dots-diff", type=int, default=None)
+    parser.add_argument("--route-max-tile-distance", type=int, default=None)
 
 
 def main(argv: list[str] | None = None) -> int:

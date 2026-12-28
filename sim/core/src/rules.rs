@@ -650,6 +650,29 @@ impl Sim {
         })
     }
 
+    /// Restore this sim to `state` while keeping the same board. Transient per-frame
+    /// fields are cleared exactly as in `from_state`, so the next step matches a fresh sim.
+    pub fn reset_state(&mut self, state: &State) -> Result<(), String> {
+        let display_level = state.level.saturating_add(1);
+        self.params = LevelParams::for_pacman(display_level);
+        self.state = state.clone();
+        self.cur_slot = 1;
+        self.cur_ghost_et = 0;
+        self.cur_elroy1 = false;
+        self.cur_elroy2 = false;
+        self.cur_phase = ModePhase::Scatter;
+        self.force_fright_slot = false;
+        self.dot_released_clyde_early = false;
+        self.pending_dot_release = [false; 4];
+        self.zero_fright_new_reverse = [false; 4];
+        self.zero_fright_event = false;
+        self.zero_fright_event_slot = 0;
+        self.ghost_et_arr = [0, 0];
+        self.house_revived = [false; 4];
+        self.force_initial_sprite_frame = false;
+        Ok(())
+    }
+
     pub fn board(&self) -> &Board {
         &self.board
     }

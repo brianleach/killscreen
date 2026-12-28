@@ -185,6 +185,12 @@ class SimPacmanEnv(gym.Env):
         state: dict[str, int] = {
             "pacman_x": int(raw["pacman"]["x"]),
             "pacman_y": int(raw["pacman"]["y"]),
+            "pacman_dir": {
+                "Up": 1,
+                "Down": 2,
+                "Left": 3,
+                "Right": 4,
+            }.get(raw["pacman"].get("dir"), 0),
             "level": int(raw["level"]),
             "level_substate": int(raw.get("level_substate", 3)),
             "death_flag": int(raw.get("death_flag", 0)),

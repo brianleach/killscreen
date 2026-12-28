@@ -130,6 +130,26 @@ class MazeGraph:
         self._dist_cache[start] = found
         return found
 
+    def path_to(self, start: int, end: int) -> list[int]:
+        if start == end:
+            return [start]
+        parent: dict[int, int] = {start: start}
+        queue = deque([start])
+        while queue:
+            at = queue.popleft()
+            for other in self.next.get(at, {}).values():
+                if other in parent:
+                    continue
+                parent[other] = at
+                if other == end:
+                    path = [end]
+                    while path[-1] != start:
+                        path.append(parent[path[-1]])
+                    path.reverse()
+                    return path
+                queue.append(other)
+        return []
+
 
 class PacmanTracker:
     """Exact pixel model of Pac-Man movement and dot-eating pauses for one live state."""
@@ -391,6 +411,9 @@ class RouteData:
         )
         self.feat_frames = feat_frames
         self.weights = np.array([weight for _, weight in FEATURE_KEYS], dtype=np.float32)
+        self.dots_eaten = (
+            states[:, index["dots_eaten"]].astype(np.int64) if "dots_eaten" in index else None
+        )
 
     def _vector(self, state: dict[str, Any]) -> np.ndarray:
         return np.array([float(state.get(key, 0)) for key, _ in FEATURE_KEYS], dtype=np.float32)
@@ -399,7 +422,12 @@ class RouteData:
         frames = self.matches(state, limit=1)
         return frames[0] if frames else None
 
-    def matches(self, state: dict[str, Any], limit: int = 1) -> list[int]:
+    def matches(
+        self,
+        state: dict[str, Any],
+        limit: int = 1,
+        max_dots_diff: int | None = None,
+    ) -> list[int]:
         here = self.maze.tile_index(int(state["pacman_x"]), int(state["pacman_y"]))
         rows = self.by_tile.get(here)
         if not rows:
@@ -414,6 +442,63 @@ class RouteData:
             if self.max_distance is not None and float(dist[position]) > self.max_distance:
                 break
             frame = int(self.feat_frames[rows[position]])
+            if (
+                max_dots_diff is not None
+                and self.dots_eaten is not None
+                and abs(int(self.dots_eaten[frame]) - int(state.get("dots_eaten", 0)))
+                > max_dots_diff
+            ):
+                continue
+            run = self.run_of[frame]
+            if run in seen_runs:
+                continue
+            seen_runs.add(run)
+            found.append(frame)
+            if len(found) >= limit:
+                break
+        return found
+
+    def matches_near(
+        self,
+        state: dict[str, Any],
+        maze: MazeGraph,
+        limit: int = 1,
+        *,
+        max_dots_diff: int = 20,
+        max_tile_distance: int = 12,
+    ) -> list[int]:
+        here = maze.tile_index(int(state["pacman_x"]), int(state["pacman_y"]))
+        if here < 0 or not self.feat_frames or self.dots_eaten is None:
+            return []
+        dist_from_here = maze.distances_from(here)
+        frames = np.asarray(self.feat_frames, dtype=np.int64)
+        dots = self.dots_eaten[frames]
+        live_dots = int(state.get("dots_eaten", 0))
+        mask = np.abs(dots - live_dots) <= max_dots_diff
+        rows = np.flatnonzero(mask)
+        if not len(rows):
+            return []
+        vector = self._vector(state)
+        diff = (self.feat[rows] - vector) * self.weights
+        # Pac-Man's exact position is replaced by graph distance to the route tile.
+        diff[:, 0] = 0.0
+        diff[:, 1] = 0.0
+        tile_dist = np.empty(len(rows), dtype=np.float32)
+        for index, position in enumerate(rows.tolist()):
+            frame = int(frames[position])
+            tile = self.tiles[frame]
+            distance = dist_from_here.get(tile)
+            tile_dist[index] = 1e6 if distance is None else float(distance)
+        dist = (diff * diff).sum(axis=1) + (tile_dist * 8.0) ** 2
+        order = np.argsort(dist)
+        found: list[int] = []
+        seen_runs: set[int] = set()
+        for position in order.tolist():
+            frame = int(frames[rows[position]])
+            tile = self.tiles[frame]
+            distance = dist_from_here.get(tile)
+            if distance is None or distance > max_tile_distance:
+                continue
             run = self.run_of[frame]
             if run in seen_runs:
                 continue
