@@ -111,7 +111,8 @@ maze is committed. Early-turn action buffering lets the planner reach the level-
 screen under sticky actions 0.25: 100/100 level-21 clears on seeds 760000-760099 with 0.01
 lives lost per board, a full 235-board simulator run on seed 760200, and a live MAME full-boot
 run through level 255. See [Headless simulator](docs/simulator.md) for build steps, runtime
-data, planners, training scripts and validation results.
+data, planners, training scripts and validation results. Proof recordings are on the
+[Pac-Man page](docs/pac-man.html#kill-screen) and in [docs/video](docs/video).
 
 ## Adding a new game
 

@@ -90,7 +90,7 @@ td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(-
 .lead{grid-column:1/-1;max-width:none;margin:0;border-top:5px solid #ffe04a;padding-top:12px;font-size:17px}
 .hero .in.solo{grid-template-columns:minmax(0,1fr)}
 .screen{width:min(100%,336px);justify-self:end}
-.screen img{display:block;width:100%;height:auto;background:#000;image-rendering:pixelated}
+.screen img,.screen video{display:block;width:100%;height:auto;background:#000;image-rendering:pixelated}
 .screen figcaption{margin-top:10px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:20px 0 0;padding:0;list-style:none}
 .cards li{position:relative;background:var(--bg);padding:16px;scroll-margin-top:16px}
