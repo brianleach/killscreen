@@ -347,15 +347,20 @@ def route_start_state(states: np.ndarray, keys: list[str]) -> dict[str, Any]:
     def value(name: str, default: int) -> int:
         return int(row[column[name]]) if name in column else default
 
+    mode_timer = value("mode_timer", 1)
     return {
         "pacman_x": value("pacman_x", 0),
         "pacman_y": value("pacman_y", 0),
         "ghost_positions": [
             [value(f"{name}_x", 0), value(f"{name}_y", 0)] for name in GHOST_NAMES
         ],
-        "mode_timer": value("mode_timer", 1),
+        "mode_timer": mode_timer,
         "home_timer": value("home_timer", 1),
         "house_phase": 0,
+        # A reset snapshot is already one boot frame into the game.
+        "ghost_sprite_clock": 1 if mode_timer > 1 else 0,
+        "pacman_sprite_phase": 5 if mode_timer > 1 else 4,
+        "suppress_initial_sprite_frame": mode_timer > 1,
     }
 
 
@@ -465,6 +470,99 @@ def replay(
         "fields": field_stats,
         "first_divergence": first_divergence,
         "done_frames": done_frames,
+        "errors": errors,
+    }
+
+
+def replay_frame_trace(
+    board: dict[str, Any],
+    keys: list[str],
+    states: np.ndarray,
+    actions: np.ndarray,
+    *,
+    level: int,
+    start_state: dict[str, Any] | None = None,
+    random_directions: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Replay a frame-level trace (one action per frame) and compare all trace fields."""
+    import killscreen_sim
+
+    sim_class = getattr(killscreen_sim, "Sim", None) or getattr(killscreen_sim, "PySim", None)
+    if sim_class is None:
+        raise RuntimeError("killscreen_sim has neither Sim nor PySim")
+    column = {key: index for index, key in enumerate(keys)}
+    getters = _trace_getters()
+    supported = [key for key in keys if key in getters]
+    skipped = [key for key in keys if key not in getters]
+    if random_directions is not None:
+        board = dict(board)
+        flat = np.asarray(random_directions).reshape(-1)
+        board["random_directions"] = [int(v) & 3 for v in flat.tolist()]
+    if start_state is not None:
+        if not hasattr(sim_class, "new_with_start"):
+            raise RuntimeError("binding does not expose new_with_start")
+        sim = sim_class.new_with_start(json.dumps(board), level, json.dumps(start_state))
+    else:
+        sim = sim_class(json.dumps(board), level)
+    states = np.asarray(states)
+    actions = np.asarray(actions).reshape(-1)
+    field_stats: dict[str, dict[str, Any]] = {
+        key: {"matches": 0, "total": 0, "first_divergence": None} for key in supported
+    }
+    exact_frames = 0
+    first_divergence: dict[str, Any] | None = None
+    errors: list[dict[str, Any]] = []
+
+    def compare(row_index: int, sim_state: dict[str, Any]) -> None:
+        nonlocal exact_frames, first_divergence
+        row = states[row_index]
+        diffs: dict[str, dict[str, int]] = {}
+        for key in supported:
+            expected = int(row[column[key]])
+            try:
+                actual = int(getters[key](sim_state))
+            except (KeyError, IndexError, TypeError) as exc:
+                errors.append({"frame": row_index, "field": key, "error": repr(exc)})
+                actual = None
+            stats = field_stats[key]
+            stats["total"] += 1
+            if actual == expected:
+                stats["matches"] += 1
+            else:
+                if stats["first_divergence"] is None:
+                    stats["first_divergence"] = {
+                        "frame": row_index,
+                        "expected": expected,
+                        "actual": actual,
+                    }
+                diffs[key] = {"expected": expected, "actual": actual}
+        if not diffs:
+            exact_frames += 1
+        elif first_divergence is None:
+            first_divergence = {"frame": row_index, "fields": diffs}
+
+    compare(0, _sim_state(sim))
+    frames = min(len(actions), len(states) - 1)
+    for index in range(frames):
+        frame_index = index + 1
+        try:
+            _step_result(sim, int(actions[index]))
+            sim_state = _sim_state(sim)
+        except Exception as exc:
+            errors.append({"frame": frame_index, "action": int(actions[index]), "error": repr(exc)})
+            break
+        compare(frame_index, sim_state)
+    frames_compared = field_stats[supported[0]]["total"] if supported else 0
+    for stats in field_stats.values():
+        stats["rate"] = stats["matches"] / stats["total"] if stats["total"] else 0.0
+    return {
+        "level": level,
+        "frames_compared": frames_compared,
+        "exact_frames": exact_frames,
+        "exact_frame_rate": exact_frames / frames_compared if frames_compared else 0.0,
+        "fields": field_stats,
+        "skipped_fields": skipped,
+        "first_divergence": first_divergence,
         "errors": errors,
     }
 
@@ -609,16 +707,19 @@ def print_report(report: dict[str, Any]) -> None:
 
 
 def print_trace_report(report: dict[str, Any]) -> None:
+    compared = report.get("frames_compared", report.get("states_compared"))
+    exact = report.get("exact_frames", report.get("exact_states"))
+    rate = report.get("exact_frame_rate", report.get("exact_state_rate", 0.0))
     print(
-        f"level {report['level']} trace: {report['states_compared']} states compared "
-        f"({report['steps_compared']} steps), {report['exact_states']} exact "
-        f"({report['exact_state_rate']:.2%})"
+        f"level {report['level']} trace: {compared} frames compared, "
+        f"{exact} exact ({rate:.2%})"
     )
     print(f"{'field':<20} {'match':>8} {'rate':>8}  first divergence")
     for field, stats in report["fields"].items():
         first = stats["first_divergence"]
         where = (
-            f"step {first['step']} expected {first['expected']} got {first['actual']}"
+            f"frame {first.get('frame', first.get('step'))} "
+            f"expected {first['expected']} got {first['actual']}"
             if first is not None
             else "-"
         )
@@ -634,10 +735,12 @@ def print_trace_report(report: dict[str, Any]) -> None:
             f"{field} expected {diff['expected']} got {diff['actual']}"
             for field, diff in first["fields"].items()
         )
-        print(f"first divergence: step {first['step']}: {details}")
-    if report["skipped_fields"]:
+        print(
+            f"first divergence: frame {first.get('frame', first.get('step'))}: {details}"
+        )
+    if report.get("skipped_fields"):
         print(f"skipped fields: {', '.join(report['skipped_fields'])}")
-    if report["done_steps"]:
+    if report.get("done_steps"):
         print(f"sim reported done at steps: {report['done_steps'][:10]}")
     if report["errors"]:
         print(f"errors: {report['errors'][:5]}")
@@ -678,6 +781,20 @@ def main(argv: list[str] | None = None) -> int:
         help="do not use the route frame-0 snapshot for level 1",
     )
 
+    frame_cmd = sub.add_parser(
+        "replay-frame-trace", help="replay a frame-level trace one action per frame"
+    )
+    frame_cmd.add_argument("--board", type=Path, default=Path("data/sim/board_l21.json"))
+    frame_cmd.add_argument("--trace", type=Path, required=True)
+    frame_cmd.add_argument("--level", type=int, required=True)
+    frame_cmd.add_argument("--json-out", type=Path, default=None)
+    frame_cmd.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime-only 8192-entry frightened-turn candidate table (.npy)",
+    )
+
     trace_cmd = sub.add_parser(
         "replay-trace", help="replay a step-level policy trace with held actions"
     )
@@ -713,6 +830,29 @@ def main(argv: list[str] | None = None) -> int:
     random_directions = (
         np.load(args.random_directions) if args.random_directions is not None else None
     )
+    if args.command == "replay-frame-trace":
+        trace = np.load(args.trace, allow_pickle=True)
+        keys = [str(key) for key in trace["keys"].tolist()]
+        states = np.asarray(trace["states"])
+        actions = np.asarray(trace["actions"]).reshape(-1)
+        start_state = None
+        if "start_kind" in trace and str(trace["start_kind"]) == "snapshot":
+            start_state = route_start_state(states, keys)
+        report = replay_frame_trace(
+            board,
+            keys,
+            states,
+            actions,
+            level=args.level,
+            start_state=start_state,
+            random_directions=random_directions,
+        )
+        print_trace_report(report)
+        if args.json_out is not None:
+            _safe_output_path(args.json_out).write_text(
+                json.dumps(report, indent=2) + "\n"
+            )
+        return 0
     if args.command == "replay-trace":
         trace = np.load(args.trace, allow_pickle=True)
         keys = [str(key) for key in trace["keys"].tolist()]

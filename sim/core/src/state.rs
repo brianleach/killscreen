@@ -102,6 +102,10 @@ pub struct PacmanState {
     /// Pac-Man sprite register value.
     #[serde(default = "default_pacman_sprite")]
     pub sprite: u8,
+    /// Unswapped Pac-Man sprite value for the current frame (used while sprite
+    /// registers are swapped during an energizer).
+    #[serde(default = "default_pacman_sprite")]
+    pub display_sprite: u8,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -301,6 +305,27 @@ pub struct State {
     /// How many of the level's two fruit spawn thresholds have passed (0..2).
     #[serde(default)]
     pub fruit_spawned: u8,
+    /// True on the first live frame of a new level before actors start ticking.
+    #[serde(default)]
+    pub level_start_pending: bool,
+    /// Intermission kind for the current level-clear sequence (0 none).
+    #[serde(default)]
+    pub level_clear_intermission: u8,
+    /// Sprite parity held while an eaten ghost is in its pending-eyes freeze.
+    #[serde(default)]
+    pub pending_eyes_parity: Option<bool>,
+    /// Special sprite value shown in the second ghost slot while an eaten
+    /// ghost is pending eyes, and whether it is ready to show.
+    #[serde(default)]
+    pub pending_special_value: Option<u8>,
+    #[serde(default)]
+    pub pending_special_ready: bool,
+    /// True after Blinky leaves the house following an eaten-ghost return.
+    #[serde(default)]
+    pub elroy_resume_pending: bool,
+    /// Snapshot start that already passed the first sprite frame.
+    #[serde(default)]
+    pub suppress_initial_sprite_frame: bool,
 }
 
 fn default_level_substate() -> u8 {
@@ -337,6 +362,12 @@ pub struct StartState {
     pub mode_timer: u32,
     pub home_timer: u16,
     pub house_phase: u8,
+    #[serde(default)]
+    pub ghost_sprite_clock: Option<u8>,
+    #[serde(default)]
+    pub pacman_sprite_phase: Option<u8>,
+    #[serde(default)]
+    pub suppress_initial_sprite_frame: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
