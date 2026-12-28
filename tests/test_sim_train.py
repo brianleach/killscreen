@@ -389,6 +389,49 @@ def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None
         env.close()
 
 
+def test_eval_sim_levels_parse_and_synthetic_evaluation(board_path: Path, tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
+
+    spec = importlib.util.spec_from_file_location(
+        "eval_sim_levels", HERE / "scripts" / "eval_sim_levels.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.parse_levels("1,2,5-6") == [1, 2, 5, 6]
+    assert module.parse_seeds("700000-700001,5") == [700000, 700001, 5]
+    meta = {
+        "game": "pacman",
+        "obs_mode": "maze_turns",
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "obs_size": [84, 84],
+        "downscale": "area",
+        "obs_shape": [150],
+        "ram_dim": 0,
+        "n_actions": 5,
+    }
+    path = tmp_path / "policy.pt"
+    save_checkpoint(
+        str(path), ActorCritic(_space_from_meta(meta), 5), PPOConfig(), meta=meta
+    )
+    summary = module.evaluate(
+        str(path),
+        str(board_path),
+        [1, 2],
+        [1, 2],
+        sticky=0.0,
+        delay=0,
+        max_steps=5,
+        workers=1,
+    )
+    assert set(summary["levels"]) == {"1", "2"}
+    assert summary["levels"]["1"]["games"] == 2
+    assert len(summary["episodes"]) == 4
+    assert all(row["steps"] == 5 for row in summary["episodes"])
+
+
 def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> None:
     pytest.importorskip("torch")
     from killscreen.eval import env_settings
