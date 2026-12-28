@@ -601,7 +601,11 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
   chain.
 - A 16-game Rust-planner DAgger round and KL-anchored fine-tune did not improve the learned
   policy: 1/20 clears and 2.9 deaths per board against the base policy's 5/20 and 2.7 on
-  seeds 737000-737019.
+  seeds 737000-737019. A second 32-game round (seeds 736200-736231) and more fine-tunes also
+  failed to replicate any gain. A 500k-step PPO run from `pac21_sticky_best.pt` reached
+  24/80 clears on simulator seeds against 18/80 for the base, and 8/20 on MAME seeds
+  738010-738029 against 5/20, but the fresh simulator block showed no clear-rate gain and the
+  MAME difference is within noise. No learned-policy gain is confirmed.
 
 The deterministic route result remains the cleaner kill screen (sticky off: 0 deaths,
 4 lives, score 668,800). The sticky-actions run above is the planner, not a learned policy.

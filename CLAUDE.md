@@ -1390,9 +1390,12 @@ Verified API details (0.289):
   `kill_screen_tiles` and `--continue-on-mismatch` cleared levels 1-255 with live play exact
   outside intermission substates 32-36, matched the simulator's 699,500 score and 1 life at
   level 256, then diverged after 30 states of continued kill-screen play (the same gap).
-- Rust-planner DAgger round 2 (16 games, seeds 736100-736115) plus KL fine-tune did not
-  improve `pac21_sticky_best.pt`: 1/20 clears, 2.9 deaths vs base 5/20, 2.7 on seeds
-  737000-737019. Rollout batches also have an optional `threads` setting.
+- Rust-planner DAgger rounds (16 games seeds 736100-736115 and 32 games 736200-736231) and
+  fine-tunes did not reliably improve `pac21_sticky_best.pt`. A 500k-step PPO run
+  (`runs/pac21_rust_ppo_500k/step_0499712.pt`) got 24/80 clears vs base 18/80 on simulator
+  seeds 737000-737079 and 8/20 vs 5/20 on MAME seeds 738010-738029, but the fresh simulator
+  block showed no gain and the MAME difference is within noise. No confirmed learned-policy
+  improvement. Rollout batches also have an optional `threads` setting.
 
 ## Layout
 
