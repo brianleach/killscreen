@@ -359,6 +359,36 @@ def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:
     assert not torch.equal(before, after)
 
 
+def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None:
+    pytest.importorskip("torch")
+    spec = importlib.util.spec_from_file_location(
+        "train_sim_ppo", HERE / "scripts" / "train_sim_ppo.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.parse_levels("1,2,5-7") == [1, 2, 5, 6, 7]
+    assert module.parse_weights("1,2") == [1.0, 2.0]
+    env = module.make_env(
+        str(board_path),
+        levels=[1, 2, 5],
+        level_weights=[0.0, 1.0, 0.0],
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    try:
+        _, info = env.reset(seed=1)
+        assert info["level_display"] == 2
+        _, info = env.reset()
+        assert info["level_display"] == 2
+        env.unwrapped.level = 1
+        env.unwrapped.save_state("here")
+        _, info = env.reset(options={"state": "here", "frames": 1})
+        assert info["level_display"] == 2
+    finally:
+        env.close()
+
+
 def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> None:
     pytest.importorskip("torch")
     from killscreen.eval import env_settings

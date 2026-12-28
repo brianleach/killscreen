@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
+import numpy as np
 
 from killscreen.env import MAZE_VIEWS, resolve_game
 from killscreen.ppo import PPOConfig, load_checkpoint, save_checkpoint, train
@@ -28,10 +29,70 @@ from killscreen.sim_env import SimPacmanEnv
 from killscreen.sim_lives import SimPacmanLives
 
 
+class MixedLevels(gym.Wrapper):
+    """Choose a displayed level for each fresh reset from a weighted list.
+
+    A saved-state reset (near-death practice) keeps the level of that state.
+    """
+
+    def __init__(
+        self,
+        env: gym.Env,
+        levels: list[int] | tuple[int, ...],
+        weights: list[float] | tuple[float, ...] | None = None,
+    ) -> None:
+        super().__init__(env)
+        self.levels = [int(level) for level in levels]
+        if not self.levels:
+            raise ValueError("levels must not be empty")
+        if weights is None:
+            self.prob = None
+        else:
+            if len(weights) != len(self.levels):
+                raise ValueError("level weights must match levels")
+            array = np.asarray(weights, dtype=np.float64)
+            if np.any(array < 0) or array.sum() <= 0:
+                raise ValueError("level weights must be nonnegative with a positive sum")
+            self.prob = array / array.sum()
+        self._rng = np.random.default_rng()
+
+    def reset(
+        self, *, seed: int | None = None, options: dict | None = None
+    ) -> tuple[Any, dict[str, Any]]:
+        if seed is not None:
+            self._rng = np.random.default_rng(seed)
+        if not options or "state" not in options:
+            index = int(self._rng.choice(len(self.levels), p=self.prob))
+            self.env.unwrapped.level = self.levels[index]
+        return self.env.reset(seed=seed, options=options)
+
+
+def parse_levels(spec: str) -> list[int]:
+    levels: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            first, last = part.split("-", 1)
+            levels.extend(range(int(first), int(last) + 1))
+        else:
+            levels.append(int(part))
+    return levels
+
+
+def parse_weights(spec: str | None) -> list[float] | None:
+    if spec is None:
+        return None
+    return [float(part) for part in spec.split(",") if part.strip()]
+
+
 def make_env(
     board: str,
     *,
     level: int = 21,
+    levels: list[int] | None = None,
+    level_weights: list[float] | None = None,
     sticky_action_prob: float = 0.25,
     start_delay_max_frames: int = 30,
     frame_skip: int = 4,
@@ -53,6 +114,8 @@ def make_env(
     )
     if near_deaths is not None:
         env = SimPacmanLives(env, start_prob=near_deaths)
+    if levels:
+        env = MixedLevels(env, levels, level_weights)
     return env
 
 
@@ -60,6 +123,8 @@ def env_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "board": args.board,
         "level": args.level,
+        "levels": args.level_list,
+        "level_weights": args.level_weight_list,
         "sticky_action_prob": args.sticky_action_prob,
         "start_delay_max_frames": args.start_delay_max_frames,
         "frame_skip": args.frame_skip,
@@ -92,7 +157,7 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
         "obs_shape": [MAZE_VIEWS[args.obs_mode][1](game)],
         "ram_dim": 0,
         "n_actions": len(game.actions),
-        "start_level": args.level,
+        "start_level": args.level if not args.level_list else None,
     }
 
 
@@ -122,6 +187,16 @@ def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__)
     out.add_argument("--board", default="data/sim/board_l21.json")
     out.add_argument("--level", type=int, default=21)
+    out.add_argument(
+        "--levels",
+        default=None,
+        help="comma list or range of displayed levels to mix across fresh episodes",
+    )
+    out.add_argument(
+        "--level-weights",
+        default=None,
+        help="optional comma weights matching --levels (default uniform)",
+    )
     out.add_argument("--obs-mode", default="maze_turns")
     out.add_argument("--sticky-action-prob", type=float, default=0.25)
     out.add_argument("--start-delay-max-frames", type=int, default=30)
@@ -163,6 +238,13 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
+    args.level_list = parse_levels(args.levels) if args.levels else None
+    args.level_weight_list = parse_weights(args.level_weights)
+    if args.level_weight_list is not None:
+        if not args.level_list:
+            parser().error("--level-weights needs --levels")
+        if len(args.level_weight_list) != len(args.level_list):
+            parser().error("--level-weights must have one value per level")
     import torch
 
     torch.set_num_threads(args.torch_threads)
@@ -224,6 +306,7 @@ def main(argv: list[str] | None = None) -> None:
     began = time.perf_counter()
     print(
         f"sim ppo board={args.board} envs={args.num_envs} steps={args.total_timesteps} "
+        f"levels={args.level_list or args.level} "
         f"sticky={args.sticky_action_prob} near_deaths={args.near_deaths} "
         f"life_loss_ends_return={args.life_loss_ends_return}"
         + (f" resume={args.resume}" if args.resume else ""),
