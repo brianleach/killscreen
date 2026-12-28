@@ -16,3 +16,4 @@ __pycache__/
 
 # Rust
 sim/target/
+sim/dkong/target/

@@ -1,0 +1,178 @@
+use serde::{Deserialize, Serialize};
+
+use crate::rng::RngState;
+use crate::scene::ScreenKind;
+
+/// 8.8 fixed-point value.
+pub type Fix = i32;
+pub const FX_ONE: Fix = 256;
+
+pub fn fx_px(px: i32) -> Fix {
+    px << 8
+}
+
+pub fn fx_to_px(value: Fix) -> i32 {
+    value >> 8
+}
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Action {
+    Noop = 0,
+    Left = 1,
+    Right = 2,
+    Up = 3,
+    Down = 4,
+    Jump = 5,
+    JumpLeft = 6,
+    JumpRight = 7,
+}
+
+impl Action {
+    pub fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Noop),
+            1 => Some(Self::Left),
+            2 => Some(Self::Right),
+            3 => Some(Self::Up),
+            4 => Some(Self::Down),
+            5 => Some(Self::Jump),
+            6 => Some(Self::JumpLeft),
+            7 => Some(Self::JumpRight),
+            _ => None,
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub fn has_jump(self) -> bool {
+        matches!(self, Self::Jump | Self::JumpLeft | Self::JumpRight)
+    }
+
+    /// -1 left, +1 right, 0 none.
+    pub fn horizontal(self) -> i32 {
+        match self {
+            Self::Left | Self::JumpLeft => -1,
+            Self::Right | Self::JumpRight => 1,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Facing {
+    #[default]
+    Right,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    #[default]
+    Playing,
+    Dying,
+    ScreenClear,
+    GameOver,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarioState {
+    pub x: Fix,
+    pub y: Fix,
+    /// Horizontal air speed, 0.5 px per frame as 128 in 8.8.
+    pub vx: Fix,
+    /// Upward launch speed, 328 in 8.8 at takeoff.
+    pub launch: Fix,
+    pub facing: Facing,
+    pub on_ladder: bool,
+    pub jumping: bool,
+    pub jump_frames: u16,
+    pub past_apex: bool,
+    pub fell: bool,
+    pub landing: u8,
+    pub alive: bool,
+    pub hammer: bool,
+    pub jump_held: bool,
+    pub walk_phase: u8,
+    pub climb_phase: u8,
+    pub takeoff_y: Fix,
+}
+
+impl MarioState {
+    pub fn at(x_px: i16, y_px: i16) -> Self {
+        Self {
+            x: fx_px(x_px as i32),
+            y: fx_px(y_px as i32),
+            vx: 0,
+            launch: 0,
+            facing: Facing::Right,
+            on_ladder: false,
+            jumping: false,
+            jump_frames: 0,
+            past_apex: false,
+            fell: false,
+            landing: 0,
+            alive: true,
+            hammer: false,
+            jump_held: false,
+            walk_phase: 0,
+            climb_phase: 0,
+            takeoff_y: fx_px(y_px as i32),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    pub schema: u32,
+    pub frame: u64,
+    pub phase: Phase,
+    pub level: u8,
+    pub screen: ScreenKind,
+    pub screen_position: u8,
+    pub score: u32,
+    pub lives: u8,
+    pub bonus_start: u16,
+    pub bonus_left: u16,
+    pub difficulty: u8,
+    pub mario: MarioState,
+    pub rng: RngState,
+    pub collected: Vec<bool>,
+    pub extra_life_awarded: bool,
+    pub death_timer: u8,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    Jumped,
+    Landed,
+    LifeLost,
+    Respawned,
+    ExtraLife,
+    Scored { item: u16, points: u32 },
+    ScreenCleared,
+    GameOver,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepResult {
+    pub events: Vec<Event>,
+    pub done: bool,
+}
+
+impl StepResult {
+    pub fn empty(done: bool) -> Self {
+        Self {
+            events: Vec::new(),
+            done,
+        }
+    }
+}
