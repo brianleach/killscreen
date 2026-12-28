@@ -4,7 +4,9 @@ Candidate paths are built in Python from the recorded route and dot-seeking walk
 evaluated in one batch by the Rust rollout engine (`killscreen_sim.PySim.evaluate_paths`).
 The Rust engine models sticky actions with deterministic random masks (optionally shared
 across candidates) and reports mean/worst scores, death and clear rates, and per-trial
-outcomes. No real board or route data is committed; tests use synthetic boards and routes.
+outcomes. Candidate generation covers every legal first move, and low-scoring danger
+states are re-evaluated with extra trials before choosing. No real board or route data is
+committed; tests use synthetic boards and routes.
 """
 
 from __future__ import annotations
@@ -54,8 +56,8 @@ class RustRoutePlanner:
         seed: int = 0,
         paths: int = 24,
         retries: int = 4,
-        tiles: int = 48,
-        steps: int = 64,
+        tiles: int = 72,
+        steps: int = 96,
         replan: int = 1,
         sticky: float | None = None,
         max_distance: float | None = None,
@@ -77,6 +79,9 @@ class RustRoutePlanner:
         progress_weight: float = 0.25,
         progress_cap: float = 40.0,
         action_frames: int = 4,
+        adaptive: bool = True,
+        danger_threshold: float = 5.0,
+        adaptive_trials: int = 24,
     ) -> None:
         self.env = env
         if board is None:
@@ -127,6 +132,9 @@ class RustRoutePlanner:
         self.progress_weight = float(progress_weight)
         self.progress_cap = float(progress_cap)
         self.action_frames = int(action_frames)
+        self.adaptive = bool(adaptive)
+        self.danger_threshold = float(danger_threshold)
+        self.adaptive_trials = max(1, int(adaptive_trials))
         self.path: list[int] | None = None
         self.at = 0
         self.age = 0
@@ -134,6 +142,7 @@ class RustRoutePlanner:
         self.plans = 0
         self.route_hits = 0
         self.action_choices = 0
+        self.adaptive_plans = 0
         self.last_kind: str | None = None
 
     def forget(self) -> None:
@@ -340,11 +349,34 @@ class RustRoutePlanner:
         ways = list(self.maze.next.get(here, {}).keys())
         if not ways:
             return tries, action_tries
+        heading = ACTIONS[last_action] if 0 <= last_action < len(ACTIONS) else "noop"
+        represented = {
+            move
+            for path, _ in tries
+            if (move := self._first_move(path, here)) is not None
+        }
+        for index, way in enumerate(ways):
+            if way in represented:
+                continue
+            greed = (0.8, 0.45, 0.2, 0.65)[index % 4]
+            tries.append(
+                (
+                    self._walk(
+                        here,
+                        heading,
+                        distance,
+                        greed,
+                        way,
+                        remaining=remaining,
+                        threat=threat,
+                    ),
+                    False,
+                )
+            )
         while len(tries) < self.paths:
             greed = self.rng.choice((0.9, 0.6, 0.2))
             turn = len(tries)
             first = ways[turn // 2 % len(ways)] if turn % 2 else None
-            heading = ACTIONS[last_action] if 0 <= last_action < len(ACTIONS) else "noop"
             tries.append(
                 (
                     self._walk(
@@ -368,6 +400,60 @@ class RustRoutePlanner:
         if is_route:
             value += self.route_bonus
         return value
+
+    def _score_candidates(
+        self,
+        here: int,
+        path_candidates: list[tuple[list[int], bool]],
+        action_candidates: list[tuple[list[int], list[int], bool]],
+        config: dict[str, Any],
+        seed: int,
+    ) -> tuple[list[int], int | None, str | None, float, dict[str, float]]:
+        path_scores = []
+        if path_candidates:
+            result = self.env._sim.evaluate_paths(
+                [
+                    [tile if tile >= 0 else 0xFFFF for tile in path]
+                    for path, _ in path_candidates
+                ],
+                json.dumps(config),
+            )
+            path_scores = result["scores"]
+        action_scores = []
+        if action_candidates:
+            action_config = dict(config)
+            action_config["seed"] = seed ^ 0xA5A5A5A5A5A5A5A5
+            result = self.env._sim.evaluate_actions(
+                [seq for seq, _, _ in action_candidates],
+                json.dumps(action_config),
+            )
+            action_scores = result["scores"]
+        best_path: list[int] = [here]
+        best_action: int | None = None
+        best_kind: str | None = None
+        best_value = float("-inf")
+        move_scores: dict[str, float] = {}
+        for (path, is_route), score in zip(path_candidates, path_scores, strict=True):
+            value = self._aggregate(score, is_route)
+            move = self._first_move(path, here) if len(path) > 1 else None
+            if move is not None and (move not in move_scores or value > move_scores[move]):
+                move_scores[move] = value
+            if value > best_value:
+                best_value = value
+                best_path = list(path)
+                best_action = ACTION_INDEX[move] if move is not None else None
+                best_kind = "path"
+        for (seq, path, is_route), score in zip(action_candidates, action_scores, strict=True):
+            value = self._aggregate(score, is_route)
+            move = ACTIONS[seq[0]] if 0 <= seq[0] < len(ACTIONS) else None
+            if move is not None and (move not in move_scores or value > move_scores[move]):
+                move_scores[move] = value
+            if value > best_value:
+                best_value = value
+                best_path = list(path) if path else [here]
+                best_action = int(seq[0])
+                best_kind = "action"
+        return best_path, best_action, best_kind, best_value, move_scores
 
     def _plan(
         self,
@@ -402,51 +488,18 @@ class RustRoutePlanner:
             "stop_at_end": True,
             "risk_weight": self.risk_weight,
         }
-        path_scores = []
-        if path_candidates:
-            result = self.env._sim.evaluate_paths(
-                [
-                    [tile if tile >= 0 else 0xFFFF for tile in path]
-                    for path, _ in path_candidates
-                ],
-                json.dumps(config),
+        best_path, best_action, best_kind, best_value, move_scores = self._score_candidates(
+            here, path_candidates, action_candidates, config, seed
+        )
+        if self.adaptive and best_value < self.danger_threshold:
+            self.adaptive_plans += 1
+            adaptive_seed = self.rng.getrandbits(64)
+            adaptive_config = dict(config)
+            adaptive_config["trials"] = self.adaptive_trials
+            adaptive_config["seed"] = adaptive_seed
+            best_path, best_action, best_kind, best_value, move_scores = self._score_candidates(
+                here, path_candidates, action_candidates, adaptive_config, adaptive_seed
             )
-            path_scores = result["scores"]
-        action_scores = []
-        if action_candidates:
-            action_config = dict(config)
-            action_config["seed"] = seed ^ 0xA5A5A5A5A5A5A5A5
-            result = self.env._sim.evaluate_actions(
-                [seq for seq, _, _ in action_candidates],
-                json.dumps(action_config),
-            )
-            action_scores = result["scores"]
-        best_path: list[int] = [here]
-        best_action: int | None = None
-        best_kind: str | None = None
-        best_value = float("-inf")
-        move_scores: dict[str, float] = {}
-        for (path, is_route), score in zip(path_candidates, path_scores, strict=True):
-            value = self._aggregate(score, is_route)
-            move = self._first_move(path, here) if len(path) > 1 else None
-            if move is not None and (move not in move_scores or value > move_scores[move]):
-                move_scores[move] = value
-            if value > best_value:
-                best_value = value
-                best_path = list(path)
-                first_move = move
-                best_action = ACTION_INDEX[first_move] if first_move is not None else None
-                best_kind = "path"
-        for (seq, path, is_route), score in zip(action_candidates, action_scores, strict=True):
-            value = self._aggregate(score, is_route)
-            move = ACTIONS[seq[0]] if 0 <= seq[0] < len(ACTIONS) else None
-            if move is not None and (move not in move_scores or value > move_scores[move]):
-                move_scores[move] = value
-            if value > best_value:
-                best_value = value
-                best_path = list(path) if path else [here]
-                best_action = int(seq[0])
-                best_kind = "action"
         if best_kind == "action":
             self.action_choices += 1
         self.last_kind = best_kind
@@ -493,8 +546,8 @@ def evaluate_seed(
     max_steps: int = 5000,
     paths: int = 24,
     retries: int = 4,
-    tiles: int = 48,
-    steps: int = 64,
+    tiles: int = 72,
+    steps: int = 96,
     replan: int = 1,
     route_candidates: int = 3,
     danger_weight: float = 0.0,
@@ -514,6 +567,9 @@ def evaluate_seed(
     progress_weight: float = 0.25,
     progress_cap: float = 40.0,
     action_frames: int = 4,
+    adaptive: bool = True,
+    danger_threshold: float = 5.0,
+    adaptive_trials: int = 24,
     planner_seed: int | None = None,
 ) -> dict[str, Any]:
     """Play one level-21 game with ``SimPacmanEnv`` and ``RustRoutePlanner``."""
@@ -559,6 +615,9 @@ def evaluate_seed(
         progress_weight=progress_weight,
         progress_cap=progress_cap,
         action_frames=action_frames,
+        adaptive=adaptive,
+        danger_threshold=danger_threshold,
+        adaptive_trials=adaptive_trials,
     )
     began = time.perf_counter()
     cleared = False
@@ -658,8 +717,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--paths", type=int, default=24)
     parser.add_argument("--retries", type=int, default=4)
     parser.add_argument("--trials", type=int, default=None)
-    parser.add_argument("--tiles", type=int, default=48)
-    parser.add_argument("--steps", type=int, default=64)
+    parser.add_argument("--tiles", type=int, default=72)
+    parser.add_argument("--steps", type=int, default=96)
     parser.add_argument("--replan", type=int, default=1)
     parser.add_argument("--route-candidates", type=int, default=3)
     parser.add_argument("--danger-weight", type=float, default=0.0)
@@ -672,6 +731,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--keep-previous", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--route-bonus", type=float, default=0.0)
     parser.add_argument("--route-actions", action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument("--adaptive", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--danger-threshold", type=float, default=5.0)
+    parser.add_argument("--adaptive-trials", type=int, default=24)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
@@ -702,6 +764,9 @@ def main(argv: list[str] | None = None) -> None:
         keep_previous=args.keep_previous,
         route_bonus=args.route_bonus,
         route_actions=args.route_actions,
+        adaptive=args.adaptive,
+        danger_threshold=args.danger_threshold,
+        adaptive_trials=args.adaptive_trials,
     )
     public = {key: value for key, value in summary.items() if key != "results"}
     print(json.dumps(public, sort_keys=True), flush=True)

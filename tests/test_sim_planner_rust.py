@@ -237,3 +237,54 @@ def test_rust_evaluate_seed_and_summary(tmp_path: Path) -> None:
     assert summary["games"] == 2
     assert "zero_death_clears" in summary
     assert 0.0 <= summary["clear_rate"] <= 1.0
+
+
+def test_candidates_cover_every_legal_first_move() -> None:
+    board = _synthetic_board()
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=0)
+    planner = RustRoutePlanner(env, None, board, seed=2, paths=8, retries=0)
+    state = env.last_state
+    here = planner.maze.tile_index(int(state["pacman_x"]), int(state["pacman_y"]))
+    remaining = planner.maze.dots - _eaten_from_state(state, planner.maze)
+    paths, _ = planner._candidates(here, 0, state, remaining)
+    first_moves = {planner._first_move(path, here) for path, _ in paths}
+    assert set(planner.maze.next[here]) <= first_moves
+
+
+def test_adaptive_rechecks_when_danger_threshold_is_high() -> None:
+    board = _synthetic_board()
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.25,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=3)
+    planner = RustRoutePlanner(
+        env,
+        None,
+        board,
+        seed=3,
+        paths=4,
+        retries=0,
+        tiles=6,
+        steps=6,
+        adaptive=True,
+        danger_threshold=1e9,
+        adaptive_trials=4,
+    )
+    for _ in range(5):
+        action = planner.choose(env._last_action)
+        assert 0 <= action <= 4
+        env.step(action)
+        if env.last_state["lives"] == 0:
+            break
+    assert planner.adaptive_plans > 0
