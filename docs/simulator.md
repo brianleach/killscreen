@@ -209,14 +209,15 @@ Results from the December 27 to 28 validation runs:
   clears across levels 1, 2, 5, 10, 15, 20 and 21. A chain from level 20 through
   22 matched 17,778/17,778 states. A chain from level 1 through 10 cleared 20/20
   levels in two seeds with mismatches only in intermission substates.
-- Early-turn buffering results at level 21, sticky actions 0.25, start delay
-  0-30, seeds 760000-760099: default adaptive planner cleared 100/100 boards
-  with 99 zero-death clears, 0.01 lives lost per board and mean 822 steps;
-  common-random + always-24 trials cleared 100/100 with zero deaths and mean 841
-  steps. Full 235-board simulator runs from level 21: seed 760200 reached level
-  256 with 1 death, 3 lives left and score 656,000; seed 760203 reached level 256
-  with 2 deaths; seed 760202 failed at level 216 after 3 lives lost. Full boot
-  seed 760201 reached level 256 with 3 deaths, 1 life left and score 699,500.
+- Early-turn buffering results, December 28, 2026, at level 21, sticky actions
+  0.25, start delay 0-30, seeds 760000-760099: default adaptive planner cleared
+  100/100 boards with 99 zero-death clears, 0.01 lives lost per board and mean
+  822 steps; common-random + always-24 trials cleared 100/100 with zero deaths
+  and mean 841 steps. Full 235-board simulator runs from level 21: seed 760200
+  reached level 256 with 1 death, 3 lives left and score 656,000; seed 760203
+  reached level 256 with 2 deaths; seed 760202 failed at level 216 after 3 lives
+  lost. Full boot seed 760201 reached level 256 with 3 deaths, 1 life left and
+  score 699,500.
 - Live MAME, level 21, seeds 720000-720004 with fixed early-turn: 5/5 zero-death
   clears, mean 816.6 steps, 4,088/4,088 decoded states exact. Live MAME chain
   levels 21-255 seed 760200 cleared all 235 boards and reached level 256 with 1
