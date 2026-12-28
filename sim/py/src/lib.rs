@@ -1,8 +1,7 @@
 use killscreen_sim_core::{Action, Board, Sim, StartState, State};
 use killscreen_sim_search::{
-    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, plan, plan_expectimax,
-    rollout_action_sequence, rollout_tile_path, CandidateScore, ExpectimaxConfig, RolloutConfig,
-    SearchConfig,
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, plan,
+    rollout_action_sequence, rollout_tile_path, CandidateScore, RolloutConfig, SearchConfig,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -163,19 +162,6 @@ impl PySim {
         let actions = plan(&self.inner.board, &self.inner.state, &config);
         let values: Vec<u8> = actions.into_iter().map(Action::as_u8).collect();
         serde_json::to_string(&values).map_err(|e| value_error(e.to_string()))
-    }
-
-    /// Choose an action with one-step expectimax and beam-search continuation values.
-    /// Returns JSON `{"action": u8, "values": [f64; 5], "q_values": [f64; 5]}`.
-    #[pyo3(signature = (config_json=None))]
-    fn plan_expectimax(&self, config_json: Option<&str>) -> PyResult<String> {
-        let config: ExpectimaxConfig = match config_json {
-            Some(text) if !text.trim().is_empty() => serde_json::from_str(text)
-                .map_err(|e| value_error(format!("invalid expectimax config: {e}")))?,
-            _ => ExpectimaxConfig::default(),
-        };
-        let choice = plan_expectimax(&self.inner.board, &self.inner.state, &config);
-        serde_json::to_string(&choice).map_err(|e| value_error(e.to_string()))
     }
 
     /// Evaluate tile-path candidates from this sim's current state. Returns a dict with

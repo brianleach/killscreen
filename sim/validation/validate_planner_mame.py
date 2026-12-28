@@ -615,33 +615,13 @@ def _add_planner_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--continue-on-mismatch", action="store_true")
     for key in RUST_OPTION_KEYS:
         flag = "--" + key.replace("_", "-")
-        if key in (
-            "common_random",
-            "keep_previous",
-            "route_actions",
-            "adaptive",
-            "recover_path",
-            "recover_greedy",
-            "expectimax",
-        ):
+        if key in ("common_random", "keep_previous", "route_actions", "adaptive"):
             parser.add_argument(flag, action=argparse.BooleanOptionalAction, default=None)
         elif key in (
             "trials",
             "action_frames",
             "adaptive_trials",
-            "adversarial_stickies",
-            "adversarial_double_stickies",
-            "adversarial_triple_stickies",
             "threads",
-            "adaptive_steps",
-            "endgame_dots",
-            "expectimax_horizon",
-            "expectimax_beam",
-            "expectimax_threads",
-            "path_lookahead",
-            "near_route_candidates",
-            "route_dots_diff",
-            "route_max_tile_distance",
         ):
             parser.add_argument(flag, type=int, default=None)
         else:

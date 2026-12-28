@@ -1379,18 +1379,23 @@ Verified API details (0.289):
   760000-760099 gave 100/100 clears, 99 zero-death, 0.01 lives lost/board, mean 822 steps.
   Common-random + always 24 trials gave 100/100 zero-death clears, mean 841 steps.
 - Full 235-board sticky-0.25 simulation from level 21 seed 760200 reached level 256 with
-  1 death, 3 lives left, score 656,000 (201,265 steps, 631 s with 16 threads). Full boot
-  seed 760201 reached level 256 with 3 deaths, 1 life left, score 699,500.
+  1 death, 3 lives left, score 656,000 (201,265 steps, 631 s with 16 threads). Seed 760203
+  reached level 256 with 2 deaths; seed 760202 failed at level 216 after 3 deaths, so the
+  run is not guaranteed on every seed. Full boot seed 760201 reached level 256 with 3
+  deaths, 1 life left, score 699,500.
 - Live MAME level-21 seeds 720000-720004 matched 4,088/4,088 states, 5/5 zero-death clears.
   Live MAME chain levels 21-255 seed 760200 cleared all 235 boards exactly and reached level
   256 with 1 death (level 161), score 656,000; 201,296/201,297 states matched, the mismatch
-  at step 31 of the level-256 kill screen.
-- Rust-planner DAgger round 2 (16 games, seeds 736100-736115) plus KL fine-tune did not
-  improve `pac21_sticky_best.pt`: 1/20 clears, 2.9 deaths vs base 5/20, 2.7 on seeds
-  737000-737019. Planner config options added: `threads`, `recover_path`, `recover_greedy`,
-  `adversarial_stickies`/double/triple, `adaptive_paths`/`adaptive_trials`/`adaptive_steps`,
-  `death_rate_weight`, `death_tolerance`, `near_route_candidates`, `danger_radius`,
-  `step_danger_weight`, `expectimax`.
+  at step 31 of the level-256 kill screen. Full boot seed 760201 with extracted
+  `kill_screen_tiles` and `--continue-on-mismatch` cleared levels 1-255 with live play exact
+  outside intermission substates 32-36, matched the simulator's 699,500 score and 1 life at
+  level 256, then diverged after 30 states of continued kill-screen play (the same gap).
+- Rust-planner DAgger rounds (16 games seeds 736100-736115 and 32 games 736200-736231) and
+  fine-tunes did not reliably improve `pac21_sticky_best.pt`. A 500k-step PPO run
+  (`runs/pac21_rust_ppo_500k/step_0499712.pt`) got 24/80 clears vs base 18/80 on simulator
+  seeds 737000-737079 and 8/20 vs 5/20 on MAME seeds 738010-738029, but the fresh simulator
+  block showed no gain and the MAME difference is within noise. No confirmed learned-policy
+  improvement. Rollout batches also have an optional `threads` setting.
 
 ## Layout
 

@@ -1,8 +1,11 @@
 # Known limitations
 
-- **The kill screen is far off.** In its final test the best Pac-Man agent cleared level 2 in 95 of
-  100 games, level 5 in 40 and level 7 in 5, and none cleared level 8. In 300 practice games 9 did, and
-  ended on level 9. Level 256 takes 255 of them.
+- **The learned agent is far from the kill screen.** In its final test the best learned Pac-Man
+  agent cleared level 2 in 95 of 100 games, level 5 in 40 and level 7 in 5, and none cleared
+  level 8. In 300 practice games 9 did, and ended on level 9. Level 256 takes 255 of them. The
+  model-based planner in the headless simulator reaches level 256 under sticky actions 0.25,
+  validated in live MAME, but 235-board runs are not guaranteed on every seed and continued play
+  on the corrupted level-256 board is not frame-exact.
 - **Parts of it only fit Pac-Man and Ms. Pac-Man.** The environment, screen views, rewards
   and PPO work from any game file. The maze view, text view and planner need a tilemap maze
   with dots and ghosts, and use Pac-Man's field names.

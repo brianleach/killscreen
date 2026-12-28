@@ -81,6 +81,9 @@ actions on.
 - Frogger games stop once level 15 is cleared, so the test does not say how far that agent can get.
 - Donkey Kong Jr. cleared level 1 in 196 of 200 practice games, so 296 of 300 together. It never
   clears level 2, whose second screen no net plays.
+- The model-based planner in the headless simulator now reaches Pac-Man's level-256 kill screen
+  under sticky actions 0.25, including a full-boot live MAME run (seed 760201). It is not a
+  learned policy, and full 235-board simulator runs succeeded on 3 of 4 seeds tried.
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 
@@ -104,8 +107,11 @@ measurements.
 Gymnasium environment. It runs without MAME for faster training and planner rollouts, and is
 validated against recorded MAME traces, routes and closed-loop planner runs. Real boards,
 routes and traces are loaded at runtime from gitignored `data/`; nothing derived from the real
-maze is committed. See [Headless simulator](docs/simulator.md) for build steps, runtime data,
-planners, training scripts and validation results.
+maze is committed. Early-turn action buffering lets the planner reach the level-256 kill
+screen under sticky actions 0.25: 100/100 level-21 clears on seeds 760000-760099 with 0.01
+lives lost per board, a full 235-board simulator run on seed 760200, and a live MAME full-boot
+run through level 255. See [Headless simulator](docs/simulator.md) for build steps, runtime
+data, planners, training scripts and validation results.
 
 ## Adding a new game
 
@@ -118,7 +124,9 @@ does not fit the format, fix the format instead of special-casing the game.
 
 ## Known limitations
 
-- No agent has reached a kill screen. Pac-Man's is at level 256.
+- No learned agent has reached a kill screen. Pac-Man's is at level 256; the model-based
+  simulator planner reaches it under sticky actions 0.25, but full 235-board runs are not
+  guaranteed on every seed and continued play on the level-256 kill screen is not frame-exact.
 - The maze view, text view and planner built for Pac-Man only fit Pac-Man and Ms. Pac-Man.
 - MAME's Lua API changes between releases. The bridge is checked on 0.289 only.
 - Some games play differently from the same seed after a reset.

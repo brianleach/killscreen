@@ -522,8 +522,8 @@ cleared at sticky 0.25 from 15 to 35 of 100 (lives lost 2.61 a board) and at sti
 sticky actions needs recovery from missed turns that the current views do not show well
 enough: the `maze_turns` runs never turn back later, so it cannot value the head fakes the
 books use, and its ghost forecast is approximate at the end of a board. The deterministic
-route result above is the first kill screen; the sticky-actions result is still at the
-level-21 board.
+route result above is the first kill screen; the early-turn buffering change below reaches
+the sticky-actions kill screen.
 
 ## December 27-28: headless simulator
 
@@ -550,16 +550,18 @@ Validation against MAME:
   level-1 to 10 chain cleared 20/20 levels in two seeds with only intermission substates
   mismatching.
 
-Simulator results:
+Simulator results before the early-turn buffering change below:
 
-- The Rust planner clears 100/100 level-21 boards with 0.22 lives lost per board and 79/100
+- The Rust planner cleared 100/100 level-21 boards with 0.22 lives lost per board and 79/100
   zero-death boards, far above the learned policy. It relies on a recorded route as a
-  candidate, so this is a planner result, not a learned policy.
+  candidate, so this is a planner result, not a learned policy. Early-turn buffering below
+  lowers this to 0.01 lives lost per board and reaches the kill screen under sticky actions.
 - The best learned policy still clears 35/100 level-21 boards with 2.61 lives lost. A
   mixed-level checkpoint improves lower levels but regresses level 21.
 - Intermission cutscene actor positions and timers are not frame-exact; live play and level
   transitions match MAME. The simulator stops after a level clear, so training and evaluation
-  end an episode at the clear.
+  end an episode at the clear. Continued play on the level-256 kill screen is also not
+  frame-exact after its first 30 states (see below).
 
 ## December 28, 2026: early-turn buffering and the sticky-actions kill screen
 
@@ -580,8 +582,10 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
   0.01 lives lost per board, mean 822 steps.
 - Common random on, always 24 trials, seeds 760000-760099: 100/100 cleared without a death,
   mean 841 steps.
-- Full 235-board sticky-0.25 run from level 21, seed 760200, 16 threads: reached level 256
-  with 1 death, 3 lives left, score 656,000, 201,265 steps in 631 s.
+- Full 235-board sticky-0.25 runs from level 21: seed 760200 reached level 256 with 1 death,
+  3 lives left, score 656,000, 201,265 steps in 631 s; seed 760203 reached level 256 with
+  2 deaths, 2 lives left, score 636,000; seed 760202 failed at level 216 after 3 lives lost
+  (levels 127, 200 and 205). So the run is not guaranteed on every seed.
 - Full boot run from level 1, seed 760201: reached level 256 with 3 deaths, 1 life left,
   score 699,500, 213,153 steps in 658 s.
 - Live MAME, level 21, seeds 720000-720004: 5/5 cleared without a death, mean 816.6 steps,
@@ -590,9 +594,20 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
   256 with 1 death (level 161), 3 lives left, score 656,000, 201,296 steps. 201,296 of
   201,297 states matched; the one mismatch was at step 31 of the level-256 kill screen
   (Pac-Man x/y and sprite).
+- Live MAME full boot, levels 1-255, seed 760201, with `kill_screen_tiles` extracted from
+  MAME and `--continue-on-mismatch`: all 255 boards cleared, deaths at levels 29, 119 and
+  169, score 699,500 and 1 life at level 256, matching the simulator. Live play on levels
+  1-255 matched exactly; the only mismatches were intermission animation substates 32-36.
+  Level 256 matched for its first 30 states and then diverged on continued play of the
+  garbled kill-screen board (Pac-Man x/y and sprite), the same gap seen in the level-21
+  chain.
 - A 16-game Rust-planner DAgger round and KL-anchored fine-tune did not improve the learned
   policy: 1/20 clears and 2.9 deaths per board against the base policy's 5/20 and 2.7 on
-  seeds 737000-737019.
+  seeds 737000-737019. A second 32-game round (seeds 736200-736231) and more fine-tunes also
+  failed to replicate any gain. A 500k-step PPO run from `pac21_sticky_best.pt` reached
+  24/80 clears on simulator seeds against 18/80 for the base, and 8/20 on MAME seeds
+  738010-738029 against 5/20, but the fresh simulator block showed no clear-rate gain and the
+  MAME difference is within noise. No learned-policy gain is confirmed.
 
 The deterministic route result remains the cleaner kill screen (sticky off: 0 deaths,
 4 lives, score 668,800). The sticky-actions run above is the planner, not a learned policy.
