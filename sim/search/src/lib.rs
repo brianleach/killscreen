@@ -1,10 +1,8 @@
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
-pub mod expectimax;
 pub mod rollout;
 
-pub use expectimax::{plan_expectimax, ExpectimaxChoice, ExpectimaxConfig};
 pub use rollout::{
     best_candidate, evaluate_action_candidates, evaluate_tile_candidates, rollout_action_sequence,
     rollout_tile_path, CandidateScore, RolloutConfig, RolloutOutcome,

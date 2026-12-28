@@ -1387,10 +1387,7 @@ Verified API details (0.289):
   at step 31 of the level-256 kill screen.
 - Rust-planner DAgger round 2 (16 games, seeds 736100-736115) plus KL fine-tune did not
   improve `pac21_sticky_best.pt`: 1/20 clears, 2.9 deaths vs base 5/20, 2.7 on seeds
-  737000-737019. Planner config options added: `threads`, `recover_path`, `recover_greedy`,
-  `adversarial_stickies`/double/triple, `adaptive_paths`/`adaptive_trials`/`adaptive_steps`,
-  `death_rate_weight`, `death_tolerance`, `near_route_candidates`, `danger_radius`,
-  `step_danger_weight`, `expectimax`.
+  737000-737019. Rollout batches also have an optional `threads` setting.
 
 ## Layout
 

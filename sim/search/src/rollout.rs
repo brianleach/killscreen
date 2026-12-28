@@ -35,10 +35,6 @@ pub struct RolloutConfig {
     pub progress_cap: f64,
     /// Weight of the end-of-rollout ghost danger penalty.
     pub danger_weight: f64,
-    /// Manhattan tile radius used by the ghost danger penalty.
-    pub danger_radius: f64,
-    /// Weight of ghost danger applied at every rollout step.
-    pub step_danger_weight: f64,
     /// Number of stochastic trials per candidate.
     pub trials: usize,
     /// Base seed for the sticky masks.
@@ -51,26 +47,8 @@ pub struct RolloutConfig {
     pub stop_at_end: bool,
     /// Weight of the worst trial in the aggregate score (0 = mean, 1 = min).
     pub risk_weight: f64,
-    /// When a sticky miss takes Pac-Man off the candidate path, steer back to the
-    /// nearest upcoming path tile instead of holding the previous action.
-    pub recover_path: bool,
-    /// Number of leading decision steps for which one extra trial forces a single
-    /// sticky action at that step, exposing missed-turn deaths to the score.
-    pub adversarial_stickies: usize,
-    /// Number of leading decision steps for which one extra trial forces two
-    /// consecutive sticky actions, exposing back-to-back missed turns.
-    pub adversarial_double_stickies: usize,
-    /// Number of leading decision steps for which one extra trial forces three
-    /// consecutive sticky actions, exposing corner stalls.
-    pub adversarial_triple_stickies: usize,
-    /// Penalty per tile of closeness to a dangerous ghost while recovering to a path.
-    pub recover_ghost_weight: f64,
-    /// After a sticky miss off the path, choose a greedy safe move toward the nearest dot.
-    pub recover_greedy: bool,
     /// Worker threads used to evaluate candidates in one batch (1 = sequential).
     pub threads: usize,
-    /// Tiles of lookahead when re-matching a tile path after a deviation.
-    pub path_lookahead: usize,
 }
 
 impl Default for RolloutConfig {
@@ -87,22 +65,13 @@ impl Default for RolloutConfig {
             progress_weight: 0.25,
             progress_cap: 40.0,
             danger_weight: 0.0,
-            danger_radius: 4.0,
-            step_danger_weight: 0.0,
             trials: 1,
             seed: 0,
             common_random: false,
             last_action: 0,
             stop_at_end: true,
             risk_weight: 0.0,
-            recover_path: false,
-            recover_greedy: false,
-            adversarial_stickies: 0,
-            adversarial_double_stickies: 0,
-            adversarial_triple_stickies: 0,
-            recover_ghost_weight: 0.0,
             threads: 1,
-            path_lookahead: 4,
         }
     }
 }
@@ -195,45 +164,12 @@ fn make_mask(seed: u64, steps: usize, sticky_prob: f64) -> Vec<bool> {
 }
 
 fn masks_for(config: &RolloutConfig, candidates: usize) -> Vec<Vec<Vec<bool>>> {
-    let single = if config.sticky_prob > 0.0 {
-        config.adversarial_stickies.min(config.steps)
-    } else {
-        0
-    };
-    let double = if config.sticky_prob > 0.0 && config.steps > 1 {
-        config.adversarial_double_stickies.min(config.steps - 1)
-    } else {
-        0
-    };
-    let triple = if config.sticky_prob > 0.0 && config.steps > 2 {
-        config.adversarial_triple_stickies.min(config.steps - 2)
-    } else {
-        0
-    };
     let mut masks = Vec::with_capacity(candidates);
     for candidate in 0..candidates {
-        let mut trials = Vec::with_capacity(config.trials + single + double + triple);
+        let mut trials = Vec::with_capacity(config.trials);
         for trial in 0..config.trials {
             let seed = mask_seed(config.seed, trial, candidate, config.common_random);
             trials.push(make_mask(seed, config.steps, config.sticky_prob));
-        }
-        for step in 0..single {
-            let mut mask = vec![false; config.steps];
-            mask[step] = true;
-            trials.push(mask);
-        }
-        for step in 0..double {
-            let mut mask = vec![false; config.steps];
-            mask[step] = true;
-            mask[step + 1] = true;
-            trials.push(mask);
-        }
-        for step in 0..triple {
-            let mut mask = vec![false; config.steps];
-            mask[step] = true;
-            mask[step + 1] = true;
-            mask[step + 2] = true;
-            trials.push(mask);
         }
         masks.push(trials);
     }
@@ -384,9 +320,8 @@ fn follow_path_on(
     path: &[u16],
     here: Option<u16>,
     index: usize,
-    lookahead: usize,
 ) -> (usize, Option<u8>) {
-    let end = (index + lookahead.max(1)).min(path.len());
+    let end = (index + 4).min(path.len());
     for candidate in index..end {
         if Some(path[candidate]) == here {
             if candidate + 1 < path.len() {
@@ -408,214 +343,6 @@ fn follow_path_on(
 
 fn passable(tile: Tile) -> bool {
     matches!(tile, Tile::Floor | Tile::Dot | Tile::Energizer)
-}
-
-/// First action from `from` along a shortest walkable route to `to`.
-fn first_move_toward(board: &Board, from: u16, to: u16) -> Option<u8> {
-    let width = board.width as usize;
-    let height = board.height as usize;
-    let total = width * height;
-    if from as usize >= total || to as usize >= total || from == to {
-        return None;
-    }
-    let mut parent = vec![u16::MAX; total];
-    let mut queue = VecDeque::new();
-    parent[from as usize] = from;
-    queue.push_back(from);
-    while let Some(at) = queue.pop_front() {
-        if at == to {
-            break;
-        }
-        let col = (at as usize) % width;
-        let row = (at as usize) / width;
-        for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-            let Some((nc, nr)) = neighbor(board, col, row, dc, dr) else {
-                continue;
-            };
-            let next = nr * width + nc;
-            if parent[next] != u16::MAX {
-                continue;
-            }
-            if !passable(board.tiles[next]) {
-                continue;
-            }
-            parent[next] = at;
-            if next as u16 == to {
-                let mut step = to;
-                while parent[step as usize] != from {
-                    step = parent[step as usize];
-                }
-                return edge_move(board, from, step);
-            }
-            queue.push_back(next as u16);
-        }
-    }
-    None
-}
-
-/// Recovery move when Pac-Man has left the candidate path: head for the nearest
-/// upcoming path tile, optionally steering away from nearby dangerous ghosts.
-fn recover_path_move(
-    board: &Board,
-    state: &State,
-    path: &[u16],
-    here: u16,
-    index: usize,
-    ghost_weight: f64,
-) -> Option<u8> {
-    let end = (index + 8).min(path.len());
-    let mut best: Option<(u32, u16)> = None;
-    for &target in &path[index.min(path.len())..end] {
-        if target == here {
-            continue;
-        }
-        // Manhattan tile distance is enough to pick a nearby target; the actual
-        // route is then computed below.
-        let width = board.width as i32;
-        let hc = (here % board.width) as i32;
-        let hr = (here / board.width) as i32;
-        let tc = (target % board.width) as i32;
-        let tr = (target / board.width) as i32;
-        let mut dc = (hc - tc).abs();
-        dc = dc.min((width - dc).abs());
-        let distance = (dc + (hr - tr).abs()) as u32;
-        if best.is_none_or(|(best_distance, _)| distance < best_distance) {
-            best = Some((distance, target));
-        }
-    }
-    let (_, target) = best?;
-    if ghost_weight <= 0.0 {
-        return first_move_toward(board, here, target);
-    }
-    let width = board.width as usize;
-    let height = board.height as usize;
-    let total = width * height;
-    if here as usize >= total || target as usize >= total || here == target {
-        return None;
-    }
-    let mut distance = vec![u32::MAX; total];
-    let mut queue = VecDeque::new();
-    distance[target as usize] = 0;
-    queue.push_back(target);
-    while let Some(at) = queue.pop_front() {
-        let col = (at as usize) % width;
-        let row = (at as usize) / width;
-        for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-            let Some((nc, nr)) = neighbor(board, col, row, dc, dr) else {
-                continue;
-            };
-            let next = nr * width + nc;
-            if distance[next] != u32::MAX || !passable(board.tiles[next]) {
-                continue;
-            }
-            distance[next] = distance[at as usize] + 1;
-            queue.push_back(next as u16);
-        }
-    }
-    let here_col = (here as usize) % width;
-    let here_row = (here as usize) / width;
-    let mut best_move: Option<(f64, u8)> = None;
-    for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-        let Some((nc, nr)) = neighbor(board, here_col, here_row, dc, dr) else {
-            continue;
-        };
-        let next = nr * width + nc;
-        if !passable(board.tiles[next]) || distance[next] == u32::MAX {
-            continue;
-        }
-        let mut penalty = 0.0;
-        for ghost in &state.ghosts {
-            if ghost.status != GhostStatus::Alive || ghost.frightened {
-                continue;
-            }
-            let (gc, gr) = board.tile_at_pixel(ghost.x, ghost.y);
-            let gap = (nc as i64 - gc as i64).abs() + (nr as i64 - gr as i64).abs();
-            if gap < 5 {
-                penalty += (5 - gap) as f64;
-            }
-        }
-        let value = distance[next] as f64 + ghost_weight * penalty;
-        let Some(action) = edge_move(board, here, next as u16) else {
-            continue;
-        };
-        if best_move.is_none_or(|(best_value, _)| value < best_value) {
-            best_move = Some((value, action));
-        }
-    }
-    best_move.map(|(_, action)| action)
-}
-
-/// Greedy recovery after leaving the candidate path: head for the nearest remaining dot,
-/// steering away from nearby dangerous ghosts.
-fn greedy_recovery_move(board: &Board, state: &State, here: u16, ghost_weight: f64) -> Option<u8> {
-    let width = board.width as usize;
-    let height = board.height as usize;
-    let total = width * height;
-    if here as usize >= total {
-        return None;
-    }
-    let mut distance = vec![u32::MAX; total];
-    let mut queue = VecDeque::new();
-    for row in 0..height {
-        for col in 0..width {
-            let index = row * width + col;
-            if matches!(board.tiles[index], Tile::Dot | Tile::Energizer)
-                && dot_present(board, state, col, row)
-            {
-                distance[index] = 0;
-                queue.push_back(index as u16);
-            }
-        }
-    }
-    if queue.is_empty() {
-        return None;
-    }
-    while let Some(at) = queue.pop_front() {
-        let col = (at as usize) % width;
-        let row = (at as usize) / width;
-        for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-            let Some((nc, nr)) = neighbor(board, col, row, dc, dr) else {
-                continue;
-            };
-            let next = nr * width + nc;
-            if distance[next] != u32::MAX || !passable(board.tiles[next]) {
-                continue;
-            }
-            distance[next] = distance[at as usize] + 1;
-            queue.push_back(next as u16);
-        }
-    }
-    let here_col = (here as usize) % width;
-    let here_row = (here as usize) / width;
-    let mut best: Option<(f64, u8)> = None;
-    for (dc, dr) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-        let Some((nc, nr)) = neighbor(board, here_col, here_row, dc, dr) else {
-            continue;
-        };
-        let next = nr * width + nc;
-        if !passable(board.tiles[next]) || distance[next] == u32::MAX {
-            continue;
-        }
-        let mut penalty = 0.0;
-        for ghost in &state.ghosts {
-            if ghost.status != GhostStatus::Alive || ghost.in_house || ghost.frightened {
-                continue;
-            }
-            let (gc, gr) = board.tile_at_pixel(ghost.x, ghost.y);
-            let gap = (nc as i64 - gc as i64).abs() + (nr as i64 - gr as i64).abs();
-            if gap < 6 {
-                penalty += (6 - gap) as f64;
-            }
-        }
-        let value = distance[next] as f64 + ghost_weight * penalty;
-        let Some(action) = edge_move(board, here, next as u16) else {
-            continue;
-        };
-        if best.is_none_or(|(best_value, _)| value < best_value) {
-            best = Some((value, action));
-        }
-    }
-    best.map(|(_, action)| action)
 }
 
 fn dot_present(board: &Board, state: &State, col: usize, row: usize) -> bool {
@@ -704,25 +431,24 @@ fn nearest_remaining_dot_distance(board: &Board, state: &State) -> Option<u32> {
     None
 }
 
-fn ghost_danger(board: &Board, state: &State, radius: f64) -> f64 {
+fn ghost_danger(board: &Board, state: &State) -> f64 {
     let (pac_col, pac_row) = board.tile_at_pixel(state.pacman.x, state.pacman.y);
     if pac_col < 0 || pac_row < 0 || pac_col as u16 >= board.width || pac_row as u16 >= board.height
     {
         return 0.0;
     }
-    let mut near = radius;
+    let mut near = 4i64;
     for ghost in &state.ghosts {
-        if ghost.status != GhostStatus::Alive || ghost.in_house || ghost.frightened {
+        if ghost.status != GhostStatus::Alive {
             continue;
         }
         let (gcol, grow) = board.tile_at_pixel(ghost.x, ghost.y);
-        let gap = (pac_col as i64 - gcol as i64).abs() as f64
-            + (pac_row as i64 - grow as i64).abs() as f64;
+        let gap = (pac_col as i64 - gcol as i64).abs() + (pac_row as i64 - grow as i64).abs();
         if gap < near {
             near = gap;
         }
     }
-    (radius - near).max(0.0)
+    (4 - near).max(0) as f64
 }
 
 fn empty_outcome() -> RolloutOutcome {
@@ -763,8 +489,7 @@ fn rollout_from_sim(
     for step in 0..config.steps {
         let here = tile_of_pixel(board, sim.state().pacman.x, sim.state().pacman.y);
         if let Some(path) = path {
-            let (next_index, movement) =
-                follow_path_on(board, path, here, index, config.path_lookahead);
+            let (next_index, movement) = follow_path_on(board, path, here, index);
             index = next_index;
             let early =
                 here.and_then(|tile| early_path_action(board, sim.state(), path, index, tile));
@@ -772,26 +497,6 @@ fn rollout_from_sim(
                 held = action;
             } else if let Some(action) = movement {
                 held = action;
-            } else if config.recover_greedy {
-                if let Some(here_tile) = here {
-                    if let Some(action) = greedy_recovery_move(
-                        board,
-                        sim.state(),
-                        here_tile,
-                        config.recover_ghost_weight,
-                    ) {
-                        held = action;
-                    }
-                }
-            } else if config.recover_path {
-                if let Some(here_tile) = here {
-                    let ghost_weight = config.recover_ghost_weight;
-                    if let Some(action) =
-                        recover_path_move(board, sim.state(), path, here_tile, index, ghost_weight)
-                    {
-                        held = action;
-                    }
-                }
             }
         } else if let Some(actions) = actions {
             if step < actions.len() {
@@ -856,10 +561,6 @@ fn rollout_from_sim(
         }
         dots_total += dots;
         value += dots as f64 * config.dot_weight * (1.0 - step as f64 / config.dot_decay_steps);
-        if config.step_danger_weight > 0.0 {
-            value -=
-                config.step_danger_weight * ghost_danger(board, sim.state(), config.danger_radius);
-        }
         if config.stop_at_end {
             let finished_path = path.is_some_and(|p| index >= p.len().saturating_sub(1));
             let finished_actions = actions.is_some_and(|a| steps_taken >= a.len());
@@ -878,7 +579,7 @@ fn rollout_from_sim(
         value -= config.progress_weight * (distance as f64).min(config.progress_cap);
     }
     if config.danger_weight > 0.0 {
-        value -= config.danger_weight * ghost_danger(board, sim.state(), config.danger_radius);
+        value -= config.danger_weight * ghost_danger(board, sim.state());
     }
     let after = sim.state();
     RolloutOutcome {
@@ -905,40 +606,19 @@ where
 {
     let config = config.normalized();
     let masks = masks_for(&config, candidate_count);
-    let empty_scores = || -> Vec<CandidateScore> {
-        (0..candidate_count)
-            .map(|_| {
-                let count = config.trials
-                    + if config.sticky_prob > 0.0 {
-                        config.adversarial_stickies.min(config.steps)
-                            + if config.steps > 1 {
-                                config.adversarial_double_stickies.min(config.steps - 1)
-                            } else {
-                                0
-                            }
-                            + if config.steps > 2 {
-                                config.adversarial_triple_stickies.min(config.steps - 2)
-                            } else {
-                                0
-                            }
-                    } else {
-                        0
-                    };
-                let outcomes = (0..count).map(|_| empty_outcome()).collect();
-                summarize(outcomes)
-            })
-            .collect()
-    };
-    let first_workspace = match Sim::from_state(board.clone(), base.clone()) {
-        Ok(sim) => sim,
-        Err(_) => return empty_scores(),
-    };
     let threads = config.threads.max(1).min(candidate_count.max(1));
     if threads <= 1 {
-        let mut workspace = first_workspace;
+        let mut workspace = match Sim::from_state(board.clone(), base.clone()) {
+            Ok(sim) => sim,
+            Err(_) => {
+                return (0..candidate_count)
+                    .map(|_| summarize((0..config.trials).map(|_| empty_outcome()).collect()))
+                    .collect();
+            }
+        };
         let mut scores = Vec::with_capacity(candidate_count);
         for candidate in 0..candidate_count {
-            let mut outcomes = Vec::with_capacity(masks[candidate].len());
+            let mut outcomes = Vec::with_capacity(config.trials);
             for mask in &masks[candidate] {
                 outcomes.push(rollout(&mut workspace, candidate, mask));
             }
@@ -1218,15 +898,15 @@ mod tests {
         let board = synthetic_board();
         let path = vec![2 * 7 + 1, 2 * 7 + 2, 2 * 7 + 3];
         // Starting on path[0] yields the edge to path[1].
-        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 1), 0, 4);
+        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 1), 0);
         assert_eq!(index, 0);
         assert_eq!(movement, Some(Action::Left.as_u8()));
         // Starting two tiles ahead within the lookahead window finds that tile.
-        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 3), 0, 4);
+        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 3), 0);
         assert_eq!(index, 2);
         assert_eq!(movement, None);
         // Off-path falls back to the next path tile when adjacent.
-        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 1), 1, 4);
+        let (index, movement) = follow_path_on(&board, &path, Some(2 * 7 + 1), 1);
         assert_eq!(index, 1);
         assert_eq!(movement, Some(Action::Left.as_u8()));
     }
@@ -1395,25 +1075,38 @@ mod tests {
     }
 
     #[test]
-    fn adversarial_stickies_add_one_mask_per_step() {
+    fn rollout_is_deterministic_with_seed() {
         let board = synthetic_board();
         let state = synthetic_state(&board);
-        let candidates = vec![vec![2 * 7 + 1, 2 * 7 + 2, 2 * 7 + 3]];
+        let path = vec![2 * 7 + 1, 2 * 7 + 2, 2 * 7 + 3, 1 * 7 + 3];
         let config = RolloutConfig {
-            steps: 5,
+            steps: 10,
             sticky_prob: 0.25,
-            trials: 2,
-            adversarial_stickies: 3,
+            seed: 123,
             ..Default::default()
         };
-        let scores = evaluate_tile_candidates(&board, &state, &candidates, &config);
-        assert_eq!(scores[0].outcomes.len(), 5);
-        let no_sticky = RolloutConfig {
-            sticky_prob: 0.0,
-            ..config
-        };
-        let scores = evaluate_tile_candidates(&board, &state, &candidates, &no_sticky);
-        assert_eq!(scores[0].outcomes.len(), 2);
+        let a = rollout_tile_path(&board, &state, &path, &config, None);
+        let b = rollout_tile_path(&board, &state, &path, &config, None);
+        assert_eq!(a.value, b.value);
+        assert_eq!(a.steps, b.steps);
+        assert_eq!(a.died, b.died);
+    }
+
+    #[test]
+    fn early_path_action_skips_when_current_direction_is_blocked() {
+        let board = synthetic_board();
+        let mut state = synthetic_state(&board);
+        state.pacman.x = 2 * 8 + 4;
+        state.pacman.y = 2 * 8 + 4;
+        state.pacman.dir = Some(killscreen_sim_core::Direction::Left);
+        let path = vec![2 * 7 + 2, 2 * 7 + 3, 3 * 7 + 3];
+        let here = 2 * 7 + 2;
+        assert_eq!(
+            early_path_action(&board, &state, &path, 0, here),
+            Some(Action::Down.as_u8())
+        );
+        state.pacman.dir = Some(killscreen_sim_core::Direction::Down);
+        assert_eq!(early_path_action(&board, &state, &path, 0, here), None);
     }
 
     #[test]
@@ -1432,62 +1125,5 @@ mod tests {
         );
         assert_eq!(first.done, second.done);
         assert_eq!(first.events.len(), second.events.len());
-    }
-
-    #[test]
-    fn early_path_action_skips_when_current_direction_is_blocked() {
-        let board = synthetic_board();
-        let mut state = synthetic_state(&board);
-        // Tile (2,2), path straight to (3,2) then down to (3,3).
-        state.pacman.x = 2 * 8 + 4;
-        state.pacman.y = 2 * 8 + 4;
-        state.pacman.dir = Some(killscreen_sim_core::Direction::Left);
-        let path = vec![2 * 7 + 2, 2 * 7 + 3, 3 * 7 + 3];
-        let here = 2 * 7 + 2;
-        // Moving left is legal, and down is blocked at the current tile, so buffering is safe.
-        assert_eq!(
-            early_path_action(&board, &state, &path, 0, here),
-            Some(Action::Down.as_u8())
-        );
-        // If the current direction is blocked at the wall, buffering must not freeze Pac-Man.
-        state.pacman.dir = Some(killscreen_sim_core::Direction::Down);
-        assert_eq!(early_path_action(&board, &state, &path, 0, here), None);
-    }
-
-    #[test]
-    fn recovery_move_heads_for_the_target_tile() {
-        let board = synthetic_board();
-        // From tile (1,2) to dot at (1,1): the first step is up.
-        let from = 2 * 7 + 1;
-        let to = 1 * 7 + 1;
-        assert_eq!(
-            first_move_toward(&board, from, to),
-            Some(Action::Up.as_u8())
-        );
-        // Off-path recovery toward a later path tile uses the same shortest route.
-        let state = synthetic_state(&board);
-        let path = vec![from, to];
-        assert_eq!(
-            recover_path_move(&board, &state, &path, from, 0, 0.0),
-            Some(Action::Up.as_u8())
-        );
-    }
-
-    #[test]
-    fn rollout_is_deterministic_with_seed() {
-        let board = synthetic_board();
-        let state = synthetic_state(&board);
-        let path = vec![2 * 7 + 1, 2 * 7 + 2, 2 * 7 + 3, 1 * 7 + 3];
-        let config = RolloutConfig {
-            steps: 10,
-            sticky_prob: 0.25,
-            seed: 123,
-            ..Default::default()
-        };
-        let a = rollout_tile_path(&board, &state, &path, &config, None);
-        let b = rollout_tile_path(&board, &state, &path, &config, None);
-        assert_eq!(a.value, b.value);
-        assert_eq!(a.steps, b.steps);
-        assert_eq!(a.died, b.died);
     }
 }
