@@ -258,3 +258,41 @@ def test_evaluate_seed_returns_metrics_on_synthetic_board(tmp_path: Path) -> Non
 def test_parse_seeds() -> None:
     assert _parse_seeds("720000-720002") == [720000, 720001, 720002]
     assert _parse_seeds("5,7,9") == [5, 7, 9]
+
+
+def test_endgame_walk_targets_remaining_dots(tmp_path: Path) -> None:
+    board = _large_synthetic_board()
+    maze = MazeGraph(board)
+    start = maze.tile_index(60, 52)
+    assert start in maze.floor
+    single = maze.distances_from(start)
+    assert single[start] == 0
+    assert single == maze.distances({start})
+    remaining = sorted(maze.dots)[:3]
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=0)
+    planner = SimRoutePlanner(
+        env,
+        None,
+        board,
+        seed=1,
+        paths=4,
+        retries=0,
+        tiles=20,
+        steps=8,
+    )
+    path = planner._walk(
+        start,
+        "noop",
+        maze.distances(set(remaining)),
+        0.9,
+        remaining=set(remaining),
+    )
+    assert path[0] == start
+    assert any(tile in remaining for tile in path)

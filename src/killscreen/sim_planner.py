@@ -79,6 +79,7 @@ class MazeGraph:
         self.energizers = {i for i, tile in enumerate(self.tiles) if tile == "energizer"}
         self.next: dict[int, dict[str, int]] = {}
         self.edge_move: dict[int, dict[int, str]] = {}
+        self._dist_cache: dict[int, dict[int, int]] = {}
         for index in self.floor:
             row, col = divmod(index, self.width)
             moves: dict[str, int] = {}
@@ -111,6 +112,22 @@ class MazeGraph:
                 if other not in found:
                     found[other] = step
                     queue.append(other)
+        return found
+
+    def distances_from(self, start: int) -> dict[int, int]:
+        found = self._dist_cache.get(start)
+        if found is not None:
+            return found
+        found = {start: 0}
+        queue = deque([start])
+        while queue:
+            at = queue.popleft()
+            step = found[at] + 1
+            for other in self.next.get(at, {}).values():
+                if other not in found:
+                    found[other] = step
+                    queue.append(other)
+        self._dist_cache[start] = found
         return found
 
 
@@ -416,7 +433,8 @@ class SimRoutePlanner:
     Call ``choose(last_action)`` before each ``env.step`` while playing. The planner tracks
     the live Pac-Man pixel state from the simulator and replans from cloned sim states.
     Defaults use 24 candidate paths, 4 retries, 48-tile paths, 64 rollout steps and 3 route
-    suffix candidates.
+    suffix candidates. When at most 32 dots remain, random path walks follow the actual
+    remaining dots with cached tile distances instead of the static dot-distance map.
     """
 
     def __init__(
@@ -608,33 +626,59 @@ class SimRoutePlanner:
         distance: dict[int, int],
         greed: float,
         first: str | None = None,
+        remaining: set[int] | None = None,
     ) -> list[int]:
         path = [at]
         seen = {at}
+        left = set(remaining) if remaining is not None and len(remaining) <= 32 else None
+        if left is not None:
+            left.discard(at)
         back = BACK.get(heading) if self.rng.random() < 0.75 else None
         if first is not None and first in self.maze.next.get(at, {}):
             at = self.maze.next[at][first]
             back = BACK[first]
             path.append(at)
             seen.add(at)
+            if left is not None:
+                left.discard(at)
         while len(path) < self.TILES:
             ways = self.maze.next.get(at, {})
             if not ways:
                 break
             options = [move for move in ways if move != back] or list(ways)
             if self.rng.random() < greed:
-                move = min(
-                    options,
-                    key=lambda m: (
-                        20 * (ways[m] in seen) + distance.get(ways[m], 99) + self.rng.random()
-                    ),
-                )
+                if left:
+                    move = min(
+                        options,
+                        key=lambda m: (
+                            20 * (ways[m] in seen)
+                            + (
+                                0
+                                if ways[m] in left
+                                else min(
+                                    self.maze.distances_from(ways[m]).get(dot, 99) for dot in left
+                                )
+                            ),
+                            self.rng.random(),
+                        ),
+                    )
+                else:
+                    move = min(
+                        options,
+                        key=lambda m: (
+                            20 * (ways[m] in seen) + distance.get(ways[m], 99) + self.rng.random()
+                        ),
+                    )
             else:
                 move = self.rng.choice(options)
             at = ways[move]
             back = BACK[move]
             path.append(at)
             seen.add(at)
+            if left is not None:
+                left.discard(at)
+                if not left:
+                    break
         return path
 
     def _plan(
@@ -658,7 +702,9 @@ class SimRoutePlanner:
                 if len(kept) < self.TILES and len(kept) >= 2:
                     heading = self._move_between(kept[-2], kept[-1])
                     if heading is not None:
-                        kept += self._walk(kept[-1], heading, distance, 0.8)[1:]
+                        kept += self._walk(kept[-1], heading, distance, 0.8, remaining=remaining)[
+                            1:
+                        ]
                 key = tuple(kept[: self.TILES])
                 if key in seen_paths:
                     continue
@@ -673,9 +719,11 @@ class SimRoutePlanner:
             turn = len(tries)
             first = ways[turn // 2 % len(ways)] if turn % 2 else None
             heading = ACTIONS[last_action] if 0 <= last_action < len(ACTIONS) else "noop"
-            tries.append((self._walk(here, heading, distance, greed, first), []))
+            tries.append(
+                (self._walk(here, heading, distance, greed, first, remaining=remaining), [])
+            )
         for path, values in tries:
-            values.append(self._play(path, last_action, tracker, distance))
+            values.append(self._play(path, last_action, tracker, distance, remaining))
         tries.sort(key=lambda item: item[1][0], reverse=True)
         starts: dict[str, list[tuple[list[int], list[float]]]] = {move: [] for move in ways}
         for path, values in tries:
@@ -688,7 +736,7 @@ class SimRoutePlanner:
             best.append(tries[0])
         for path, values in best:
             for _ in range(self.retries):
-                values.append(self._play(path, last_action, tracker, distance))
+                values.append(self._play(path, last_action, tracker, distance, remaining))
         worth = [(sum(values) / len(values), path) for path, values in best]
         self.scores = {}
         for move in ways:
@@ -707,6 +755,7 @@ class SimRoutePlanner:
         last_action: int,
         tracker: PacmanTracker,
         distance: dict[int, int],
+        remaining: set[int],
     ) -> float:
         sim = self.env._sim.clone()
         tr = tracker.copy()
@@ -738,7 +787,12 @@ class SimRoutePlanner:
             here = self.maze.tile_index(tr.x, tr.y)
             if index >= len(path) - 1:
                 break
-        away = distance.get(here, 20)
+        left_now = remaining - tr.eaten
+        if 0 < len(left_now) <= 32 and here >= 0:
+            here_distances = self.maze.distances_from(here)
+            away = min(here_distances.get(dot, 99) for dot in left_now)
+        else:
+            away = distance.get(here, 20)
         value -= 0.25 * min(away, 40)
         if self.danger_weight > 0:
             coords = _COORD_PATTERN.findall(sim.state_json())
