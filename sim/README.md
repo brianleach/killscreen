@@ -11,7 +11,8 @@ code or assets, and loads real boards only at runtime from the user's own ROM.
 - `py/`: PyO3 module `killscreen_sim` built with maturin.
 - `cli/`: `killscreen-sim` command line tool.
 - `validation/`: Python harness that compares the engine against MAME states kept under
-  gitignored `data/`.
+  gitignored `data/`, including `generate_sim_routes.py` for building simulator route state
+  folders compatible with `killscreen.sim_planner.RouteData`.
 
 ## Build and test
 
@@ -46,3 +47,8 @@ DOTS/CLEARED/LOST reward and LIMIT logic and ends an episode when the level clea
 the simulator stops after the clear celebration. `scripts/train_sim_ppo.py` trains PPO with
 `AsyncVectorEnv` against the simulator and writes checkpoints compatible with
 `load_checkpoint` and `eval_sim_policy`.
+
+`sim/validation/generate_sim_routes.py` replays the runtime per-frame routes L1..L20 and writes
+per-level `states.npy`, `keys.npy` and `actions.npy` folders under gitignored
+`data/plans/sim_routes/L1..L20` for `SimRoutePlanner` (`route_dir=.../L{level}`, `level=level`).
+See `sim/validation/README.md` for commands and validation counts.
