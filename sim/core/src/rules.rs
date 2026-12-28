@@ -320,6 +320,10 @@ struct PacSnapshot {
     energizer_timer: u16,
     done: bool,
     extra_life_awarded: bool,
+    fruit_active: bool,
+    fruit_timer: u16,
+    fruit_value: u16,
+    fruit_spawned: u8,
     events_len: usize,
 }
 
@@ -511,6 +515,10 @@ impl Sim {
             credits: 0,
             ghost_sprite_parity: false,
             ghost_sprite_clock: 0,
+            fruit_active: false,
+            fruit_timer: 0,
+            fruit_value: 0,
+            fruit_spawned: 0,
         };
         let mut sim = Self {
             params,
@@ -916,6 +924,7 @@ impl Sim {
             self.state.release.home_timer = 0;
             self.sync_elroy();
             self.release_dot_event();
+            self.spawn_fruit_if_due();
             let old_score = self.state.score;
             match kind {
                 Tile::Energizer => {
@@ -952,6 +961,55 @@ impl Sim {
         (true, false, false)
     }
 
+    const FRUIT_LIFETIME_FRAMES: u16 = 600;
+
+    fn fruit_tile(&self) -> (i16, i16) {
+        (
+            self.board.ghost_house.door[0] as i16,
+            self.board.ghost_house.max[1] as i16 + 2,
+        )
+    }
+
+    fn clear_fruit(&mut self) {
+        self.state.fruit_active = false;
+        self.state.fruit_timer = 0;
+        self.state.fruit_value = 0;
+    }
+
+    fn spawn_fruit_if_due(&mut self) {
+        let threshold = match self.state.fruit_spawned {
+            0 => 70,
+            1 => 170,
+            _ => return,
+        };
+        if self.state.dots_eaten < threshold {
+            return;
+        }
+        self.state.fruit_spawned += 1;
+        self.state.fruit_active = true;
+        self.state.fruit_timer = Self::FRUIT_LIFETIME_FRAMES;
+        self.state.fruit_value = self.params.fruit_value;
+    }
+
+    fn eat_fruit_if_overlap(&mut self) {
+        if !self.state.fruit_active {
+            return;
+        }
+        let (fc, fr) = self.fruit_tile();
+        let (pc, pr) = self.tile_at(self.state.pacman.x, self.state.pacman.y);
+        if pc != fc || pr != fr {
+            return;
+        }
+        let old_score = self.state.score;
+        self.state.score = self
+            .state
+            .score
+            .saturating_add(self.state.fruit_value as u32);
+        self.state.fruit_active = false;
+        self.state.fruit_timer = 0;
+        self.award_extra_life(old_score);
+    }
+
     fn award_extra_life(&mut self, old_score: u32) {
         if old_score < 10_000 && self.state.score >= 10_000 && !self.state.extra_life_awarded {
             self.state.lives = self.state.lives.saturating_add(1);
@@ -974,6 +1032,10 @@ impl Sim {
             energizer_timer: self.state.energizer_timer,
             done: self.state.done,
             extra_life_awarded: self.state.extra_life_awarded,
+            fruit_active: self.state.fruit_active,
+            fruit_timer: self.state.fruit_timer,
+            fruit_value: self.state.fruit_value,
+            fruit_spawned: self.state.fruit_spawned,
             events_len,
         }
     }
@@ -992,6 +1054,10 @@ impl Sim {
         self.state.energizer_timer = snap.energizer_timer;
         self.state.done = snap.done;
         self.state.extra_life_awarded = snap.extra_life_awarded;
+        self.state.fruit_active = snap.fruit_active;
+        self.state.fruit_timer = snap.fruit_timer;
+        self.state.fruit_value = snap.fruit_value;
+        self.state.fruit_spawned = snap.fruit_spawned;
         events.truncate(snap.events_len);
     }
 
@@ -2049,6 +2115,7 @@ impl Sim {
         if age == 1 {
             self.state.level_substate = 12;
             self.state.pacman.sprite = 192;
+            self.clear_fruit();
         } else if age == 2 {
             self.state.level_substate = 13;
         } else if age >= anchor_age {
@@ -2108,6 +2175,8 @@ impl Sim {
                     self.state.eaten_mask.clear();
                     self.state.release.died_in_level = false;
                     self.zero_fright_pending_rng = [false; 4];
+                    self.clear_fruit();
+                    self.state.fruit_spawned = 0;
                 }
                 116 => {
                     self.state.level_substate = 36;
@@ -2212,6 +2281,7 @@ impl Sim {
             self.state.death_flag = 16;
             self.state.lives = self.state.lives.saturating_sub(1);
             self.state.level_substate = 4;
+            self.clear_fruit();
             self.zero_actor_positions();
             if self.state.lives == 0 {
                 self.state.done = true;
@@ -2278,6 +2348,13 @@ impl Sim {
         self.pending_dot_release = [false; 4];
         self.zero_fright_new_reverse = [false; 4];
         self.sync_elroy();
+        if self.state.fruit_active {
+            if self.state.fruit_timer <= 1 {
+                self.clear_fruit();
+            } else {
+                self.state.fruit_timer -= 1;
+            }
+        }
 
         // Frame-start buffered direction handling.
         if let Some(desired) = self.state.pacman.desired {
@@ -2398,6 +2475,7 @@ impl Sim {
                         }
                     }
                 }
+                self.eat_fruit_if_overlap();
                 ghost_et[slot] = self.state.energizer_timer;
                 elroy_snap[slot] = (self.state.elroy1, self.state.elroy2);
                 if self.state.energizer_timer > 0 {
@@ -3903,5 +3981,155 @@ mod tests {
         assert_eq!(sim.state.release.pinky_counter, 0);
         assert_eq!(sim.state.release.inky_counter, 0);
         assert_eq!(sim.state.release.clyde_counter, 0);
+    }
+
+    #[test]
+    fn fruit_values_follow_the_level_table() {
+        let values: Vec<u16> = (1..=10)
+            .map(|level| LevelParams::for_pacman(level).fruit_value)
+            .collect();
+        assert_eq!(
+            values,
+            vec![100, 300, 500, 700, 1000, 2000, 3000, 5000, 5000, 5000]
+        );
+        assert_eq!(LevelParams::for_pacman(21).fruit_value, 5000);
+    }
+
+    #[test]
+    fn fruit_spawns_at_70_and_170_dots_with_level_value() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.dots_eaten = 69;
+        sim.spawn_fruit_if_due();
+        assert!(!sim.state.fruit_active);
+        sim.state.dots_eaten = 70;
+        sim.spawn_fruit_if_due();
+        assert!(sim.state.fruit_active);
+        assert_eq!(sim.state.fruit_spawned, 1);
+        assert_eq!(sim.state.fruit_value, 5000);
+        assert_eq!(sim.state.fruit_timer, Sim::FRUIT_LIFETIME_FRAMES);
+        sim.spawn_fruit_if_due();
+        assert_eq!(sim.state.fruit_spawned, 1);
+        sim.state.dots_eaten = 169;
+        sim.spawn_fruit_if_due();
+        assert_eq!(sim.state.fruit_spawned, 1);
+        sim.state.dots_eaten = 170;
+        sim.spawn_fruit_if_due();
+        assert_eq!(sim.state.fruit_spawned, 2);
+        assert!(sim.state.fruit_active);
+        assert_eq!(sim.state.fruit_value, 5000);
+
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [12, 20];
+        board.tiles[2 * 8 + 2] = Tile::Dot;
+        let mut level1 = Sim::new(board, 1).unwrap();
+        level1.state.dots_eaten = 69;
+        level1.state.dots_remaining = 2;
+        level1.state.pacman.x = 12;
+        level1.state.pacman.y = 20;
+        level1.state.pacman.dir = Some(Direction::Left);
+        level1.state.pacman.desired = Some(Direction::Left);
+        level1.state.pacman.normal_pattern = 0xffff_ffff;
+        for g in &mut level1.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        for _ in 0..4 {
+            level1.step_frame(Action::Left);
+        }
+        assert!(level1.state.fruit_active);
+        assert_eq!(level1.state.fruit_value, 100);
+    }
+
+    #[test]
+    fn fruit_is_eaten_on_pacman_overlap_once_and_clears_on_timer() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        let (fc, fr) = sim.fruit_tile();
+        let (fx, fy) = sim.board.pixel_at_tile(fc as u16, fr as u16);
+        sim.state.pacman.x = fx;
+        sim.state.pacman.y = fy;
+        sim.state.pacman.dir = Some(Direction::Left);
+        sim.state.pacman.desired = None;
+        sim.state.pacman.normal_pattern = 0;
+        for g in &mut sim.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        sim.state.fruit_active = true;
+        sim.state.fruit_value = 5000;
+        sim.state.fruit_timer = 100;
+        sim.state.fruit_spawned = 1;
+        sim.state.score = 6000;
+        sim.step_frame(Action::Noop);
+        assert!(!sim.state.fruit_active);
+        assert_eq!(sim.state.score, 11000);
+        assert_eq!(sim.state.lives, 4);
+        assert!(sim.state.extra_life_awarded);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.score, 11000);
+
+        let mut timed = Sim::new(floor_board(8, 8), 21).unwrap();
+        timed.state.pacman.normal_pattern = 0;
+        for g in &mut timed.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        timed.state.fruit_active = true;
+        timed.state.fruit_value = 5000;
+        timed.state.fruit_timer = 2;
+        timed.step_frame(Action::Noop);
+        assert!(timed.state.fruit_active);
+        assert_eq!(timed.state.fruit_timer, 1);
+        timed.step_frame(Action::Noop);
+        assert!(!timed.state.fruit_active);
+        assert_eq!(timed.state.fruit_timer, 0);
+    }
+
+    #[test]
+    fn fruit_clears_on_death_and_level_clear_and_snapshot_restores_it() {
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        sim.state.fruit_active = true;
+        sim.state.fruit_timer = 10;
+        sim.state.fruit_value = 5000;
+        sim.state.fruit_spawned = 1;
+        let mut events = Vec::new();
+        let snap = sim.snapshot_p(0);
+        sim.state.fruit_active = false;
+        sim.state.fruit_timer = 0;
+        sim.state.fruit_value = 0;
+        sim.state.fruit_spawned = 2;
+        sim.restore_p(&snap, &mut events);
+        assert!(sim.state.fruit_active);
+        assert_eq!(sim.state.fruit_timer, 10);
+        assert_eq!(sim.state.fruit_value, 5000);
+        assert_eq!(sim.state.fruit_spawned, 1);
+
+        sim.state.lives = 2;
+        sim.state.death_flag = 1;
+        sim.state.death_age = 219;
+        sim.state.level_substate = 3;
+        sim.state.mode_timer = 1;
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state.death_age, 220);
+        assert!(!sim.state.fruit_active);
+        assert_eq!(sim.state.fruit_spawned, 1);
+
+        let mut board = floor_board(8, 6);
+        board.pacman_start = [12, 20];
+        board.tiles[2 * 8 + 2] = Tile::Dot;
+        let mut clear = Sim::new(board, 1).unwrap();
+        for g in &mut clear.state.ghosts {
+            g.in_house = true;
+            g.released = false;
+        }
+        for _ in 0..4 {
+            clear.step_frame(Action::Left);
+        }
+        assert!(clear.state.done);
+        clear.state.fruit_active = true;
+        clear.state.fruit_timer = 10;
+        clear.state.fruit_spawned = 2;
+        clear.step_frame(Action::Noop);
+        assert_eq!(clear.state.level_clear_age, 1);
+        assert!(!clear.state.fruit_active);
     }
 }

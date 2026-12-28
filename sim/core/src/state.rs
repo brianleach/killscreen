@@ -289,6 +289,18 @@ pub struct State {
     /// Ghost sprite clock within the 8-frame parity cycle.
     #[serde(default)]
     pub ghost_sprite_clock: u8,
+    /// True while the bonus fruit is on the board.
+    #[serde(default)]
+    pub fruit_active: bool,
+    /// Frames remaining before the bonus fruit disappears.
+    #[serde(default)]
+    pub fruit_timer: u16,
+    /// Points the current or most recent bonus fruit is worth.
+    #[serde(default)]
+    pub fruit_value: u16,
+    /// How many of the level's two fruit spawn thresholds have passed (0..2).
+    #[serde(default)]
+    pub fruit_spawned: u8,
 }
 
 fn default_level_substate() -> u8 {
