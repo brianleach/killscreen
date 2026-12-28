@@ -415,7 +415,8 @@ class SimRoutePlanner:
 
     Call ``choose(last_action)`` before each ``env.step`` while playing. The planner tracks
     the live Pac-Man pixel state from the simulator and replans from cloned sim states.
-    Defaults use 16 candidate paths, 3 retries, 48-tile paths and 3 route suffix candidates.
+    Defaults use 24 candidate paths, 4 retries, 48-tile paths, 64 rollout steps and 3 route
+    suffix candidates.
     """
 
     def __init__(
@@ -425,8 +426,8 @@ class SimRoutePlanner:
         board: dict[str, Any] | str | Path | None = None,
         *,
         seed: int = 0,
-        paths: int = 16,
-        retries: int = 3,
+        paths: int = 24,
+        retries: int = 4,
         tiles: int = 48,
         steps: int = 64,
         replan: int = 1,
@@ -769,8 +770,8 @@ def evaluate_seed(
     frame_skip: int = 4,
     obs_mode: str = "maze_turns",
     max_steps: int = 5000,
-    paths: int = 16,
-    retries: int = 3,
+    paths: int = 24,
+    retries: int = 4,
     tiles: int = 48,
     steps: int = 64,
     replan: int = 1,
@@ -905,8 +906,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument("--obs-mode", default="maze_turns")
     parser.add_argument("--max-steps", type=int, default=5000)
-    parser.add_argument("--paths", type=int, default=16)
-    parser.add_argument("--retries", type=int, default=3)
+    parser.add_argument("--paths", type=int, default=24)
+    parser.add_argument("--retries", type=int, default=4)
     parser.add_argument("--tiles", type=int, default=48)
     parser.add_argument("--steps", type=int, default=64)
     parser.add_argument("--replan", type=int, default=1)
