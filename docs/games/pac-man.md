@@ -524,3 +524,39 @@ enough: the `maze_turns` runs never turn back later, so it cannot value the head
 books use, and its ghost forecast is approximate at the end of a board. The deterministic
 route result above is the first kill screen; the sticky-actions result is still at the
 level-21 board.
+
+## December 27-28: headless simulator
+
+A clean-room Rust rules engine for Pac-Man was added under `sim/`, with PyO3 bindings
+(`killscreen_sim`), a CLI, a Gymnasium environment (`SimPacmanEnv`) and two route-guided
+planners (`SimRoutePlanner` and `RustRoutePlanner`). It runs without MAME for faster recovery
+research. Real boards, routes, traces and the runtime frightened-turn table stay in gitignored
+`data/` or `/tmp`; the repository ships only the code and synthetic test boards. See
+[Headless simulator](../simulator.md) and `sim/validation/README.md`.
+
+Validation against MAME:
+
+- The deterministic full-game route reaches level 256 (kill screen), 0 deaths, 4 lives and
+  score 668,800, matching MAME on all compared fields.
+- All 21 route traces (levels 1 to 21), the three level-2 fruit traces, the level-5 noop and
+  random traces, and the random/sticky traces at levels 1, 5, 10, 15 and 20 match 100% on all
+  43 fields. All 21 level-21 policy traces match 100%.
+- Level-21 greedy policy evaluation matches MAME on clears, steps and score for all 100 seeds;
+  30 lower-level policy seeds (levels 1, 2, 5, 10, 15, 20) match per seed with the runtime
+  frightened-turn table.
+- The Rust planner played closed-loop against live MAME with sticky actions 0.25 and start
+  delay 30: 35/35 clears across levels 1, 2, 5, 10, 15, 20 and 21. A level-20 to 22 chain
+  matched 17,778/17,778 states (level 20 5/5, level 21 4/5, level 22 4/4 reached), and a
+  level-1 to 10 chain cleared 20/20 levels in two seeds with only intermission substates
+  mismatching.
+
+Simulator results:
+
+- The Rust planner clears 100/100 level-21 boards with 0.22 lives lost per board and 79/100
+  zero-death boards, far above the learned policy. It relies on a recorded route as a
+  candidate, so this is a planner result, not a learned policy.
+- The best learned policy still clears 35/100 level-21 boards with 2.61 lives lost. A
+  mixed-level checkpoint improves lower levels but regresses level 21.
+- Intermission cutscene actor positions and timers are not frame-exact; live play and level
+  transitions match MAME. The simulator stops after a level clear, so training and evaluation
+  end an episode at the clear.

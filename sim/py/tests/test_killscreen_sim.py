@@ -1,8 +1,9 @@
 import copy
 import json
 
-import killscreen_sim
 import pytest
+
+killscreen_sim = pytest.importorskip("killscreen_sim")
 
 
 def synthetic_board():

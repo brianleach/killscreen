@@ -20,8 +20,17 @@ killscreen.mame.MameBridge  <-- two FIFOs (lockstep) -->  mame/killscreen_bridge
                                                   (headless, -nothrottle)
 
 killscreen.vec.make_vector_env   N envs via AsyncVectorEnv (N MAME processes)
+killscreen.sim_env.SimPacmanEnv  Pac-Man env backed by the headless Rust engine (no MAME)
+   |  sim/core (rules) <- sim/search (rollouts) <- sim/py (PyO3 killscreen_sim)
+   |  board JSON, routes and random-directions table are runtime data under gitignored data/
+   v
+killscreen.sim_planner / sim_planner_rust   route-guided recovery planners
+killscreen.sim_fullgame          multi-level planner harness and level chains
 killscreen.ppo                   single-file CleanRL-style PPO (env-agnostic)
 scripts/train_ppo.py             training + checkpoint + champion/candidate gate
+scripts/train_sim_ppo.py         PPO against the simulator
+scripts/record_sim_dagger.py     simulator DAgger game recording
+scripts/train_sim_dagger.py      simulator DAgger fine-tuning
 scripts/check_reward.py          scripted players under a training reward, before training
 scripts/save_dkong_starts.py     Donkey Kong: machine states shortly before lost lives
 scripts/save_arrivals.py         Donkey Kong: machine states at the start of the rivet screen
@@ -34,6 +43,11 @@ scripts/gameplay_eval.py         LLM plays real Pac-Man through the env
 scripts/flywheel_scorer.py       Flywheel eval.metric: command scorer
 flywheel/pacman.yaml             Flywheel config for LLM distillation
 ```
+
+The headless simulator in `sim/` is a separate, clean-room Rust implementation of Pac-Man's
+rules for research without MAME. It is validated against MAME traces and planner runs and
+uses the same maze observations and PPO checkpoints as the emulator environment. See
+[Headless simulator](simulator.md).
 
 The bridge talks to MAME over two named pipes (stock MAME Lua has no sockets):
 the Lua script blocks reading the request FIFO, so emulation does not advance

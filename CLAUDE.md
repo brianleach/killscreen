@@ -1295,6 +1295,56 @@ Verified API details (0.289):
   Dossier also documents Cruise Elroy, the ghost-house dot counters, Pinky/Inky's upward-target
   bug, the no-up zones and the 256th-level fruit-counter overflow.
 
+## Headless Pac-Man simulator (December 27-28, 2026)
+
+- `sim/` is a clean-room Rust rules engine for Pac-Man: `core` (rules, level parameters,
+  fruit, death/clear timing, sprites), `search` (rollout search), `py` (PyO3 module
+  `killscreen_sim`), `cli` (`killscreen-sim`) and `validation` (MAME comparison harness).
+  Read `sim/CLEAN_ROOM.md` before changing it: all Rust is written fresh, no ROM code or
+  disassembly copied, no real board/trace/route/recording/artwork committed, tests use
+  synthetic boards only. `sim/NOTICE` keeps the clean-room notice with the crate.
+- Real runtime data is never committed: board JSON (`data/sim/board_l21.json`, extracted from
+  a live level-21 MAME session with `sim/validation/validate.py extract`), MAME traces
+  (`data/sim/traces/`), per-level simulator route folders (`data/plans/sim_routes/L1..L20`
+  from `generate_sim_routes.py`; level 21 uses `data/plans/routes_frames_plus/L21`), and the
+  runtime frightened-turn table (`/tmp/rng_cand.npy`, passed with `--random-directions`).
+  Exact frightened turns need that table; without it the sim uses a deterministic fallback.
+- Build and test: `cargo test --manifest-path sim/Cargo.toml --workspace`, then
+  `cd sim/py && ../../.venv/bin/maturin develop`, then
+  `PYTHONPATH=src .venv/bin/python -m pytest sim/py/tests sim/validation -q`. CI must install
+  Rust and build the Python extension before pytest. `sim/py/tests` skips without the module.
+- Python stack: `killscreen.sim_env.SimPacmanEnv` (same maze views and info fields as
+  `KillscreenEnv`, sticky actions, start delay, practice starts, save/load states in a temp
+  dir), `killscreen.sim_lives.SimPacmanLives` (same DOTS/CLEARED/LOST reward as
+  `PacmanLives`, ends an episode at a level clear because the sim does not start the next
+  board), `killscreen.sim_planner.SimRoutePlanner` (Python rollouts),
+  `killscreen.sim_planner_rust.RustRoutePlanner` (Rust rollouts with shared random masks,
+  danger retries and endgame rechecks), and `killscreen.sim_fullgame` (multi-level harness,
+  `--chain-start-level` / `--chain-stop-level`).
+- Training and evaluation scripts: `scripts/train_sim_ppo.py` (`--levels` and
+  `--level-weights` mix fresh episodes across levels; checkpoints use the same metadata as
+  MAME Pac-Man checkpoints), `scripts/record_sim_dagger.py` (planner labels, `--policy-share`,
+  `--planner rust`), `scripts/train_sim_dagger.py` (`--mask` selects agreement/policy/near-death
+  rows, optional KL to base), `scripts/eval_sim_levels.py`, `scripts/eval_mame_levels.py`
+  (per-level MAME eval) and `scripts/compare_sim_mame.py` (per-seed comparison JSON).
+  Outputs stay under gitignored `runs/` or `data/`.
+- Validation (Dec 27-28): full deterministic route reaches level 256, 0 deaths, 4 lives,
+  score 668,800, matching MAME. All 21 route traces (L1 to L21), fruit, death, random traces
+  match 100% on all 43 fields; all 21 level-21 policy traces match 100%; 100/100 level-21
+  policy seeds match MAME on clears/steps/score and 30 lower-level policy seeds match per
+  seed with the runtime table. Closed-loop Rust planner vs MAME clears 35/35 across levels 1,
+  2, 5, 10, 15, 20, 21; chain 20 to 22 matches 17,778/17,778 states; chain 1 to 10 clears
+  20/20 levels in two seeds with mismatches only in intermission substates.
+- Simulator results: Rust planner at level 21 clears 100/100 boards, 79/100 zero-death, 0.22
+  lives lost per board. Best learned policy remains 35/100 level-21 clears, 2.61 lives lost;
+  a mixed-level checkpoint improves lower levels but regresses level 21.
+- Known gaps: intermission cutscene actor positions/timers are not frame-exact (live play and
+  transitions match); MAME continues attract-mode animation after game over while the sim
+  stops at the final game state; exact frightened turns need the runtime table; the sim stops
+  after a level clear instead of starting the next board.
+- Seeds used by this work are listed in the local gitignored `data/` results and
+  `sim/validation/README.md`; do not reuse spent test seeds.
+
 ## Results site
 
 - GitHub Pages serves `docs/` on master at https://brianleach.github.io/killscreen/. It is
@@ -1320,16 +1370,20 @@ Verified API details (0.289):
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
-  maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO)
+  maze and Donkey Kong barrel and rivet views, planners, distill, eval, PPO, simulator env
+  and planners)
+- `sim/` - clean-room Rust Pac-Man rules engine, PyO3 bindings, CLI and MAME validation
+  harness (see `docs/simulator.md`)
 - `games/` - per-game TOML definitions
 - `scripts/` - CLI entrypoints (smoke, bench, reward check, train, eval, gate, export,
-  gameplay eval, Flywheel scorer, job list)
+  gameplay eval, Flywheel scorer, job list, simulator PPO/DAgger/eval)
 - `flywheel/` - Flywheel config for the Pac-Man distillation
 - `docs/` - Flywheel integration design and proposals, plus the results site (see above)
   and the logo and favicon files that it and the README use. The README is one page; the detail is here:
   `docs/games/<game>.md` (results, how each agent was made, commands), `training.md` (training,
   evaluation, recording, job queue), `architecture.md` (diagram, randomness, throughput),
-  `distillation.md`, `limitations.md` and `adding-a-game.md`
+  `simulator.md` (headless Rust simulator, planners, validation), `distillation.md`,
+  `limitations.md` and `adding-a-game.md`
 - `reports/` - champion/candidate gate reports (tracked; small markdown)
 - `tests/` - pytest suite
 - `mame/` - Lua scripts loaded by MAME at startup

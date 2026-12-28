@@ -21,7 +21,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
       # Not "uv sync": the lockfile resolves everything through the AMD nightly index.
-      - run: python -m pip install gymnasium numpy pytest ruff
+      - run: python -m pip install gymnasium numpy pytest ruff maturin
       - run: ruff check .
+      - run: cargo test --manifest-path sim/Cargo.toml --workspace
+      - run: python -m pip install ./sim/py
       - run: PYTHONPATH=src python -m pytest -q

@@ -120,7 +120,14 @@
   <p class="note">Seed 30083, one of the best of 100 games. It finished with 12,660 points. Most of that agent's games ended on level 2.</p>
 </div></section>
 
-<section class="band"><div class="in">
+<section class="band" id="simulator"><div class="in">
+  <h2>A headless simulator (Dec 28, 2026)</h2>
+  <p>We added a clean-room Rust rules engine for Pac-Man under <code>sim/</code>, with Python bindings, a Gymnasium environment and two route-guided planners. It runs without MAME, so planner rollouts are much faster. Real boards, routes and traces stay on the user's machine and are never committed.</p>
+  <p>It matches MAME on all 21 recorded route traces, on the fruit, death and random traces, and on 100 of 100 level-21 policy seeds. A deterministic route replays through the kill screen with 0 deaths and 668,800 points. The Rust planner clears 100 of 100 level-21 boards in the simulator with 0.22 lives lost per board, and 35 of 35 boards against live MAME across levels 1, 2, 5, 10, 15, 20 and 21. The best learned agent still clears 35 of 100 level-21 boards with 2.61 lives lost. Intermission cutscene timing is not frame-exact yet; live play and level transitions match.</p>
+  <p class="note">Details are in <a href="https://github.com/brianleach/killscreen/blob/master/docs/simulator.md">docs/simulator.md</a> and the <a href="https://github.com/brianleach/killscreen/tree/master/sim">sim directory</a>.</p>
+</div></section>
+
+<section class="band soft"><div class="in">
   <h2>What made the difference</h2>
   <ol class="steps">
     <li><b>A teacher that looks ahead</b> Before each choice it saves the game, plays about 24 routes forward in the emulator, and keeps the best one. The real game is never rewound.</li>
