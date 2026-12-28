@@ -340,3 +340,32 @@ def test_endgame_dots_triggers_adaptive_recheck() -> None:
         assert 0 <= action <= 4
         env.step(action)
     assert disabled.adaptive_plans == 0
+
+
+def test_early_action_requires_moving_current_direction() -> None:
+    class Maze:
+        next = {10: {"left": 11}, 11: {"left": 12}, 12: {"left": 13, "down": 14}}
+
+    edges = {(10, 11): "left", (11, 12): "left", (12, 13): "left", (12, 14): "down"}
+    planner = object.__new__(RustRoutePlanner)
+    planner.maze = Maze()
+    planner._move_between = lambda a, b: edges.get((a, b))
+    path = [10, 11, 12, 14]
+    planner._live_state = {"pacman_dir": 3}
+    assert planner._early_action(path, 0, 10) == "down"
+    planner._live_state = {"pacman_dir": 2}
+    assert planner._early_action(path, 0, 10) is None
+
+
+def test_sim_env_exposes_pacman_direction() -> None:
+    board = _synthetic_board()
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=0)
+    assert env.last_state["pacman_dir"] in range(5)
+    env.close()
