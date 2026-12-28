@@ -4,11 +4,16 @@ The board JSON is a runtime path (never committed for the real maze). Checkpoint
 carry the same metadata as MAME-trained Pac-Man checkpoints, so load_checkpoint
 and eval_sim_policy can read them.
 
-Example:
+Examples:
   python scripts/train_sim_ppo.py --board data/sim/board_l21.json \
       --resume checkpoints/pac21_sticky_best.pt --near-deaths 0.8 \
       --sticky-action-prob 0.15 --life-loss-ends-return \
       --num-envs 4 --total-timesteps 500000 --out-dir runs/sim_ppo
+
+  python scripts/train_sim_ppo.py --board data/sim/board_l21.json \
+      --resume checkpoints/pac21_sticky_best.pt --levels 1-20 \
+      --sticky-action-prob 0.25 --near-deaths 0.95 --life-loss-ends-return \
+      --num-envs 4 --total-timesteps 500000 --out-dir runs/sim_l1_20
 """
 
 from __future__ import annotations
