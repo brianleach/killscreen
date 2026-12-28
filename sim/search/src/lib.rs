@@ -1,6 +1,13 @@
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
+pub mod rollout;
+
+pub use rollout::{
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, rollout_action_sequence,
+    rollout_tile_path, CandidateScore, RolloutConfig, RolloutOutcome,
+};
+
 use killscreen_sim_core::{Action, Board, Event, GhostStatus, Sim, State, StepResult, Tile};
 
 /// Search settings for one decision from a state.

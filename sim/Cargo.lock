@@ -149,6 +149,7 @@ name = "killscreen-sim-search"
 version = "0.1.0"
 dependencies = [
  "killscreen-sim-core",
+ "serde",
 ]
 
 [[package]]

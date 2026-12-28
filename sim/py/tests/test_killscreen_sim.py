@@ -87,3 +87,65 @@ def test_plan_returns_action_list():
     actions = json.loads(sim.plan(120, 32, 4))
     assert isinstance(actions, list)
     assert all(isinstance(a, int) and 0 <= a <= 4 for a in actions)
+
+
+def test_rollout_engine_evaluates_paths_and_actions():
+    board_json = json.dumps(synthetic_board())
+    sim = killscreen_sim.PySim(board_json, 1)
+    config = json.dumps(
+        {
+            "steps": 3,
+            "sticky_prob": 0.25,
+            "trials": 3,
+            "seed": 11,
+            "common_random": True,
+            "last_action": 0,
+        }
+    )
+    # Tile 6 is Pac-Man's start tile (col 1, row 1); tile 7 is the floor to its left.
+    result = sim.evaluate_paths([[6, 7], [6]], config)
+    assert set(result) == {"scores", "best"}
+    assert len(result["scores"]) == 2
+    assert len(result["scores"][0]["outcomes"]) == 3
+    assert result["best"] in (0, 1)
+    repeated = sim.evaluate_paths([[6, 7], [6]], config)
+    assert repeated == result
+
+    actions = sim.evaluate_actions([[3, 3, 3], [0, 0, 0]], config)
+    assert len(actions["scores"]) == 2
+    assert all(0.0 <= score["death_rate"] <= 1.0 for score in actions["scores"])
+
+    path_outcome = sim.rollout_path([6, 7], config)
+    for key in ("value", "died", "cleared", "steps", "dots", "end_distance"):
+        assert key in path_outcome
+    action_outcome = sim.rollout_actions([3, 3, 3], config)
+    assert "died" in action_outcome
+
+
+def test_rollout_engine_matches_state_json_engine():
+    board_json = json.dumps(synthetic_board())
+    sim = killscreen_sim.PySim(board_json, 1)
+    engine = killscreen_sim.PyRolloutEngine(board_json)
+    config = json.dumps({"steps": 2, "sticky_prob": 0.0, "trials": 1, "seed": 3})
+    from_sim = sim.evaluate_paths([[6, 7]], config)
+    from_json = engine.evaluate_paths(sim.state_json(), [[6, 7]], config)
+    assert from_sim == from_json
+    assert json.loads(engine.board_json()) == json.loads(board_json)
+
+
+def test_rollout_detects_death_and_rejects_bad_config():
+    board = synthetic_board()
+    board_json = json.dumps(board)
+    sim = killscreen_sim.PySim(board_json, 1)
+    state = sim.state()
+    state["ghosts"][0]["x"] = state["pacman"]["x"]
+    state["ghosts"][0]["y"] = state["pacman"]["y"]
+    state["ghosts"][0]["in_house"] = False
+    state["ghosts"][0]["status"] = "Alive"
+    doomed = killscreen_sim.PySim.from_json(board_json, json.dumps(state))
+    config = json.dumps({"steps": 4, "sticky_prob": 0.0, "death_penalty": 50.0})
+    outcome = doomed.rollout_path([6, 7], config)
+    assert outcome["died"] is True
+    assert outcome["value"] < -40.0
+    with pytest.raises(ValueError):
+        doomed.rollout_path([6, 7], "{not json")

@@ -1,5 +1,8 @@
-use killscreen_sim_core::{Action, Board, Sim, StartState};
-use killscreen_sim_search::{plan, SearchConfig};
+use killscreen_sim_core::{Action, Board, Sim, StartState, State};
+use killscreen_sim_search::{
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, plan,
+    rollout_action_sequence, rollout_tile_path, CandidateScore, RolloutConfig, SearchConfig,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -41,6 +44,36 @@ fn json_to_py(py: Python<'_>, value: &serde_json::Value) -> PyResult<Py<PyAny>> 
             Ok(dict.into_any().unbind())
         }
     }
+}
+
+fn parse_config(config_json: Option<&str>) -> PyResult<RolloutConfig> {
+    match config_json {
+        Some(text) if !text.trim().is_empty() => {
+            serde_json::from_str(text).map_err(|e| value_error(format!("invalid config: {e}")))
+        }
+        _ => Ok(RolloutConfig::default()),
+    }
+}
+
+fn scores_to_py(
+    py: Python<'_>,
+    scores: &[CandidateScore],
+    risk_weight: f64,
+) -> PyResult<Py<PyAny>> {
+    let best = best_candidate(scores, risk_weight);
+    let value = serde_json::json!({
+        "scores": scores,
+        "best": best,
+    });
+    json_to_py(py, &value)
+}
+
+fn outcome_to_py(
+    py: Python<'_>,
+    outcome: &killscreen_sim_search::RolloutOutcome,
+) -> PyResult<Py<PyAny>> {
+    let value = serde_json::to_value(outcome).map_err(|e| value_error(e.to_string()))?;
+    json_to_py(py, &value)
 }
 
 /// Clean-room Pac-Man rules engine. A `PySim` owns a board and a plain-data state, so
@@ -130,10 +163,151 @@ impl PySim {
         let values: Vec<u8> = actions.into_iter().map(Action::as_u8).collect();
         serde_json::to_string(&values).map_err(|e| value_error(e.to_string()))
     }
+
+    /// Evaluate tile-path candidates from this sim's current state. Returns a dict with
+    /// `scores` (one entry per candidate) and `best` (index of the best aggregate score).
+    #[pyo3(signature = (candidates, config_json=None))]
+    fn evaluate_paths(
+        &self,
+        py: Python<'_>,
+        candidates: Vec<Vec<u16>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let scores =
+            evaluate_tile_candidates(&self.inner.board, &self.inner.state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    /// Evaluate held-action-sequence candidates from this sim's current state.
+    #[pyo3(signature = (candidates, config_json=None))]
+    fn evaluate_actions(
+        &self,
+        py: Python<'_>,
+        candidates: Vec<Vec<u8>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let scores =
+            evaluate_action_candidates(&self.inner.board, &self.inner.state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    /// Roll out one tile path once from this sim's current state.
+    #[pyo3(signature = (path, config_json=None))]
+    fn rollout_path(
+        &self,
+        py: Python<'_>,
+        path: Vec<u16>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let outcome = rollout_tile_path(&self.inner.board, &self.inner.state, &path, &config, None);
+        outcome_to_py(py, &outcome)
+    }
+
+    /// Roll out one held-action sequence once from this sim's current state.
+    #[pyo3(signature = (actions, config_json=None))]
+    fn rollout_actions(
+        &self,
+        py: Python<'_>,
+        actions: Vec<u8>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let outcome = rollout_action_sequence(
+            &self.inner.board,
+            &self.inner.state,
+            &actions,
+            &config,
+            None,
+        );
+        outcome_to_py(py, &outcome)
+    }
+}
+
+/// Standalone rollout/search engine that holds a board and evaluates candidates from state JSON.
+#[pyclass]
+struct PyRolloutEngine {
+    board: Board,
+}
+
+#[pymethods]
+impl PyRolloutEngine {
+    #[new]
+    fn new(board_json: &str) -> PyResult<Self> {
+        let board = Board::from_json(board_json).map_err(value_error)?;
+        Ok(Self { board })
+    }
+
+    fn board_json(&self) -> PyResult<String> {
+        self.board.to_json().map_err(value_error)
+    }
+
+    #[pyo3(signature = (state_json, candidates, config_json=None))]
+    fn evaluate_paths(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        candidates: Vec<Vec<u16>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let scores = evaluate_tile_candidates(&self.board, &state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    #[pyo3(signature = (state_json, candidates, config_json=None))]
+    fn evaluate_actions(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        candidates: Vec<Vec<u8>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let scores = evaluate_action_candidates(&self.board, &state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    #[pyo3(signature = (state_json, path, config_json=None))]
+    fn rollout_path(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        path: Vec<u16>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let outcome = rollout_tile_path(&self.board, &state, &path, &config, None);
+        outcome_to_py(py, &outcome)
+    }
+
+    #[pyo3(signature = (state_json, actions, config_json=None))]
+    fn rollout_actions(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        actions: Vec<u8>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let outcome = rollout_action_sequence(&self.board, &state, &actions, &config, None);
+        outcome_to_py(py, &outcome)
+    }
 }
 
 #[pymodule]
 fn killscreen_sim(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySim>()?;
+    module.add_class::<PyRolloutEngine>()?;
     Ok(())
 }
