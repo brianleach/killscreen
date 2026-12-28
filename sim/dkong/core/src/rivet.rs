@@ -62,6 +62,14 @@ pub struct FireballState {
     pub bob: u8,
     pub climb: u8,
     pub anim: u8,
+    #[serde(default)]
+    pub emerging: bool,
+    #[serde(default)]
+    pub emerge_step: u8,
+    #[serde(default)]
+    pub mark: u8,
+    #[serde(default)]
+    pub ladder_top: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

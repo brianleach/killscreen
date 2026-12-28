@@ -1,4 +1,6 @@
 use crate::barrel::BarrelState;
+use crate::conveyor::{conveyor_floor_at, SideLadderState, SIDE_LADDER_X};
+use crate::elevator::{elevator_bonus_reload, LiftState, SpringState, LIFT_TOP};
 use crate::rivet::{FireballState, HammerState, HAMMER_POS};
 use crate::rng::RngState;
 use crate::scene::{ItemKind, Scene, ScreenKind};
@@ -50,6 +52,7 @@ impl Sim {
             Vec::new()
         };
         let rivets = scene.screen == ScreenKind::Rivets;
+        let elevators = scene.screen == ScreenKind::Elevators;
         let state = State {
             schema: SCHEMA_VERSION,
             frame: 0,
@@ -75,8 +78,22 @@ impl Sim {
             throwing: false,
             next_barrel: 0,
             blue_bonus: scene.bonus_start_hundreds.min(255) as u8,
-            fireballs: if rivets {
-                vec![FireballState::default(); 5]
+            fireballs: if rivets
+                || scene.screen == ScreenKind::Conveyors
+                || scene.screen == ScreenKind::Elevators
+            {
+                let mut fireballs = vec![FireballState::default(); 5];
+                if elevators {
+                    fireballs[0].status = 1;
+                    fireballs[0].x = 88;
+                    fireballs[0].y = 128;
+                    fireballs[0].base = 128;
+                    fireballs[1].status = 1;
+                    fireballs[1].x = 235;
+                    fireballs[1].y = 96;
+                    fireballs[1].base = 96;
+                }
+                fireballs
             } else {
                 Vec::new()
             },
@@ -90,7 +107,13 @@ impl Sim {
             },
             rivets_left: if rivets { 8 } else { 0 },
             rivet_present: if rivets { vec![true; 8] } else { Vec::new() },
-            bonus_timer: 120,
+            bonus_timer: if scene.screen == ScreenKind::Conveyors {
+                80
+            } else if elevators {
+                elevator_bonus_reload(scene.level)
+            } else {
+                120
+            },
             fire_counter: 0,
             difficulty_counter: 1,
             spawn_pending: false,
@@ -99,6 +122,66 @@ impl Sim {
             pending_rivet_score: 0,
             active_hammer: None,
             rivet_items: if rivets { vec![true; 3] } else { Vec::new() },
+            belt_way: if scene.screen == ScreenKind::Conveyors {
+                255
+            } else {
+                0
+            },
+            belt_count: if scene.screen == ScreenKind::Conveyors {
+                255
+            } else {
+                0
+            },
+            middle_belt_way: if scene.screen == ScreenKind::Conveyors {
+                255
+            } else {
+                0
+            },
+            middle_belt_count: if scene.screen == ScreenKind::Conveyors {
+                192
+            } else {
+                0
+            },
+            side_ladders: if scene.screen == ScreenKind::Conveyors {
+                vec![
+                    SideLadderState::new(SIDE_LADDER_X[0], 0),
+                    SideLadderState::new(SIDE_LADDER_X[1], 16),
+                ]
+            } else {
+                Vec::new()
+            },
+            pies: if scene.screen == ScreenKind::Conveyors {
+                vec![Default::default(); 6]
+            } else {
+                Vec::new()
+            },
+            pie_flag: 0,
+            pie_timer: 0,
+            conveyor_fire_count: 0,
+            conveyor_item: false,
+            wave_clock: 0,
+            conveyor_extra_spawned: false,
+            lifts: if elevators {
+                vec![
+                    LiftState::new(1, 55, 244),
+                    LiftState::new(1, 55, 192),
+                    LiftState::new(1, 55, 140),
+                    LiftState::new(1, 119, 112),
+                    LiftState::new(1, 119, 164),
+                    LiftState::new(1, 119, 216),
+                ]
+            } else {
+                Vec::new()
+            },
+            springs: if elevators {
+                vec![SpringState::default(); 10]
+            } else {
+                Vec::new()
+            },
+            lift_timer: if elevators { 52 } else { 0 },
+            spring_flag: 0,
+            spring_slot: 0,
+            elevator_fall_pending: false,
         };
         Ok(Self { scene, state })
     }
@@ -153,7 +236,12 @@ impl Sim {
         if self.state.done {
             return StepResult::empty(true);
         }
-        self.state.rng.tick_frame();
+        let skip_clock = self.state.phase == Phase::Dying
+            && self.state.screen == ScreenKind::Elevators
+            && (458..=460).contains(&self.state.death_timer);
+        if !skip_clock {
+            self.state.rng.tick_frame();
+        }
         self.state.frame += 1;
         if self.state.phase == Phase::Playing
             && self.state.screen == ScreenKind::Rivets
@@ -175,9 +263,18 @@ impl Sim {
             Phase::Dying => self.update_dying(&mut events),
             Phase::ScreenClear | Phase::GameOver => {}
         }
-        let skip_death_tick = self.state.screen == ScreenKind::Rivets
-            && self.state.phase == Phase::Dying
-            && (self.state.death_timer == 458 || self.state.death_timer == 459);
+        let skip_death_tick = self.state.phase == Phase::Dying
+            && match self.state.screen {
+                ScreenKind::Rivets => {
+                    self.state.death_timer == 458 || self.state.death_timer == 459
+                }
+                ScreenKind::Conveyors | ScreenKind::Elevators => {
+                    self.state.death_timer == 458
+                        || self.state.death_timer == 459
+                        || self.state.death_timer == 460
+                }
+                _ => false,
+            };
         if !skip_death_tick {
             self.tick_rivet_counters();
         }
@@ -188,7 +285,10 @@ impl Sim {
     }
 
     fn tick_rivet_counters(&mut self) {
-        if self.state.screen != ScreenKind::Rivets {
+        if !matches!(
+            self.state.screen,
+            ScreenKind::Rivets | ScreenKind::Conveyors | ScreenKind::Elevators
+        ) {
             return;
         }
         self.state.fire_counter = self.state.fire_counter.wrapping_add(1);
@@ -207,21 +307,38 @@ impl Sim {
             return;
         }
         let rivets = self.state.screen == ScreenKind::Rivets;
+        let conveyor = self.state.screen == ScreenKind::Conveyors;
         let old_mario_x = fx_to_px(self.state.mario.x);
         let old_mario_y = fx_to_px(self.state.mario.y);
+        if conveyor {
+            self.conveyor_collect_item(events);
+        }
         if rivets && self.rivet_before_mario(events) {
             return;
         }
-        if self.state.mario.landing > 0 {
+        if self.state.screen == ScreenKind::Elevators {
+            self.elevator_before_mario();
+        }
+        if self.state.mario.jumping {
+            self.update_air(events);
+        } else if self.state.mario.landing > 0 {
             self.state.mario.landing -= 1;
         } else if self.state.mario.on_ladder {
             self.update_ladder(action);
-        } else if self.state.mario.jumping {
-            self.update_air(events);
         } else {
             self.update_ground(action, jump_pressed, events);
         }
         if self.state.phase != Phase::Playing {
+            return;
+        }
+        if conveyor {
+            self.conveyor_belt_drift();
+            self.conveyor_clamp_ground_x();
+            self.conveyor_after_mario(action, events);
+            return;
+        }
+        if self.state.screen == ScreenKind::Elevators {
+            self.elevator_after_mario(action, events);
             return;
         }
         if rivets {
@@ -285,11 +402,49 @@ impl Sim {
         } else if new_x > right {
             new_x = right;
         }
+        if self.state.screen == ScreenKind::Conveyors {
+            let old_x_px = fx_to_px(self.state.mario.x);
+            let old_y_px = fx_to_px(self.state.mario.y);
+            if let Some(floor) = conveyor_floor_at(old_x_px, old_y_px) {
+                let open_left = matches!(floor, "F2b" | "F2c" | "F3b");
+                let open_right = matches!(floor, "F2a" | "F2b" | "F3a");
+                let (_, _, low, high) = crate::conveyor::CONVEYOR_FLOORS
+                    .iter()
+                    .find(|&&(name, _, _, _)| name == floor)
+                    .copied()
+                    .unwrap();
+                let mut nx = fx_to_px(new_x);
+                if !open_left && nx < low {
+                    nx = low;
+                }
+                if !open_right && nx > high {
+                    nx = high;
+                }
+                if nx != fx_to_px(new_x) {
+                    new_x = fx_px(nx) | (new_x & 0xFF);
+                }
+            }
+        }
         let new_x_px = fx_to_px(new_x);
         if let Some((surface_y, _)) = self.mario_platform_below(new_x_px, old_y_px, 4) {
             let frac = self.state.mario.y & 0xFF;
             self.state.mario.x = new_x;
             self.state.mario.y = fx_px(surface_y) | frac;
+        } else if self.state.screen == ScreenKind::Elevators
+            && self
+                .elevator_lift_support(new_x, self.state.mario.y)
+                .is_some()
+        {
+            let lift = self
+                .elevator_lift_support(new_x, self.state.mario.y)
+                .unwrap();
+            self.state.mario.x = new_x;
+            if !self.state.mario.on_lift {
+                let frac = self.state.mario.y & 0xFF;
+                let ly = self.state.lifts[lift].y as i32;
+                self.state.mario.y = fx_px(ly - 12) | frac;
+                self.state.mario.on_lift = true;
+            }
         } else {
             self.state.mario.x = new_x;
             self.state.mario.y = fx_px(old_y_px);
@@ -302,6 +457,9 @@ impl Sim {
             self.state.mario.vx = 0;
             self.state.mario.on_ladder = false;
             self.state.mario.landing = 0;
+            if self.state.screen == ScreenKind::Elevators {
+                self.state.mario.on_lift = false;
+            }
         }
     }
 
@@ -393,6 +551,26 @@ impl Sim {
             self.state.mario.on_ladder = false;
             return;
         };
+        if self.state.screen == ScreenKind::Conveyors && action == Action::Up {
+            let side = if ladder.x == SIDE_LADDER_X[0] as i16 {
+                Some(0)
+            } else if ladder.x == SIDE_LADDER_X[1] as i16 {
+                Some(1)
+            } else {
+                None
+            };
+            if let Some(slot) = side {
+                let y_px = fx_to_px(self.state.mario.y);
+                let ready = self
+                    .state
+                    .side_ladders
+                    .get(slot)
+                    .is_some_and(|ladder| ladder.ready());
+                if y_px <= 108 && !ready {
+                    return;
+                }
+            }
+        }
         match action {
             Action::Up => {
                 if self.state.mario.walk_phase == 0 {
@@ -458,6 +636,7 @@ impl Sim {
         let old_x_px = fx_to_px(old_x_fx);
         let old_y_fx = self.state.mario.y;
         let old_y_px = fx_to_px(old_y_fx);
+        let old_vx = self.state.mario.vx;
         let old_n = self.state.mario.jump_frames;
         let old_launch = self.state.mario.launch;
 
@@ -494,7 +673,29 @@ impl Sim {
 
         let new_x_px = fx_to_px(self.state.mario.x);
         let new_y_px = fx_to_px(self.state.mario.y);
-        if let Some((platform_y, _)) = self.mario_landing_platform(new_x_px, old_y_px, new_y_px) {
+        if self.state.screen == ScreenKind::Elevators && self.state.mario.y >= old_y_fx {
+            if let Some(index) = self.elevator_lift_landing(self.state.mario.x, self.state.mario.y)
+            {
+                let frac = self.state.mario.y & 0xFF;
+                let ly = self.state.lifts[index].y as i32;
+                self.state.mario.y = fx_px(ly - LIFT_TOP) | frac;
+                self.state.mario.jumping = false;
+                self.state.mario.on_ladder = false;
+                self.state.mario.past_apex = false;
+                self.state.mario.landing = LANDING_PAUSE;
+                self.state.mario.on_lift = true;
+                if !self.state.mario.fell {
+                    events.push(Event::Landed);
+                }
+                return;
+            }
+        }
+        let landing = if self.state.screen == ScreenKind::Elevators {
+            self.elevator_landing_platform(self.state.mario.x, old_y_px, new_y_px)
+        } else {
+            self.mario_landing_platform(new_x_px, old_y_px, new_y_px)
+        };
+        if let Some((platform_y, _)) = landing {
             let frac = self.state.mario.y & 0xFF;
             self.state.mario.y = fx_px(platform_y) | frac;
             self.state.mario.jumping = false;
@@ -502,29 +703,38 @@ impl Sim {
             self.state.mario.past_apex = false;
             self.state.mario.landing = LANDING_PAUSE;
             if self.state.mario.fell {
-                self.die(events);
+                if self.state.screen != ScreenKind::Elevators {
+                    self.die(events);
+                }
             } else {
                 events.push(Event::Landed);
             }
             return;
         }
 
-        let entered_floor = self.scene.platforms.iter().any(|platform| {
-            let Some(y) = platform.y_at(new_x_px) else {
-                return false;
-            };
-            if new_y_px <= y || new_y_px - y > 8 || self.rivet_gap_at(new_x_px, y) {
-                return false;
-            }
-            let was_over = platform.y_at(old_x_px).is_some() && !self.rivet_gap_at(old_x_px, y);
-            !was_over
-        });
+        let entered_floor = if self.state.screen == ScreenKind::Elevators {
+            self.elevator_jump_reset(old_y_fx, self.state.mario.x, old_vx)
+        } else {
+            self.scene.platforms.iter().any(|platform| {
+                let Some(y) = platform.y_at(new_x_px) else {
+                    return false;
+                };
+                if new_y_px <= y || new_y_px - y > 8 || self.rivet_gap_at(new_x_px, y) {
+                    return false;
+                }
+                let was_over = platform.y_at(old_x_px).is_some() && !self.rivet_gap_at(old_x_px, y);
+                !was_over
+            })
+        };
         if entered_floor {
             let vx = self.state.mario.vx;
             self.state.mario.x = old_x_fx - vx;
             self.state.mario.vx = 0;
             self.state.mario.launch = 0;
             self.state.mario.jump_frames = 0;
+            if self.state.screen == ScreenKind::Elevators {
+                self.state.mario.past_apex = true;
+            }
         }
 
         if self.state.mario.past_apex && !self.state.mario.fell {
@@ -644,6 +854,10 @@ impl Sim {
             self.state.oil_lit = false;
             if self.state.screen == ScreenKind::Rivets {
                 self.clear_rivet_life();
+            } else if self.state.screen == ScreenKind::Conveyors {
+                self.conveyor_life_clear();
+            } else if self.state.screen == ScreenKind::Elevators {
+                self.elevator_life_clear();
             }
         }
         if self.state.death_timer == DEATH_BARRELS_FRAME {
@@ -655,13 +869,25 @@ impl Sim {
             }
             if self.state.screen == ScreenKind::Rivets {
                 self.reset_rivet_after_death();
+            } else if self.state.screen == ScreenKind::Conveyors {
+                self.conveyor_reset_after_death();
+            } else if self.state.screen == ScreenKind::Elevators {
+                self.elevator_reset_after_death();
             }
         }
-        if self.state.death_timer == DEATH_BONUS_FRAME && self.state.screen != ScreenKind::Rivets {
-            self.state.bonus_start = self.scene.bonus_start_hundreds;
-            self.state.bonus_left = self.scene.bonus_start_hundreds;
-            self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
-            self.state.bonus_timer = 120;
+        if self.state.death_timer == DEATH_BONUS_FRAME {
+            if self.state.screen == ScreenKind::Conveyors {
+                self.state.difficulty = self.state.level.clamp(1, 5);
+                self.state.fire_counter = 0;
+                self.state.difficulty_counter = 0;
+            } else if self.state.screen == ScreenKind::Elevators {
+                self.elevator_start_life();
+            } else if self.state.screen != ScreenKind::Rivets {
+                self.state.bonus_start = self.scene.bonus_start_hundreds;
+                self.state.bonus_left = self.scene.bonus_start_hundreds;
+                self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
+                self.state.bonus_timer = 120;
+            }
         }
         let respawn_frame = if self.state.screen == ScreenKind::Rivets {
             DEATH_RESPAWN_FRAME_RIVETS

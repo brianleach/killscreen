@@ -67,6 +67,12 @@ set; none are committed.
   pickup at (147, 240). The death/respawn trace (3,999 frames) matches the rivet death
   subphases, life-state clear and reset, counters, and respawn. Total 47/47 rivet traces,
   `first_divergence` null and every field rate 1.0.
+- Conveyor screen: 10 random frame traces (307 to 778 frames), 4 full death/respawn traces
+  (1,399 frames each), 2 level-4/5 noop probes (499 frames each) and 1 clear trace (1 frame)
+  match on every compared field at every frame. `replay_conveyor.py --trace <path>` runs one.
+- Elevator screen: 16 random frame traces (201 to 1,041 frames), 2 full death/respawn traces
+  (1,399 frames each, levels 2 and 4) and 1 clear trace (120 frames) match on every compared
+  field at every frame. `replay_elevator.py --trace <path>` runs one.
 - Throughput on the local machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s
   against 807 MAME env steps/s.
 

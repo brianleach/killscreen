@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::barrel::BarrelState;
+use crate::conveyor::{PieState, SideLadderState};
+use crate::elevator::{LiftState, SpringState};
 use crate::rivet::{FireballState, HammerState};
 use crate::rng::RngState;
 use crate::scene::ScreenKind;
@@ -94,6 +96,8 @@ pub struct MarioState {
     pub launch: Fix,
     pub facing: Facing,
     pub on_ladder: bool,
+    #[serde(default)]
+    pub on_lift: bool,
     pub jumping: bool,
     pub jump_frames: u16,
     pub past_apex: bool,
@@ -121,6 +125,7 @@ impl MarioState {
             launch: 0,
             facing: Facing::Right,
             on_ladder: false,
+            on_lift: false,
             jumping: false,
             jump_frames: 0,
             past_apex: false,
@@ -197,6 +202,42 @@ pub struct State {
     pub active_hammer: Option<usize>,
     #[serde(default)]
     pub rivet_items: Vec<bool>,
+    #[serde(default)]
+    pub belt_way: u8,
+    #[serde(default)]
+    pub belt_count: u8,
+    #[serde(default)]
+    pub middle_belt_way: u8,
+    #[serde(default)]
+    pub middle_belt_count: u8,
+    #[serde(default)]
+    pub side_ladders: Vec<SideLadderState>,
+    #[serde(default)]
+    pub pies: Vec<PieState>,
+    #[serde(default)]
+    pub pie_flag: u8,
+    #[serde(default)]
+    pub pie_timer: u8,
+    #[serde(default)]
+    pub conveyor_fire_count: u8,
+    #[serde(default)]
+    pub conveyor_item: bool,
+    #[serde(default)]
+    pub wave_clock: u16,
+    #[serde(default)]
+    pub conveyor_extra_spawned: bool,
+    #[serde(default)]
+    pub lifts: Vec<LiftState>,
+    #[serde(default)]
+    pub springs: Vec<SpringState>,
+    #[serde(default)]
+    pub lift_timer: u8,
+    #[serde(default)]
+    pub spring_flag: u8,
+    #[serde(default)]
+    pub spring_slot: u8,
+    #[serde(default)]
+    pub elevator_fall_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

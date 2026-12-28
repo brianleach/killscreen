@@ -92,3 +92,14 @@ compared replay fields yet). On the rivet screen, difficulty 3-5 fireball masks 
 fireballs are not validated (the recorded traces reach difficulty 2 only). The simulator
 still ends an episode at the screen-clear celebration rather than transitioning into the next
 screen.
+
+Milestone 4 adds the conveyor and elevator screens. The conveyor screen models belt
+direction and timers, side ladders, pies and the hidden item, fireball spawns and difficulty
+masks, marked/frozen fireballs, the one-time extra spawn, clear check and the death/respawn
+state resets. The elevator screen models the six lifts, lift timer and riding/landing rules,
+spring spawning and arcs, fireballs with marked/frozen ladder behavior, jump bounce resets
+off platform and lift undersides, spring/fireball hit boxes, screen clear, and the
+death/respawn timeline. The replay harness matches 17 conveyor traces (10 frame traces,
+4 full death/respawn traces, 2 level-4/5 noop probes, 1 clear trace) and 19 elevator traces
+(16 random frame traces, 2 full death/respawn traces, 1 clear trace) on every compared field
+at every frame.
