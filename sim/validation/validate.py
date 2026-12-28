@@ -51,7 +51,7 @@ TUNNEL: dict[str, int] = {
 }
 NO_UP_TILES: list[list[int]] = [[12, 11], [15, 11], [12, 23], [15, 23]]
 # Blinky, Pinky, Inky, Clyde scatter targets as (column, row). Columns increase to the left.
-SCATTER_TARGETS: list[list[int]] = [[2, -3], [25, -3], [0, 31], [27, 31]]
+SCATTER_TARGETS: list[list[int]] = [[2, -4], [25, -4], [0, 31], [27, 31]]
 
 GHOST_NAMES = ("blinky", "pinky", "inky", "clyde")
 
@@ -70,6 +70,51 @@ COMPARED_FIELDS: tuple[tuple[str, Callable[[dict[str, Any]], int]], ...] = (
     ("score", lambda s: s["score"]),
     ("lives", lambda s: s["lives"]),
 )
+
+GHOST_STATUS_CODE = {
+    "Alive": 0,
+    "Eyes": 1,
+    "EnteringHouse": 2,
+    "LeavingHouse": 3,
+    "ReturningHome": 3,
+}
+
+
+def _trace_getters() -> dict[str, Callable[[dict[str, Any]], int]]:
+    getters: dict[str, Callable[[dict[str, Any]], int]] = {
+        "score": lambda s: s["score"],
+        "lives": lambda s: s["lives"],
+        "level": lambda s: s["level"],
+        "dots_eaten": lambda s: s["dots_eaten"],
+        "dots_remaining": lambda s: s["dots_remaining"],
+        "pacman_x": lambda s: s["pacman"]["x"],
+        "pacman_y": lambda s: s["pacman"]["y"],
+        "energizer_timer": lambda s: s["energizer_timer"],
+        "mode_timer": lambda s: s["mode_timer"],
+        "death_flag": lambda s: s["death_flag"],
+        "ghosts_eaten": lambda s: s["ghosts_eaten"],
+        "ghost_dot_counter": lambda s: s["release"]["global_dot_counter"],
+        "pinky_counter": lambda s: s["release"]["pinky_counter"],
+        "inky_counter": lambda s: s["release"]["inky_counter"],
+        "clyde_counter": lambda s: s["release"]["clyde_counter"],
+        "died_in_level": lambda s: int(s["release"]["died_in_level"]),
+        "home_timer": lambda s: s["release"]["home_timer"],
+        "elroy1_flag": lambda s: int(s["elroy1"]),
+        "elroy2_flag": lambda s: int(s["elroy2"]),
+        "game_state": lambda s: s["game_state"],
+        "level_substate": lambda s: s["level_substate"],
+        "credits": lambda s: s["credits"],
+    }
+    for index, name in enumerate(GHOST_NAMES):
+        getters[f"{name}_x"] = lambda s, i=index: s["ghosts"][i]["x"]
+        getters[f"{name}_y"] = lambda s, i=index: s["ghosts"][i]["y"]
+        getters[f"{name}_state"] = (
+            lambda s, i=index: GHOST_STATUS_CODE[s["ghosts"][i]["status"]]
+        )
+        getters[f"{name}_frightened"] = (
+            lambda s, i=index: int(s["ghosts"][i]["frightened"])
+        )
+    return getters
 
 
 def board_from_maze(
@@ -422,6 +467,107 @@ def replay(
     }
 
 
+def replay_policy_trace(
+    board: dict[str, Any],
+    keys: list[str],
+    states: np.ndarray,
+    held: np.ndarray,
+    *,
+    level: int = 21,
+    frames_per_step: int = 4,
+    random_directions: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Replay a step-level policy trace: each held action is applied for ``frames_per_step`` frames."""
+    import killscreen_sim
+
+    sim_class = getattr(killscreen_sim, "Sim", None) or getattr(killscreen_sim, "PySim", None)
+    if sim_class is None:
+        raise RuntimeError("killscreen_sim has neither Sim nor PySim")
+
+    column = {key: index for index, key in enumerate(keys)}
+    getters = _trace_getters()
+    supported = [key for key in keys if key in getters]
+    skipped = [key for key in keys if key not in getters]
+    if random_directions is not None:
+        board = dict(board)
+        flat = np.asarray(random_directions).reshape(-1)
+        board["random_directions"] = [int(v) & 3 for v in flat.tolist()]
+    sim = sim_class(json.dumps(board), level)
+    states = np.asarray(states)
+    held = np.asarray(held).reshape(-1)
+    if states.ndim != 2:
+        raise ValueError(f"states must be 2-D, got shape {states.shape}")
+    if len(states) < 1:
+        raise ValueError("states is empty")
+
+    field_stats: dict[str, dict[str, Any]] = {
+        key: {"matches": 0, "total": 0, "first_divergence": None} for key in supported
+    }
+    exact_frames = 0
+    first_divergence: dict[str, Any] | None = None
+    errors: list[dict[str, Any]] = []
+    done_steps: list[int] = []
+
+    def compare(row_index: int, sim_state: dict[str, Any]) -> None:
+        nonlocal exact_frames, first_divergence
+        row = states[row_index]
+        diffs: dict[str, dict[str, int]] = {}
+        for key in supported:
+            expected = int(row[column[key]])
+            try:
+                actual = int(getters[key](sim_state))
+            except (KeyError, IndexError, TypeError) as exc:
+                errors.append({"step": row_index, "field": key, "error": repr(exc)})
+                actual = None
+            stats = field_stats[key]
+            stats["total"] += 1
+            if actual == expected:
+                stats["matches"] += 1
+            else:
+                if stats["first_divergence"] is None:
+                    stats["first_divergence"] = {
+                        "step": row_index,
+                        "expected": expected,
+                        "actual": actual,
+                    }
+                diffs[key] = {"expected": expected, "actual": actual}
+        if not diffs:
+            exact_frames += 1
+        elif first_divergence is None:
+            first_divergence = {"step": row_index, "fields": diffs}
+
+    compare(0, _sim_state(sim))
+    steps = min(len(held), len(states) - 1)
+    for index in range(steps):
+        step_index = index + 1
+        try:
+            raw = sim.step(int(held[index]), int(frames_per_step))
+            result = json.loads(raw) if isinstance(raw, str) else (raw or {})
+            if result.get("done"):
+                done_steps.append(step_index)
+            sim_state = _sim_state(sim)
+        except Exception as exc:
+            errors.append({"step": step_index, "action": int(held[index]), "error": repr(exc)})
+            break
+        compare(step_index, sim_state)
+
+    frames_compared = field_stats[supported[0]]["total"] if supported else 0
+    for stats in field_stats.values():
+        stats["rate"] = stats["matches"] / stats["total"] if stats["total"] else 0.0
+    return {
+        "level": level,
+        "steps_compared": steps,
+        "states_compared": frames_compared,
+        "exact_states": exact_frames,
+        "exact_state_rate": exact_frames / frames_compared if frames_compared else 0.0,
+        "fields": field_stats,
+        "skipped_fields": skipped,
+        "first_divergence": first_divergence,
+        "done_steps": done_steps,
+        "errors": errors,
+    }
+
+
 def print_report(report: dict[str, Any]) -> None:
     print(
         f"level {report['level']}: {report['frames_compared']} frames compared, "
@@ -454,9 +600,49 @@ def print_report(report: dict[str, Any]) -> None:
         print(f"errors: {report['errors'][:5]}")
 
 
+def print_trace_report(report: dict[str, Any]) -> None:
+    print(
+        f"level {report['level']} trace: {report['states_compared']} states compared "
+        f"({report['steps_compared']} steps), {report['exact_states']} exact "
+        f"({report['exact_state_rate']:.2%})"
+    )
+    print(f"{'field':<20} {'match':>8} {'rate':>8}  first divergence")
+    for field, stats in report["fields"].items():
+        first = stats["first_divergence"]
+        where = (
+            f"step {first['step']} expected {first['expected']} got {first['actual']}"
+            if first is not None
+            else "-"
+        )
+        print(
+            f"{field:<20} {stats['matches']:>4}/{stats['total']:<4} "
+            f"{stats['rate']:>8.2%}  {where}"
+        )
+    first = report["first_divergence"]
+    if first is None:
+        print("first divergence: none")
+    else:
+        details = ", ".join(
+            f"{field} expected {diff['expected']} got {diff['actual']}"
+            for field, diff in first["fields"].items()
+        )
+        print(f"first divergence: step {first['step']}: {details}")
+    if report["skipped_fields"]:
+        print(f"skipped fields: {', '.join(report['skipped_fields'])}")
+    if report["done_steps"]:
+        print(f"sim reported done at steps: {report['done_steps'][:10]}")
+    if report["errors"]:
+        print(f"errors: {report['errors'][:5]}")
+
+
 def _default_route_dir() -> Path:
     data_root = Path(os.environ.get("KILLSCREEN_DATA", _repo_root().parent / "killscreen" / "data"))
     return data_root / "plans" / "routes_frames_plus" / "L21"
+
+
+def _default_trace_path() -> Path:
+    data_root = Path(os.environ.get("KILLSCREEN_DATA", _repo_root().parent / "killscreen" / "data"))
+    return data_root / "sim" / "policy_death_720000.npz"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -484,6 +670,21 @@ def main(argv: list[str] | None = None) -> int:
         help="do not use the route frame-0 snapshot for level 1",
     )
 
+    trace_cmd = sub.add_parser(
+        "replay-trace", help="replay a step-level policy trace with held actions"
+    )
+    trace_cmd.add_argument("--board", type=Path, default=Path("data/sim/board_l21.json"))
+    trace_cmd.add_argument("--trace", type=Path, default=_default_trace_path())
+    trace_cmd.add_argument("--level", type=int, default=21)
+    trace_cmd.add_argument("--frames-per-step", type=int, default=4)
+    trace_cmd.add_argument("--json-out", type=Path, default=None)
+    trace_cmd.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime-only 8192-entry frightened-turn candidate table (.npy)",
+    )
+
     args = parser.parse_args(argv)
     if args.command == "extract":
         board = extract_board(args.out, seed=args.seed)
@@ -495,10 +696,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     board = json.loads(args.board.read_text())
-    states, keys, actions = load_route(args.route_dir)
     random_directions = (
         np.load(args.random_directions) if args.random_directions is not None else None
     )
+    if args.command == "replay-trace":
+        trace = np.load(args.trace, allow_pickle=True)
+        keys = [str(key) for key in trace["keys"].tolist()]
+        states = np.asarray(trace["states"])
+        held = np.asarray(trace["held"]).reshape(-1)
+        report = replay_policy_trace(
+            board,
+            keys,
+            states,
+            held,
+            level=args.level,
+            frames_per_step=args.frames_per_step,
+            random_directions=random_directions,
+        )
+        print_trace_report(report)
+        if args.json_out is not None:
+            _safe_output_path(args.json_out).write_text(json.dumps(report, indent=2) + "\n")
+        return 0
+    states, keys, actions = load_route(args.route_dir)
     start_state = None
     if args.level == 1 and not args.fresh_start:
         start_state = route_start_state(states, keys)

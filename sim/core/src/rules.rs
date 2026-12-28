@@ -146,6 +146,12 @@ fn elroy_phase(units: u8) -> u8 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Collision {
+    GhostEat(usize),
+    PacmanDeath(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PatternKind {
     Normal,
     Fright,
@@ -334,6 +340,12 @@ impl Sim {
             rng: 0,
             energizer_count: 0,
             freeze_ticks: 0,
+            death_flag: 0,
+            level_substate: 3,
+            game_state: 3,
+            death_age: 0,
+            death_resume_threshold: 0,
+            credits: 0,
         };
         let mut sim = Self {
             params,
@@ -600,6 +612,7 @@ impl Sim {
             });
             if !waiting {
                 self.state.release.died_in_level = false;
+                self.state.release.global_dot_counter = 0;
             }
         } else {
             let waiting = (1..4).find(|&i| {
@@ -1477,7 +1490,7 @@ impl Sim {
         self.state.freeze_ticks = (2 * (gclear - frame) + if slot == 0 { 1 } else { 0 }) as u32;
     }
 
-    fn find_collision(&self, px: u16, py: u16) -> Option<i32> {
+    fn find_collision(&self, px: u16, py: u16) -> Option<Collision> {
         let (pc, pr) = self.tile_at(px, py);
         for (index, g) in self.state.ghosts.iter().enumerate() {
             if g.pending_eyes || g.status != GhostStatus::Alive || g.in_house {
@@ -1486,19 +1499,62 @@ impl Sim {
             let (gc, gr) = self.tile_at(g.x, g.y);
             if gc == pc && gr == pr {
                 if g.frightened && self.state.energizer_timer > 0 {
-                    return Some(index as i32);
+                    return Some(Collision::GhostEat(index));
                 }
-                return Some(-1);
+                return Some(Collision::PacmanDeath(index));
             }
         }
         None
     }
 
-    fn reset_after_death(&mut self) {
+    fn death_increment_timers(&mut self) {
+        self.state.mode_timer = self.state.mode_timer.saturating_add(1);
+        let home_limit = self.params.home_timer_frames;
+        if home_limit > 0 {
+            let next = self.state.release.home_timer.saturating_add(1);
+            if next >= home_limit {
+                self.state.release.home_timer = 0;
+            } else {
+                self.state.release.home_timer = next;
+            }
+        }
+    }
+
+    fn start_death(&mut self, ghost_index: usize) {
+        self.state.death_flag = (ghost_index as u8).saturating_add(1);
+        self.state.level_substate = 3;
+        self.state.death_age = 0;
+        self.state.energizer_timer = 0;
+        self.state.ghosts_eaten = 0;
+        for g in &mut self.state.ghosts {
+            g.frightened = false;
+        }
+        self.death_increment_timers();
+        let mode_mod = (self.state.mode_timer % 6) as u16;
+        self.state.death_resume_threshold = 118 - ((mode_mod + 1) % 6);
+    }
+
+    fn zero_actor_positions(&mut self) {
+        self.state.pacman.x = 0;
+        self.state.pacman.y = 0;
+        for g in &mut self.state.ghosts {
+            g.x = 0;
+            g.y = 0;
+            g.tile = [0, 0];
+            g.status = GhostStatus::Alive;
+            g.frightened = false;
+            g.pending_eyes = false;
+        }
+    }
+
+    fn reset_positions_after_death(&mut self) {
         let board = self.board.clone();
         let params = self.params.clone();
         let ghost_house = board.ghost_house.clone();
         let exit_x = (ghost_house.exit[0] as i16 - board.tile_x_offset) * 8;
+        let exit_y = board
+            .pixel_at_tile(ghost_house.exit[0], ghost_house.exit[1])
+            .1 as i16;
         let p_units = params.pacman_speed / 5;
         let pn = pattern_word(p_units, pacman_normal_phase(p_units));
         let pf_units = if params.pacman_fright_speed > 0 {
@@ -1513,72 +1569,154 @@ impl Sim {
             dir: Some(Direction::Left),
             desired: None,
             speed_phase: 0,
-            pause_frames: 0,
+            pause_frames: 2,
             corner_from: None,
             phase_hold: false,
             pause_advances: false,
             normal_pattern: pn,
             fright_pattern: pf,
         };
-        let limits = [
-            0u16,
-            params.pinky_dot_limit,
-            params.inky_dot_limit,
-            params.clyde_dot_limit,
-        ];
+        let g_units = params.ghost_speed / 5;
+        let gf_units = if params.ghost_fright_speed > 0 {
+            params.ghost_fright_speed / 5
+        } else {
+            9
+        };
+        let gf = pattern_word(gf_units, ghost_fright_phase(gf_units));
+        let t_units = params.tunnel_speed / 5;
+        let tunnel_word = pattern_word(t_units, tunnel_phase(t_units));
+        let e1_units = params.elroy1_speed / 5;
+        let e2_units = params.elroy2_speed / 5;
+        let e1_word = pattern_word(e1_units, elroy_phase(e1_units));
+        let e2_word = pattern_word(e2_units, elroy_phase(e2_units));
         for index in 0..4 {
-            let x = board.ghost_starts[index][0];
-            let y = board.ghost_starts[index][1];
+            let (x, y) = if index == 0 {
+                (exit_x as u16, exit_y as u16)
+            } else {
+                (board.ghost_starts[index][0], board.ghost_starts[index][1])
+            };
             let (col, row) = board.tile_at_pixel(x, y);
-            let in_house = col >= ghost_house.min[0] as i16
+            let in_house = index != 0
+                && col >= ghost_house.min[0] as i16
                 && col <= ghost_house.max[0] as i16
                 && row >= ghost_house.min[1] as i16
                 && row <= ghost_house.max[1] as i16;
-            let released = if in_house { limits[index] == 0 } else { true };
             let g = &mut self.state.ghosts[index];
             g.x = x;
             g.y = y;
+            g.tile = [col, row];
             g.in_house = in_house;
-            g.released = released;
+            g.released = !in_house;
             g.status = GhostStatus::Alive;
             g.frightened = false;
             g.planned_dir = None;
             g.fright_candidate = None;
             g.pending_eyes = false;
             g.just_exited = false;
-            g.house_phase = 8;
-            g.tile = [col, row];
-            let g_units = params.ghost_speed / 5;
-            g.normal_pattern = pattern_word(g_units, ghost_normal_phase(g_units, index == 0));
-            if in_house && released {
-                if x as i32 != exit_x as i32 {
-                    g.dir = if (x as i32) < exit_x as i32 {
-                        Direction::Left
-                    } else {
-                        Direction::Right
-                    };
-                } else {
-                    g.dir = Direction::Up;
-                }
-            } else if in_house {
-                g.dir = Direction::Up;
-            } else {
+            g.house_phase = 0;
+            g.normal_pattern = pattern_word(g_units, ghost_normal_phase(g_units, false));
+            g.fright_pattern = gf;
+            g.tunnel_pattern = tunnel_word;
+            g.elroy1_pattern = e1_word;
+            g.elroy2_pattern = e2_word;
+            if index == 0 {
                 g.dir = Direction::Left;
+            } else if x as i32 == exit_x as i32 {
+                g.dir = Direction::Down;
+            } else {
+                g.dir = Direction::Up;
             }
         }
-        self.state.mode_timer = 1;
         self.state.energizer_timer = 0;
         self.state.ghosts_eaten = 0;
         self.state.phase = ModePhase::Scatter;
-        self.state.release.died_in_level = true;
         self.state.release.global_dot_counter = 0;
-        self.state.release.home_timer = 1;
+        self.state.release.pinky_counter = 0;
+        self.state.release.inky_counter = 0;
+        self.state.release.clyde_counter = 0;
+        self.state.release.home_timer = 0;
         self.state.elroy_suspended = true;
         self.state.elroy1 = false;
         self.state.elroy2 = false;
         self.state.ghost_reverse = [false; 4];
         self.state.ghost_freeze = 0;
         self.state.freeze_ticks = 0;
+    }
+
+    fn step_death(&mut self, action: Action, events: Vec<Event>) -> StepResult {
+        let age = self.state.death_age.saturating_add(1);
+        self.state.death_age = age;
+        if age <= 220 {
+            self.death_increment_timers();
+        }
+        let flag = match age {
+            0..=59 => self.state.death_flag,
+            60..=89 => 5,
+            90..=96 => 6,
+            97..=104 => 7,
+            105..=111 => 8,
+            112..=119 => 9,
+            120..=126 => 10,
+            127..=134 => 11,
+            135..=141 => 12,
+            142..=149 => 13,
+            150..=156 => 14,
+            157..=171 => 15,
+            _ => 16,
+        };
+        if age < 220 {
+            self.state.death_flag = flag;
+        }
+        if age == 60 {
+            for g in &mut self.state.ghosts {
+                g.x = 0;
+                g.y = 0;
+                g.tile = [0, 0];
+                g.status = GhostStatus::Alive;
+                g.frightened = false;
+                g.pending_eyes = false;
+            }
+        }
+        if age == 220 {
+            self.state.death_flag = 16;
+            self.state.lives = self.state.lives.saturating_sub(1);
+            self.state.level_substate = 4;
+            self.zero_actor_positions();
+            if self.state.lives == 0 {
+                self.state.done = true;
+            }
+        } else if age == 221 {
+            self.state.level_substate = 6;
+            self.state.release.died_in_level = true;
+            self.state.release.global_dot_counter = 0;
+            self.state.release.pinky_counter = 0;
+            self.state.release.inky_counter = 0;
+            self.state.release.clyde_counter = 0;
+        } else if age == 222 {
+            self.state.level_substate = 9;
+        } else if age == 223 {
+            self.state.level_substate = 10;
+        } else if age == 225 {
+            self.state.death_flag = 0;
+            self.state.mode_timer = 0;
+            self.state.release.home_timer = 0;
+        } else if age == 228 {
+            self.reset_positions_after_death();
+        } else if age == 225 + self.state.death_resume_threshold as u32 {
+            self.state.level_substate = 3;
+            self.state.death_age = 0;
+            self.state.death_flag = 0;
+            self.state.pacman.desired = action.direction();
+            return StepResult {
+                events,
+                done: self.state.done,
+            };
+        }
+        self.state.pacman.desired = action.direction();
+        StepResult {
+            events,
+            done: self.state.done,
+        }
     }
 
     /// Advance one frame.
@@ -1588,6 +1726,10 @@ impl Sim {
         }
         let mut events = Vec::new();
         self.state.frame += 1;
+        if self.state.death_flag != 0 || self.state.level_substate != 3 || self.state.death_age > 0
+        {
+            return self.step_death(action, events);
+        }
         self.zero_fright_event = false;
 
         // Frame-start buffered direction handling.
@@ -1607,45 +1749,35 @@ impl Sim {
             }
         }
 
-        // No-dot release timer.
-        let home_limit = self.params.home_timer_frames;
-        if home_limit > 0 {
-            self.state.release.home_timer = self.state.release.home_timer.saturating_add(1);
-            if self.state.release.home_timer >= home_limit {
-                self.state.release.home_timer = 0;
-                let waiting = (1..4).find(|&i| {
-                    let g = &self.state.ghosts[i];
-                    g.in_house && g.status == GhostStatus::Alive && !g.released
-                });
-                if let Some(index) = waiting {
-                    self.begin_leaving_house(index);
-                }
-            }
-        }
-
         let frozen_pre = self.state.freeze_ticks.min(2) as usize;
         let mut start_collision = false;
-        let mut death_reset = false;
         if frozen_pre == 0 {
             let px = self.state.pacman.x;
             let py = self.state.pacman.y;
-            if let Some(ci) = self.find_collision(px, py) {
-                if ci >= 0 {
-                    self.eat_ghost(ci as usize, 0, &mut events);
-                } else {
-                    events.push(Event::PacmanDied);
-                    self.state.lives = self.state.lives.saturating_sub(1);
-                    if self.state.lives == 0 {
-                        self.state.done = true;
-                    } else {
-                        death_reset = true;
+            if let Some(collision) = self.find_collision(px, py) {
+                match collision {
+                    Collision::GhostEat(index) => {
+                        self.eat_ghost(index, 0, &mut events);
+                        start_collision = true;
+                    }
+                    Collision::PacmanDeath(index) => {
+                        events.push(Event::PacmanDied);
+                        self.start_death(index);
+                        self.state.pacman.desired = action.direction();
+                        return StepResult {
+                            events,
+                            done: self.state.done,
+                        };
                     }
                 }
-                start_collision = true;
             }
         }
 
         let mut p_snaps: [Option<PacSnapshot>; 2] = [None, None];
+        let mut p_tick_ran = false;
+        let mut p_moved_frame = false;
+        let mut food_eaten_frame = false;
+        let start_pause = self.state.pacman.pause_frames;
         let mut et_dec = [false, false];
         let mut ghost_et = [self.state.energizer_timer; 2];
         let mut elroy_snap = [
@@ -1665,6 +1797,7 @@ impl Sim {
                 if self.state.pacman.pause_frames > 0 {
                     self.state.pacman.pause_frames -= 1;
                 } else {
+                    p_tick_ran = true;
                     let fright = self.state.energizer_timer > 0;
                     let word = if fright {
                         self.state.pacman.fright_pattern
@@ -1697,6 +1830,12 @@ impl Sim {
                             }
                         }
                         let (moved, en, ate) = self.pacman_move_pixel(&mut events);
+                        if moved {
+                            p_moved_frame = true;
+                        }
+                        if en || ate {
+                            food_eaten_frame = true;
+                        }
                         if moved && (en || ate) {
                             self.state.pacman.pause_frames = if en { 7 } else { 2 };
                             if en {
@@ -1718,6 +1857,24 @@ impl Sim {
             }
         }
         self.ghost_et_arr = ghost_et;
+
+        let home_limit = self.params.home_timer_frames;
+        if home_limit > 0
+            && !food_eaten_frame
+            && (p_moved_frame || (p_tick_ran && start_pause == 0))
+        {
+            self.state.release.home_timer = self.state.release.home_timer.saturating_add(1);
+            if self.state.release.home_timer >= home_limit {
+                self.state.release.home_timer = 0;
+                let waiting = (1..4).find(|&i| {
+                    let g = &self.state.ghosts[i];
+                    g.in_house && g.status == GhostStatus::Alive && !g.released
+                });
+                if let Some(index) = waiting {
+                    self.begin_leaving_house(index);
+                }
+            }
+        }
 
         if !start_collision && frozen_pre <= 1 {
             self.house_move();
@@ -1771,7 +1928,7 @@ impl Sim {
                 } else {
                     (self.state.pacman.x, self.state.pacman.y)
                 };
-                if let Some(ci) = self.find_collision(cpx, cpy) {
+                if let Some(collision) = self.find_collision(cpx, cpy) {
                     if p_processed[1] {
                         if let Some(snap) = p_snaps[1].clone() {
                             self.restore_p(&snap, &mut events);
@@ -1779,21 +1936,23 @@ impl Sim {
                         p_processed[1] = false;
                         et_dec[1] = false;
                     }
-                    if ci >= 0 {
-                        self.eat_ghost(ci as usize, slot, &mut events);
-                        self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
-                    } else {
-                        events.push(Event::PacmanDied);
-                        self.state.lives = self.state.lives.saturating_sub(1);
-                        if self.state.lives == 0 {
-                            self.state.done = true;
-                        } else {
-                            death_reset = true;
+                    match collision {
+                        Collision::GhostEat(index) => {
+                            self.eat_ghost(index, slot, &mut events);
+                            self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
+                            frozen_slots[slot] = true;
+                            continue;
                         }
-                        self.state.freeze_ticks = self.state.freeze_ticks.saturating_sub(1);
+                        Collision::PacmanDeath(index) => {
+                            events.push(Event::PacmanDied);
+                            self.start_death(index);
+                            self.state.pacman.desired = action.direction();
+                            return StepResult {
+                                events,
+                                done: self.state.done,
+                            };
+                        }
                     }
-                    frozen_slots[slot] = true;
-                    continue;
                 }
             }
             self.cur_ghost_et = ghost_et[slot];
@@ -1830,9 +1989,6 @@ impl Sim {
             ghost.just_exited = false;
         }
         self.state.pacman.desired = action.direction();
-        if death_reset {
-            self.reset_after_death();
-        }
         StepResult {
             events,
             done: self.state.done,
@@ -2120,5 +2276,133 @@ mod tests {
         assert_eq!(sim.state.mode_timer, 420);
         assert_eq!(sim.state.phase, ModePhase::Chase);
         assert_eq!(sim.state.ghost_reverse, [true; 4]);
+    }
+
+    #[test]
+    fn death_timeline_freezes_actors_and_drops_a_life_at_age_220() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [12, 44];
+        board.ghost_starts = [[44, 44], [12, 4], [20, 4], [28, 4]];
+        board.ghost_house = GhostHouse {
+            door: [0, 4],
+            exit: [0, 0],
+            min: [0, 4],
+            max: [1, 4],
+        };
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.state.pacman.x = 44;
+        sim.state.pacman.y = 44;
+        sim.state.pacman.dir = Some(Direction::Left);
+        sim.state.pacman.normal_pattern = 0;
+        sim.state.pacman.desired = None;
+        sim.state.ghosts[0].x = 44;
+        sim.state.ghosts[0].y = 44;
+        sim.state.ghosts[0].in_house = false;
+        sim.state.ghosts[0].status = GhostStatus::Alive;
+        sim.state.ghosts[0].frightened = false;
+        sim.state.ghosts[0].normal_pattern = 0;
+        for g in &mut sim.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
+            g.status = GhostStatus::Alive;
+        }
+        sim.state.mode_timer = 1;
+
+        let r = sim.step_frame(Action::Noop);
+        assert!(r.events.iter().any(|e| matches!(e, Event::PacmanDied)));
+        assert_eq!(sim.state().death_flag, 1);
+        assert_eq!(sim.state().lives, 3);
+        assert_eq!(sim.state().level_substate, 3);
+        assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (44, 44));
+        assert_eq!((sim.state().ghosts[0].x, sim.state().ghosts[0].y), (44, 44));
+        // mode_timer 1 -> 2 on the collision frame, so mode%6 = 2 -> threshold 115.
+        assert_eq!(sim.state().mode_timer, 2);
+        assert_eq!(sim.state().death_resume_threshold, 115);
+
+        for _ in 0..60 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().death_age, 60);
+        assert_eq!(sim.state().death_flag, 5);
+        assert_eq!((sim.state().ghosts[0].x, sim.state().ghosts[0].y), (0, 0));
+        assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (44, 44));
+
+        for _ in 0..160 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().death_age, 220);
+        assert_eq!(sim.state().death_flag, 16);
+        assert_eq!(sim.state().lives, 2);
+        assert_eq!(sim.state().level_substate, 4);
+        assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (0, 0));
+        assert_eq!((sim.state().ghosts[0].x, sim.state().ghosts[0].y), (0, 0));
+
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state().death_age, 221);
+        assert_eq!(sim.state().level_substate, 6);
+        assert!(sim.state().release.died_in_level);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state().level_substate, 9);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state().level_substate, 10);
+        for _ in 0..2 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().death_age, 225);
+        assert_eq!(sim.state().death_flag, 0);
+        assert_eq!(sim.state().mode_timer, 0);
+        assert_eq!(sim.state().release.home_timer, 0);
+        for _ in 0..3 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().death_age, 228);
+        assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (12, 44));
+        assert_eq!((sim.state().ghosts[0].x, sim.state().ghosts[0].y), (0, 4));
+
+        for _ in 0..(340 - 228) {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().death_age, 0);
+        assert_eq!(sim.state().level_substate, 3);
+        assert_eq!(sim.state().death_flag, 0);
+    }
+
+    #[test]
+    fn death_resume_threshold_follows_mode_timer_mod_six() {
+        let expected = [117u16, 116, 115, 114, 113, 118];
+        for (residue, threshold) in expected.into_iter().enumerate() {
+            let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+            sim.state.mode_timer = if residue == 0 { 5 } else { residue as u32 - 1 };
+            sim.start_death(0);
+            assert_eq!(sim.state().mode_timer % 6, residue as u32);
+            assert_eq!(sim.state().death_resume_threshold, threshold);
+        }
+    }
+
+    #[test]
+    fn last_life_death_marks_game_done_at_age_220() {
+        let mut board = floor_board(8, 8);
+        board.pacman_start = [44, 44];
+        board.ghost_starts = [[44, 44], [4, 4], [20, 4], [28, 4]];
+        let mut sim = Sim::new(board, 21).unwrap();
+        sim.state.lives = 1;
+        sim.state.pacman.normal_pattern = 0;
+        sim.state.ghosts[0].x = 44;
+        sim.state.ghosts[0].y = 44;
+        sim.state.ghosts[0].in_house = false;
+        sim.state.ghosts[0].status = GhostStatus::Alive;
+        sim.state.ghosts[0].frightened = false;
+        for g in &mut sim.state.ghosts[1..] {
+            g.in_house = true;
+            g.released = false;
+        }
+        let r = sim.step_frame(Action::Noop);
+        assert!(r.events.iter().any(|e| matches!(e, Event::PacmanDied)));
+        for _ in 0..220 {
+            sim.step_frame(Action::Noop);
+        }
+        assert_eq!(sim.state().lives, 0);
+        assert_eq!(sim.state().level_substate, 4);
+        assert!(sim.state().done);
     }
 }

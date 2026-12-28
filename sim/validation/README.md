@@ -8,7 +8,7 @@ gitignored `data/` or a temporary directory.
 
 ## Harness
 
-`validate.py` has two commands:
+`validate.py` has three commands:
 
 ```bash
 # Build a real board at runtime from MAME at displayed level 21.
@@ -24,10 +24,18 @@ PYTHONPATH=src \
 /path/to/killscreen/.venv/bin/python sim/validation/validate.py replay \
   --board data/sim/board_l21.json \
   --route-dir /path/to/killscreen/data/plans/routes_frames_plus/L21
+
+# Replay a step-level policy trace: each held action is held for frames-per-step frames.
+PYTHONPATH=src \
+/path/to/killscreen/.venv/bin/python sim/validation/validate.py replay-trace \
+  --board data/sim/board_l21.json \
+  --trace /path/to/killscreen/data/sim/policy_death_720000.npz \
+  --level 21 --frames-per-step 4
 ```
 
 `--route-dir` defaults to `data/plans/routes_frames_plus/L21` under `KILLSCREEN_DATA` or the
-sibling `killscreen` checkout. `replay` accepts `--json-out` for a machine-readable report.
+sibling `killscreen` checkout. `replay` and `replay-trace` accept `--json-out` for a
+machine-readable report.
 
 Frightened-ghost turns need the runtime candidate table (`/tmp/rng_cand.npy` during the
 recorded validation runs, or any table built by the user from their own MAME session):
@@ -49,6 +57,12 @@ The replay report gives match counts and rates for `pacman_x`, `pacman_y`, each 
 `y`, `dots_eaten`, `score` and `lives`, plus the first frame where any field differs. State 0
 is compared with the sim's initial state; each following recorded state is compared after
 stepping one action for one frame.
+
+`replay-trace` compares every state in the trace against the decoded sim state after stepping
+each `held` action for `frames-per-step` frames. It reports every non-sprite trace field,
+including `death_flag`, `level_substate`, `mode_timer`, `home_timer`, `game_state`, `credits`,
+release counters, Elroy flags, ghost states and frightened flags. Sprite registers are listed
+under `skipped fields`; the core does not render sprites.
 
 To build the Python module:
 
@@ -78,7 +92,9 @@ The board JSON follows `sim/core/src/board.rs`. Extraction from a live level 21 
   above it. At level 21 this gives house `[11, 13]..[16, 15]`, door `[14, 12]`, exit
   `[14, 11]`.
 - `tunnel`, `no_up_tiles` and `scatter_targets` hold the functional Pac-Man rules, in tile
-  coordinates. Columns increase to the left, matching `tile_x_offset = -2`.
+  coordinates. Columns increase to the left, matching `tile_x_offset = -2`. The top scatter
+  targets use row `-4` (`[[2, -4], [25, -4], [0, 31], [27, 31]]`); the earlier row `-3`
+  board data caused a Pinky tie-break mismatch late in the death trace.
 
 The real board generated during validation is under gitignored `data/sim/` and is never
 committed. Committed tests use `synthetic_board.json`, a 7x5 made-up board.
@@ -95,15 +111,12 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- Live board extraction at displayed level 21 succeeded: 28x31, 244 dots/energizers, house
-  `[11, 13]..[16, 15]`, door `[14, 12]`, exit `[14, 11]`, written to gitignored
-  `data/sim/board_l21.json`.
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 34 passed. New synthetic Rust tests
+  cover death animation timing, delayed life loss at age 220, death substates 4/6/9/10,
+  actor freeze/zeroing/reset, mode-timer-based resume thresholds, and game-over on the last
+  life.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 31 passed. Synthetic Rust tests
-  cover balanced pattern words, tunnel-pattern freezing, six-frame ghost-eat freezes with
-  moving eyes, runtime frightened candidate resolution and cyclic fallback, house bobbing and
-  exit, mode-timer reversal timing, and cornering reversal fixes.
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
   - L1: 3,314/3,314 exact frames (100.00%), all 13 compared fields 100%.
   - L2: 2,944/2,944 exact frames (100.00%).
@@ -112,20 +125,22 @@ is needed.
   - L15: 2,777/2,777 exact frames (100.00%).
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
-- A 300-frame random level-21 game (`frame_skip=1`, sticky 0, start delay 0, `start_at(21)`,
-  seed 0, `np.random.default_rng(42)`) matched all 13 fields on all 300 frames, including
-  Pac-Man, after the cornering reversal fixes.
-- Rules now modeled: balanced rotating speed words read at bit 15 (normal, frightened, tunnel,
-  Elroy and Pac-Man words initialized functionally from level/role phases); tunnel speed uses
-  the tunnel word while normal freezes; shared fright timer in tick slots; ghost-eat freeze
-  cadence on six-frame boundaries with existing eyes moving one pixel per frozen tick; house
-  half-pixel phase, waiting bobbing, release counters and dot/home timers; eyes, entering and
-  return-home paths; mode-timer updates only when the fright timer is zero, reversing every
-  ghost; Clyde's `>= 64` distance rule; Inky using Blinky's end-of-frame position for the
-  off-screen/next-centre reference; frightened turns using candidate codes from the runtime
-  table resolved cyclically; Pac-Man cornering reversal keeps the old axis adjustment when the
-  reverse direction is walkable, and ignores a reverse into a wall.
-- Remaining gaps outside these routes: death/level-clear freeze timing is only exercised by
-  synthetic tests (no recorded route dies), and later-level/multi-life histories are still
-  unobserved. The runtime random-direction table is needed for exact frightened turns; it is
-  not committed and must be supplied by the caller.
+- Replay against `data/sim/policy_death_720000.npz` with `replay-trace`:
+  **701/701 states exact (100.00%)**, 700/700 steps, all 38 non-sprite trace fields 100%,
+  first divergence none. Sprite registers are the only skipped fields. Both deaths (step 220
+  caught by Pinky and step 525 caught by Blinky) match freeze, animation flags, lives loss,
+  reset and resume timing, including play after both resets through step 700.
+- Death/life model: collision sets `death_flag` to the caught ghost number (1..4), freezes
+  actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 ghosts move to `(0,0)`
+  and `death_flag` steps through 5..16. At age 220 the life is lost, positions are zeroed and
+  `level_substate` goes 4; ages 221/222/223 set substates 6/9/10 and `died_in_level`; age 225
+  clears `death_flag` and resets `mode_timer`/`home_timer`; age 228 resets actors and patterns
+  (Blinky at the exit pixel, house ghosts waiting with house phase 0, Pac-Man in a two-tick
+  pause); play resumes when the post-death counter reaches
+  `118 - ((mode_timer_at_death % 6 + 1) % 6)` frames after age 225. `home_timer` advances on
+  normal frames with an executed Pac-Man tick (unless food resets it) and on death frames.
+  Scatter target row `-4` fixes Pinky's tie at the top corridor during post-reset scatter.
+- Remaining gaps: sprite register animation is not modeled (5 skipped trace fields);
+  death-animation 7/8-frame phase outside this trace can vary by a frame in other recorded
+  games (this trace's two deaths use the 97-frame transition offset); and the runtime
+  frightened-turn table is still required for exact frightened turns and is never committed.

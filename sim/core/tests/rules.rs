@@ -183,17 +183,18 @@ fn death_costs_a_life_and_ends_at_zero() {
     };
     board.tiles[20 / 8 + 7 * (20 / 8)] = Tile::Floor;
     let mut sim = Sim::new(board, 21).unwrap();
-    // Give the ghost and Pac-Man no direction to move (walled tile).
+    // The collision starts the death animation; the life is lost 220 frames later.
     let r = sim.step_frame(Action::Noop);
     assert!(r.events.iter().any(|e| matches!(e, Event::PacmanDied)));
-    assert_eq!(sim.state().lives, 2);
-    // Eventually game over on repeated collisions.
-    for _ in 0..40 {
-        if sim.state().done {
-            break;
-        }
+    assert_eq!(sim.state().lives, 3);
+    assert_eq!(sim.state().death_flag, 1);
+    assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (20, 20));
+    for _ in 0..220 {
         sim.step_frame(Action::Noop);
     }
+    assert_eq!(sim.state().lives, 2);
+    assert_eq!(sim.state().level_substate, 4);
+    assert_eq!((sim.state().pacman.x, sim.state().pacman.y), (0, 0));
 }
 
 #[test]

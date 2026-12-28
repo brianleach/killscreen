@@ -104,4 +104,4 @@ def test_board_mapping_on_synthetic_tilemap() -> None:
     assert board["pacman_start"] == [28, 12]
     assert board["ghost_starts"][2] == [36, 20]
     assert board["tunnel"]["row"] == 14
-    assert board["scatter_targets"][0] == [2, -3]
+    assert board["scatter_targets"][0] == [2, -4]

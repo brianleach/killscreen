@@ -226,6 +226,32 @@ pub struct State {
     /// Tick slots remaining in a ghost-eaten freeze.
     #[serde(default)]
     pub freeze_ticks: u32,
+    /// Death animation / caught-ghost marker (0 while alive, 1..4 caught ghost,
+    /// 5..16 death animation frames).
+    #[serde(default)]
+    pub death_flag: u8,
+    /// 3 during live play; 4/6/9/10 during the death and reset sequence.
+    #[serde(default = "default_level_substate")]
+    pub level_substate: u8,
+    #[serde(default = "default_game_state")]
+    pub game_state: u8,
+    /// Frames since the fatal collision frame (0 on the collision frame).
+    #[serde(default)]
+    pub death_age: u32,
+    /// Frame-counter threshold after death-flag reset at age 225.
+    #[serde(default)]
+    pub death_resume_threshold: u16,
+    /// Coin credits (0 in gameplay traces; kept for trace/state parity).
+    #[serde(default)]
+    pub credits: u8,
+}
+
+fn default_level_substate() -> u8 {
+    3
+}
+
+fn default_game_state() -> u8 {
+    3
 }
 
 /// Optional recorded frame-0 starting snapshot, used when a route begins after an
