@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::barrel::BarrelState;
+use crate::rivet::{FireballState, HammerState};
 use crate::rng::RngState;
 use crate::scene::ScreenKind;
 
@@ -170,6 +171,32 @@ pub struct State {
     pub next_barrel: u8,
     #[serde(default)]
     pub blue_bonus: u8,
+    #[serde(default)]
+    pub fireballs: Vec<FireballState>,
+    #[serde(default)]
+    pub hammers: Vec<HammerState>,
+    #[serde(default)]
+    pub rivets_left: u8,
+    #[serde(default)]
+    pub rivet_present: Vec<bool>,
+    #[serde(default)]
+    pub bonus_timer: u8,
+    #[serde(default)]
+    pub fire_counter: u8,
+    #[serde(default)]
+    pub difficulty_counter: u8,
+    #[serde(default)]
+    pub spawn_pending: bool,
+    #[serde(default)]
+    pub freeze_timer: u16,
+    #[serde(default)]
+    pub hammer_timer: u16,
+    #[serde(default)]
+    pub pending_rivet_score: u32,
+    #[serde(default)]
+    pub active_hammer: Option<usize>,
+    #[serde(default)]
+    pub rivet_items: Vec<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

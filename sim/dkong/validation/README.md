@@ -34,6 +34,26 @@ compares every field in `FIELDS`: score, lives, level, bonus, oil, throw flags, 
 blue threshold, Mario position/motion/jump/ladder state, and status/wild/motion/position/
 speed/launch/air/foot/last-girder-y of all ten barrel slots.
 
+## Rivet screen
+
+Replay a frame-level rivet trace:
+
+```bash
+PYTHONPATH=src .venv/bin/python sim/dkong/validation/replay_rivet.py \
+  --trace data/sim/dkong/rivet_frames/130002.npz
+```
+
+`replay_rivet.py` builds the fixed rivet scene at runtime, converts the first recorded RAM
+row into simulator state (Mario, score/lives/bonus, eight rivet flags, five fireballs, two
+hammers, difficulty counters, RNG), injects the recorded RNG state before each frame, and
+compares score, lives, level, bonus, difficulty/counters, rivets, Mario motion/jump/ladder/
+hammer state, hammers, and fireball status/x/y/way/base/wait/frozen/end.
+
+Recorded frame traces live under gitignored `data/sim/dkong/rivet_frames/` (45 random-play
+traces from the `rivet0` arrivals) and `data/sim/dkong/rivet_frames_extra/` (one hidden-item
+trace and one death/respawn trace). They were made with the MAME bridge on the user's own ROM
+set; none are committed.
+
 ## Results (December 28, 2026)
 
 - Stationary trace (`data/sim/dkong/trace_noop.npz`, 700 frames): 700/700 frames match on
@@ -42,12 +62,19 @@ speed/launch/air/foot/last-girder-y of all ten barrel slots.
   through the screen clear): 2,445/2,445 frames match on all compared fields, including oil
   lighting, wild bounces, end-of-girder falls, barrel jumps (100 points each), death and
   respawn, and the level-1 clear. `first_divergence` is null and every field rate is 1.0.
+- Rivet screen: all 45 random frame-level traces (587 to 2,572 frames each) match on every
+  compared field at every frame. The hidden-item trace (208 frames) matches the 300-point
+  pickup at (147, 240). The death/respawn trace (3,999 frames) matches the rivet death
+  subphases, life-state clear and reset, counters, and respawn. Total 47/47 rivet traces,
+  `first_divergence` null and every field rate 1.0.
 - Throughput on the local machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s
   against 807 MAME env steps/s.
 
 ## Known gaps
 
 Fireball state and hammer pickup/use on the barrel screen are not modeled or compared yet.
-The simulator ends the episode at the screen-clear celebration rather than transitioning to
-the next screen. A recorded trace can start at row 0 only; starting mid-trace would need
-walk-animation and throw-timer state restored from the trace.
+On the rivet screen, difficulty 3-5 fireball update masks and frozen fireballs at the top of
+ladders are not validated (the recorded traces only reach difficulty 2). The simulator ends
+the episode at the screen-clear celebration rather than transitioning to the next screen. A
+recorded trace can start at row 0 only; starting mid-trace would need walk-animation and
+throw-timer state restored from the trace.

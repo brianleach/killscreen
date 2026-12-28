@@ -1,9 +1,10 @@
 use crate::barrel::BarrelState;
+use crate::rivet::{FireballState, HammerState, HAMMER_POS};
 use crate::rng::RngState;
-use crate::scene::{ItemKind, Scene};
+use crate::scene::{ItemKind, Scene, ScreenKind};
 use crate::state::{
-    Action, Event, Facing, Fix, MarioState, Phase, State, StepResult, FX_ONE, SCHEMA_VERSION,
-    fx_px, fx_to_px,
+    fx_px, fx_to_px, Action, Event, Facing, Fix, MarioState, Phase, State, StepResult, FX_ONE,
+    SCHEMA_VERSION,
 };
 
 const CLIMB_STEP_PX: i32 = 2;
@@ -22,6 +23,7 @@ pub(crate) const DEATH_CLEAR_FRAME: u16 = 459;
 pub(crate) const DEATH_BARRELS_FRAME: u16 = 460;
 pub(crate) const DEATH_BONUS_FRAME: u16 = 461;
 pub(crate) const DEATH_RESPAWN_FRAME: u16 = 525;
+pub(crate) const DEATH_RESPAWN_FRAME_RIVETS: u16 = 524;
 
 /// Clean-room Donkey Kong rules engine. A state is plain data, so cloning a `Sim` is a save
 /// state.
@@ -47,6 +49,7 @@ impl Sim {
         } else {
             Vec::new()
         };
+        let rivets = scene.screen == ScreenKind::Rivets;
         let state = State {
             schema: SCHEMA_VERSION,
             frame: 0,
@@ -72,6 +75,30 @@ impl Sim {
             throwing: false,
             next_barrel: 0,
             blue_bonus: scene.bonus_start_hundreds.min(255) as u8,
+            fireballs: if rivets {
+                vec![FireballState::default(); 5]
+            } else {
+                Vec::new()
+            },
+            hammers: if rivets {
+                vec![
+                    HammerState::new(HAMMER_POS[0].0, HAMMER_POS[0].1),
+                    HammerState::new(HAMMER_POS[1].0, HAMMER_POS[1].1),
+                ]
+            } else {
+                Vec::new()
+            },
+            rivets_left: if rivets { 8 } else { 0 },
+            rivet_present: if rivets { vec![true; 8] } else { Vec::new() },
+            bonus_timer: 120,
+            fire_counter: 0,
+            difficulty_counter: 1,
+            spawn_pending: false,
+            freeze_timer: 0,
+            hammer_timer: 0,
+            pending_rivet_score: 0,
+            active_hammer: None,
+            rivet_items: if rivets { vec![true; 3] } else { Vec::new() },
         };
         Ok(Self { scene, state })
     }
@@ -128,6 +155,14 @@ impl Sim {
         }
         self.state.rng.tick_frame();
         self.state.frame += 1;
+        if self.state.phase == Phase::Playing
+            && self.state.screen == ScreenKind::Rivets
+            && self.state.freeze_timer > 0
+        {
+            self.state.freeze_timer -= 1;
+            self.tick_rivet_counters();
+            return StepResult::empty(self.state.done);
+        }
         let mut events = Vec::new();
         // MAME's input port is read one frame after the bridge sets it.
         let active = self.state.latched_action;
@@ -140,14 +175,41 @@ impl Sim {
             Phase::Dying => self.update_dying(&mut events),
             Phase::ScreenClear | Phase::GameOver => {}
         }
+        let skip_death_tick = self.state.screen == ScreenKind::Rivets
+            && self.state.phase == Phase::Dying
+            && (self.state.death_timer == 458 || self.state.death_timer == 459);
+        if !skip_death_tick {
+            self.tick_rivet_counters();
+        }
         StepResult {
             events,
             done: self.state.done,
         }
     }
 
+    fn tick_rivet_counters(&mut self) {
+        if self.state.screen != ScreenKind::Rivets {
+            return;
+        }
+        self.state.fire_counter = self.state.fire_counter.wrapping_add(1);
+        if self.state.fire_counter == 1 {
+            self.state.difficulty_counter = self.state.difficulty_counter.wrapping_add(1);
+            if self.state.difficulty < 5
+                && self.state.difficulty_counter == self.state.difficulty * 8 + 1
+            {
+                self.state.difficulty += 1;
+            }
+        }
+    }
+
     fn update_playing(&mut self, action: Action, jump_pressed: bool, events: &mut Vec<Event>) {
         if !self.state.mario.alive {
+            return;
+        }
+        let rivets = self.state.screen == ScreenKind::Rivets;
+        let old_mario_x = fx_to_px(self.state.mario.x);
+        let old_mario_y = fx_to_px(self.state.mario.y);
+        if rivets && self.rivet_before_mario(events) {
             return;
         }
         if self.state.mario.landing > 0 {
@@ -162,7 +224,9 @@ impl Sim {
         if self.state.phase != Phase::Playing {
             return;
         }
-        if self.scene.barrel.is_some() {
+        if rivets {
+            self.rivet_after_mario(old_mario_x, old_mario_y, action, events);
+        } else if self.scene.barrel.is_some() {
             self.update_barrel_screen(action, events);
             if self.state.phase == Phase::Playing {
                 self.check_barrel_goal(events);
@@ -187,11 +251,14 @@ impl Sim {
     }
 
     fn update_ground(&mut self, action: Action, jump_pressed: bool, events: &mut Vec<Event>) {
-        if jump_pressed {
+        if jump_pressed && !self.state.mario.hammer {
             self.start_jump(action, events);
             return;
         }
         if matches!(action, Action::Up | Action::Down) {
+            if self.state.mario.hammer {
+                return;
+            }
             self.try_start_ladder(action);
             return;
         }
@@ -199,12 +266,12 @@ impl Sim {
         if horizontal == 0 {
             return;
         }
-        self.state.mario.facing = if horizontal < 0 {
-            Facing::Left
-        } else {
-            Facing::Right
-        };
         if self.state.mario.walk_phase == 0 {
+            self.state.mario.facing = if horizontal < 0 {
+                Facing::Left
+            } else {
+                Facing::Right
+            };
             self.state.mario.walk_phase = 2;
             return;
         }
@@ -219,12 +286,13 @@ impl Sim {
             new_x = right;
         }
         let new_x_px = fx_to_px(new_x);
-        if let Some((surface_y, _)) = self.scene.platform_below(new_x_px, old_y_px, 4) {
+        if let Some((surface_y, _)) = self.mario_platform_below(new_x_px, old_y_px, 4) {
             let frac = self.state.mario.y & 0xFF;
             self.state.mario.x = new_x;
             self.state.mario.y = fx_px(surface_y) | frac;
         } else {
             self.state.mario.x = new_x;
+            self.state.mario.y = fx_px(old_y_px);
             self.state.mario.jumping = true;
             self.state.mario.launch = 0;
             self.state.mario.jump_frames = 0;
@@ -238,6 +306,9 @@ impl Sim {
     }
 
     fn try_start_ladder(&mut self, action: Action) -> bool {
+        if self.state.mario.hammer {
+            return false;
+        }
         let x_px = fx_to_px(self.state.mario.x);
         let y_px = fx_to_px(self.state.mario.y);
         let Some(ladder) = self
@@ -245,8 +316,9 @@ impl Sim {
             .ladders
             .iter()
             .find(|ladder| {
+                let dx = x_px - ladder.x as i32;
                 !ladder.broken
-                    && (x_px - ladder.x as i32).abs() <= LADDER_GRIP_PX
+                    && (-3..=4).contains(&dx)
                     && match action {
                         Action::Up => {
                             y_px > ladder.top_y as i32 && y_px <= ladder.bottom_y as i32 + 2
@@ -275,19 +347,18 @@ impl Sim {
         self.state.mario.ladder_exit_boost = 0;
         let top = fx_px(ladder.top_y as i32);
         let bottom = fx_px(ladder.bottom_y as i32);
+        let _ = (top, bottom);
         match action {
             Action::Up => {
                 self.state.mario.y -= CLIMB_STEP_PX * FX_ONE;
-                if self.state.mario.y <= top {
-                    self.state.mario.y = top;
-                    self.finish_ladder();
+                if fx_to_px(self.state.mario.y) <= ladder.top_y as i32 {
+                    self.finish_ladder(4);
                 }
             }
             Action::Down => {
                 self.state.mario.y += CLIMB_STEP_PX * FX_ONE;
-                if self.state.mario.y >= bottom {
-                    self.state.mario.y = bottom;
-                    self.finish_ladder();
+                if fx_to_px(self.state.mario.y) >= ladder.bottom_y as i32 {
+                    self.finish_ladder(3);
                 }
             }
             _ => {}
@@ -295,10 +366,10 @@ impl Sim {
         true
     }
 
-    fn finish_ladder(&mut self) {
+    fn finish_ladder(&mut self, phase: u8) {
         self.state.mario.on_ladder = false;
         self.state.mario.climb_phase = 0;
-        self.state.mario.walk_phase = 4;
+        self.state.mario.walk_phase = phase;
     }
 
     fn update_ladder(&mut self, action: Action) {
@@ -322,8 +393,6 @@ impl Sim {
             self.state.mario.on_ladder = false;
             return;
         };
-        let top = fx_px(ladder.top_y as i32);
-        let bottom = fx_px(ladder.bottom_y as i32);
         match action {
             Action::Up => {
                 if self.state.mario.walk_phase == 0 {
@@ -332,22 +401,19 @@ impl Sim {
                 } else {
                     self.state.mario.walk_phase -= 1;
                 }
-                if self.state.mario.y <= top {
-                    self.state.mario.y = top;
-                    self.finish_ladder();
+                if fx_to_px(self.state.mario.y) <= ladder.top_y as i32 {
+                    self.finish_ladder(4);
                 }
             }
             Action::Down => {
-                let phase = self.state.mario.walk_phase.min(3);
-                if phase == 0 {
+                if self.state.mario.walk_phase == 0 {
                     self.state.mario.walk_phase = 3;
                     self.state.mario.y += CLIMB_STEP_PX * FX_ONE;
                 } else {
-                    self.state.mario.walk_phase = phase - 1;
+                    self.state.mario.walk_phase -= 1;
                 }
-                if self.state.mario.y >= bottom {
-                    self.state.mario.y = bottom;
-                    self.finish_ladder();
+                if fx_to_px(self.state.mario.y) >= ladder.bottom_y as i32 {
+                    self.finish_ladder(3);
                 }
             }
             _ => {}
@@ -388,16 +454,19 @@ impl Sim {
     }
 
     fn update_air(&mut self, events: &mut Vec<Event>) {
-        let old_y_px = fx_to_px(self.state.mario.y);
+        let old_x_fx = self.state.mario.x;
+        let old_x_px = fx_to_px(old_x_fx);
+        let old_y_fx = self.state.mario.y;
+        let old_y_px = fx_to_px(old_y_fx);
         let old_n = self.state.mario.jump_frames;
         let old_launch = self.state.mario.launch;
 
         self.air_mover_body();
 
-        let left = fx_px(self.scene.world_left as i32);
-        let right = fx_px(self.scene.world_right as i32);
+        let left = fx_px(22);
+        let right = fx_px(233) | 0x80;
         let bounced_left = self.state.mario.x < left;
-        let bounced_right = self.state.mario.x >= right;
+        let bounced_right = self.state.mario.x > right;
         if bounced_left || bounced_right {
             if bounced_left {
                 self.state.mario.x = left;
@@ -409,17 +478,23 @@ impl Sim {
                 self.state.mario.facing = Facing::Left;
             }
             if !self.state.mario.fell {
-                self.state.mario.launch = 16 * old_n as i32 - old_launch;
-                self.state.mario.jump_frames = 0;
-                self.air_mover_body();
+                self.state.mario.launch = 16 * (old_n as i32 + 1) - old_launch;
+                self.state.mario.jump_frames = 1;
+                self.state.mario.y = old_y_fx;
+            } else {
+                let n = self.state.mario.jump_frames as i32;
+                self.state.mario.y -= self.state.mario.launch;
+                self.state.mario.y += (2 * n + 1) * JUMP_GRAVITY_STEP;
+                self.state.mario.jump_frames += 1;
+                if self.state.mario.jump_frames >= APEX_FRAMES {
+                    self.state.mario.past_apex = true;
+                }
             }
         }
 
+        let new_x_px = fx_to_px(self.state.mario.x);
         let new_y_px = fx_to_px(self.state.mario.y);
-        if let Some((platform_y, _)) =
-            self.scene
-                .landing_platform(fx_to_px(self.state.mario.x), old_y_px, new_y_px)
-        {
+        if let Some((platform_y, _)) = self.mario_landing_platform(new_x_px, old_y_px, new_y_px) {
             let frac = self.state.mario.y & 0xFF;
             self.state.mario.y = fx_px(platform_y) | frac;
             self.state.mario.jumping = false;
@@ -432,6 +507,24 @@ impl Sim {
                 events.push(Event::Landed);
             }
             return;
+        }
+
+        let entered_floor = self.scene.platforms.iter().any(|platform| {
+            let Some(y) = platform.y_at(new_x_px) else {
+                return false;
+            };
+            if new_y_px <= y || new_y_px - y > 8 || self.rivet_gap_at(new_x_px, y) {
+                return false;
+            }
+            let was_over = platform.y_at(old_x_px).is_some() && !self.rivet_gap_at(old_x_px, y);
+            !was_over
+        });
+        if entered_floor {
+            let vx = self.state.mario.vx;
+            self.state.mario.x = old_x_fx - vx;
+            self.state.mario.vx = 0;
+            self.state.mario.launch = 0;
+            self.state.mario.jump_frames = 0;
         }
 
         if self.state.mario.past_apex && !self.state.mario.fell {
@@ -464,7 +557,15 @@ impl Sim {
             }
             let (id, x, y, w, h, kind, points) = {
                 let item = &self.scene.items[index];
-                (item.id, item.x, item.y, item.w, item.h, item.kind, item.points)
+                (
+                    item.id,
+                    item.x,
+                    item.y,
+                    item.w,
+                    item.h,
+                    item.kind,
+                    item.points,
+                )
             };
             let il = x as i32;
             let it = y as i32;
@@ -541,6 +642,9 @@ impl Sim {
             self.state.bonus_left = 0;
             self.state.blue_bonus = 0;
             self.state.oil_lit = false;
+            if self.state.screen == ScreenKind::Rivets {
+                self.clear_rivet_life();
+            }
         }
         if self.state.death_timer == DEATH_BARRELS_FRAME {
             self.state.throw_wanted = false;
@@ -549,13 +653,22 @@ impl Sim {
             for barrel in &mut self.state.barrels {
                 *barrel = BarrelState::default();
             }
+            if self.state.screen == ScreenKind::Rivets {
+                self.reset_rivet_after_death();
+            }
         }
-        if self.state.death_timer == DEATH_BONUS_FRAME {
+        if self.state.death_timer == DEATH_BONUS_FRAME && self.state.screen != ScreenKind::Rivets {
             self.state.bonus_start = self.scene.bonus_start_hundreds;
             self.state.bonus_left = self.scene.bonus_start_hundreds;
             self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
+            self.state.bonus_timer = 120;
         }
-        if self.state.death_timer == DEATH_RESPAWN_FRAME {
+        let respawn_frame = if self.state.screen == ScreenKind::Rivets {
+            DEATH_RESPAWN_FRAME_RIVETS
+        } else {
+            DEATH_RESPAWN_FRAME
+        };
+        if self.state.death_timer == respawn_frame {
             self.state.mario = MarioState::at(self.scene.spawn.x, self.scene.spawn.y);
             self.state.phase = Phase::Playing;
             self.state.death_timer = 0;
@@ -563,4 +676,3 @@ impl Sim {
         }
     }
 }
-

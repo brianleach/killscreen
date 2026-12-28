@@ -76,6 +76,19 @@ synthetic throw-sequence test run without any real data.
 Validation commands and results are in `validation/README.md`. Throughput on the local
 machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s against 807 MAME env steps/s.
 
+Milestone 3 adds the rivet screen: the fixed four rivet floors and their two rivet gaps per
+floor, five fireball slots (spawn timing, floor and side choice, rolling, slow left movement,
+ladder climbs, gap turning, difficulty masks for levels 1-2), two hammers (pickup only on
+jump frame 19, swing and 512-frame timer, fireball smash freeze and 300 points), the three
+hidden 300-point items at (219, 200), (51, 80) and (147, 240), jump scoring at jump frame 20
+for fireballs and Kong's feet, rivet removal and score, gap-fall handling, the measured jump
+wall bounce and floor-edge reset, and the rivet-screen death/respawn timeline. The replay
+harness matches 45 recorded random frame-level rivet traces plus one item-pickup trace and one
+death/respawn trace (47/47, every compared field at every frame). The barrel-screen traces
+still match 700/700 and 2,445/2,445 frames.
+
 Not yet modeled on the barrel screen: fireballs and hammers (their state is not in the
-compared replay fields yet), and the transition after the screen-clear celebration into the
-next screen.
+compared replay fields yet). On the rivet screen, difficulty 3-5 fireball masks and frozen
+fireballs are not validated (the recorded traces reach difficulty 2 only). The simulator
+still ends an episode at the screen-clear celebration rather than transitioning into the next
+screen.
