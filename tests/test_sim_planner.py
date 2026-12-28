@@ -159,6 +159,8 @@ def test_route_loader_matches_nearest_route_state(tmp_path: Path) -> None:
     state = _flat_state(json.loads(sim.state_json()))
     frame = route.match(state)
     assert frame is not None
+    matches = route.matches(state, limit=2)
+    assert matches and matches[0] == frame
     suffix = route.suffix(frame)
     assert suffix[0] == maze.tile_index(state["pacman_x"], state["pacman_y"])
 
@@ -225,12 +227,14 @@ def test_evaluate_seed_returns_metrics_on_synthetic_board(tmp_path: Path) -> Non
         sticky=0.25,
         start_delay_max_frames=30,
         obs_mode="maze",
-        max_steps=20,
+        max_steps=8,
         paths=3,
         retries=0,
         tiles=5,
-        steps=4,
+        steps=8,
         replan=1,
+        route_candidates=2,
+        danger_weight=1.0,
     )
     for key in (
         "seed",

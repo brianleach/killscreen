@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import time
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
@@ -33,6 +34,7 @@ BACK = OPPOSITE
 ACTION_DIRECTION: list[str | None] = [None, "Up", "Down", "Left", "Right"]
 DIRECTION_OPPOSITE = {"Up": "Down", "Down": "Up", "Left": "Right", "Right": "Left"}
 PIXEL_DIRECTIONS = {"Up": (0, -1), "Down": (0, 1), "Left": (1, 0), "Right": (-1, 0)}
+_COORD_PATTERN = re.compile(r'"x":(\d+),"y":(\d+)')
 
 # Features and weights for matching a live state to the nearest recorded route state.
 FEATURE_KEYS = (
@@ -175,8 +177,13 @@ class PacmanTracker:
         col = (x >> 3) + self.tx
         row = (y >> 3) + self.ty
         dc, dr = PIXEL_DIRECTIONS[direction]
-        nc, nr = self.wrapped_tile(col + dc, row + dr)
-        return self.walkable(nc, nr)
+        nc = col + dc
+        nr = row + dr
+        if self.tunnel and nr == self.tunnel["row"] and (nc < 0 or nc >= self.width):
+            nc %= self.width
+        if 0 <= nc < self.width and 0 <= nr < self.height:
+            return nr * self.width + nc in self._floor
+        return False
 
     def in_tunnel_row(self, y: int) -> bool:
         if not self.tunnel:
@@ -242,11 +249,7 @@ class PacmanTracker:
             self.corner_from = None
             old = None
         if old is not None:
-            ndx, ndy = PIXEL_DIRECTIONS[direction]
-            col = (x >> 3) + self.tx
-            row = (y >> 3) + self.ty
-            nc, nr = self.wrapped_tile(col + ndx, row + ndy)
-            if not self.walkable(nc, nr):
+            if not self.can_move(x, y, direction):
                 self.corner_from = None
                 return False
             offset = ((x & 7) if old in ("Left", "Right") else (y & 7)) - 4
@@ -264,21 +267,25 @@ class PacmanTracker:
                 return False
             nx, ny = self.move_pixel(x, y, direction)
             self.x, self.y = nx, ny
-        index = self.tile_index(self.x, self.y)
-        if index in self._dots and index not in self.eaten:
-            self.eaten.add(index)
-            self.pause_frames = 7 if index in self._energizers else 2
+        col = (self.x >> 3) + self.tx
+        row = (self.y >> 3) + self.ty
+        if 0 <= col < self.width and 0 <= row < self.height:
+            index = row * self.width + col
+            if index in self._dots and index not in self.eaten:
+                self.eaten.add(index)
+                self.pause_frames = 7 if index in self._energizers else 2
         return True
 
     def frame_step(self, action: int) -> None:
+        can_move = self.can_move
         if self.desired is not None:
             current = self.dir
             desired = self.desired
             if current is None:
-                if self.can_move(self.x, self.y, desired):
+                if can_move(self.x, self.y, desired):
                     self.dir = desired
             elif current == DIRECTION_OPPOSITE[desired]:
-                if self.can_move(self.x, self.y, desired):
+                if can_move(self.x, self.y, desired):
                     self.dir = desired
             elif current != desired:
                 self.try_turn_inner(desired)
@@ -293,7 +300,7 @@ class PacmanTracker:
                     if self.desired is not None and self.dir is not None:
                         if self.desired != self.dir and self.corner_from is None:
                             if self.desired == DIRECTION_OPPOSITE[self.dir]:
-                                if self.can_move(self.x, self.y, self.desired):
+                                if can_move(self.x, self.y, self.desired):
                                     self.dir = self.desired
                             else:
                                 self.try_turn_inner(self.desired)
@@ -372,17 +379,32 @@ class RouteData:
         return np.array([float(state.get(key, 0)) for key, _ in FEATURE_KEYS], dtype=np.float32)
 
     def match(self, state: dict[str, Any]) -> int | None:
+        frames = self.matches(state, limit=1)
+        return frames[0] if frames else None
+
+    def matches(self, state: dict[str, Any], limit: int = 1) -> list[int]:
         here = self.maze.tile_index(int(state["pacman_x"]), int(state["pacman_y"]))
         rows = self.by_tile.get(here)
         if not rows:
-            return None
+            return []
         vector = self._vector(state)
         diff = (self.feat[rows] - vector) * self.weights
         dist = (diff * diff).sum(axis=1)
-        best = int(dist.argmin())
-        if self.max_distance is not None and float(dist[best]) > self.max_distance:
-            return None
-        return int(self.feat_frames[rows[best]])
+        order = np.argsort(dist)
+        found: list[int] = []
+        seen_runs: set[int] = set()
+        for position in order.tolist():
+            if self.max_distance is not None and float(dist[position]) > self.max_distance:
+                break
+            frame = int(self.feat_frames[rows[position]])
+            run = self.run_of[frame]
+            if run in seen_runs:
+                continue
+            seen_runs.add(run)
+            found.append(frame)
+            if len(found) >= limit:
+                break
+        return found
 
     def suffix(self, frame: int) -> list[int]:
         return list(self.run_tiles[self.run_of[frame] :])
@@ -393,6 +415,7 @@ class SimRoutePlanner:
 
     Call ``choose(last_action)`` before each ``env.step`` while playing. The planner tracks
     the live Pac-Man pixel state from the simulator and replans from cloned sim states.
+    Defaults use 16 candidate paths, 3 retries, 48-tile paths and 3 route suffix candidates.
     """
 
     def __init__(
@@ -402,13 +425,15 @@ class SimRoutePlanner:
         board: dict[str, Any] | str | Path | None = None,
         *,
         seed: int = 0,
-        paths: int = 24,
-        retries: int = 4,
-        tiles: int = 26,
+        paths: int = 16,
+        retries: int = 3,
+        tiles: int = 48,
         steps: int = 64,
         replan: int = 1,
         sticky: float | None = None,
         max_distance: float | None = None,
+        route_candidates: int = 3,
+        danger_weight: float = 0.0,
     ) -> None:
         self.env = env
         if board is None:
@@ -436,6 +461,8 @@ class SimRoutePlanner:
         if sticky is None:
             sticky = float(getattr(env, "sticky_action_prob", 0.25))
         self.sticky = float(sticky)
+        self.route_candidates = max(1, int(route_candidates))
+        self.danger_weight = float(danger_weight)
         self.path: list[int] | None = None
         self.at = 0
         self.age = 0
@@ -621,17 +648,22 @@ class SimRoutePlanner:
         distance = self.maze.distances(remaining)
         tries: list[tuple[list[int], list[float]]] = []
         if self.route is not None:
-            frame = self.route.match(live_state)
-            if frame is not None:
+            seen_paths: set[tuple[int, ...]] = set()
+            for frame in self.route.matches(live_state, self.route_candidates):
                 suffix = self.route.suffix(frame)
-                if len(suffix) >= 2 and suffix[0] == here:
-                    self.route_hits += 1
-                    kept = list(suffix[: self.TILES])
-                    if len(kept) < self.TILES and len(kept) >= 2:
-                        heading = self._move_between(kept[-2], kept[-1])
-                        if heading is not None:
-                            kept += self._walk(kept[-1], heading, distance, 0.8)[1:]
-                    tries.append((kept[: self.TILES], []))
+                if len(suffix) < 2 or suffix[0] != here:
+                    continue
+                kept = list(suffix[: self.TILES])
+                if len(kept) < self.TILES and len(kept) >= 2:
+                    heading = self._move_between(kept[-2], kept[-1])
+                    if heading is not None:
+                        kept += self._walk(kept[-1], heading, distance, 0.8)[1:]
+                key = tuple(kept[: self.TILES])
+                if key in seen_paths:
+                    continue
+                seen_paths.add(key)
+                self.route_hits += 1
+                tries.append((list(key), []))
         ways = list(self.maze.next.get(here, {}).keys())
         if not ways:
             return [here]
@@ -706,7 +738,24 @@ class SimRoutePlanner:
             if index >= len(path) - 1:
                 break
         away = distance.get(here, 20)
-        return value - 0.25 * min(away, 40)
+        value -= 0.25 * min(away, 40)
+        if self.danger_weight > 0:
+            coords = _COORD_PATTERN.findall(sim.state_json())
+            if len(coords) >= 5:
+                pac = self.maze.tile_index(int(coords[0][0]), int(coords[0][1]))
+                near = 4
+                if pac >= 0:
+                    pcol, prow = divmod(pac, self.maze.width)
+                    for gx, gy in coords[1:5]:
+                        ghost = self.maze.tile_index(int(gx), int(gy))
+                        if ghost < 0:
+                            continue
+                        gcol, grow = divmod(ghost, self.maze.width)
+                        gap = abs(pcol - gcol) + abs(prow - grow)
+                        if gap < near:
+                            near = gap
+                value -= self.danger_weight * max(0, 4 - near)
+        return value
 
 
 def evaluate_seed(
@@ -720,11 +769,13 @@ def evaluate_seed(
     frame_skip: int = 4,
     obs_mode: str = "maze_turns",
     max_steps: int = 5000,
-    paths: int = 24,
-    retries: int = 4,
-    tiles: int = 26,
+    paths: int = 16,
+    retries: int = 3,
+    tiles: int = 48,
     steps: int = 64,
     replan: int = 1,
+    route_candidates: int = 3,
+    danger_weight: float = 0.0,
     planner_seed: int | None = None,
 ) -> dict[str, Any]:
     """Play one level-21 game with ``SimPacmanEnv`` and the route planner."""
@@ -752,6 +803,8 @@ def evaluate_seed(
         steps=steps,
         replan=replan,
         sticky=sticky,
+        route_candidates=route_candidates,
+        danger_weight=danger_weight,
     )
     began = time.perf_counter()
     cleared = False
@@ -852,11 +905,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--start-delay-max-frames", type=int, default=30)
     parser.add_argument("--obs-mode", default="maze_turns")
     parser.add_argument("--max-steps", type=int, default=5000)
-    parser.add_argument("--paths", type=int, default=24)
-    parser.add_argument("--retries", type=int, default=4)
-    parser.add_argument("--tiles", type=int, default=26)
+    parser.add_argument("--paths", type=int, default=16)
+    parser.add_argument("--retries", type=int, default=3)
+    parser.add_argument("--tiles", type=int, default=48)
     parser.add_argument("--steps", type=int, default=64)
     parser.add_argument("--replan", type=int, default=1)
+    parser.add_argument("--route-candidates", type=int, default=3)
+    parser.add_argument("--danger-weight", type=float, default=0.0)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
@@ -875,6 +930,8 @@ def main(argv: list[str] | None = None) -> None:
         tiles=args.tiles,
         steps=args.steps,
         replan=args.replan,
+        route_candidates=args.route_candidates,
+        danger_weight=args.danger_weight,
     )
     public = {key: value for key, value in summary.items() if key != "results"}
     print(json.dumps(public, sort_keys=True), flush=True)
