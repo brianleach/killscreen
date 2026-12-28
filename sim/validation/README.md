@@ -145,7 +145,7 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 57 passed. Synthetic Rust tests
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 61 passed. Synthetic Rust tests
   cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
   age 220, death substates 4/6/9/10, game-over substates 6/7 and the game-over end at age
   341, game-over counter preservation and parity refresh, actor freeze/zeroing/reset,
@@ -174,7 +174,7 @@ is needed.
   - L15: 2,777/2,777 exact frames (100.00%).
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
-- Replay against all 18 policy traces matched every state and all 43 fields 100%, with no
+- Replay against all 21 policy traces matched every state and all 43 fields 100%, with no
   skipped fields and no first divergence, both with
   `replay-trace --random-directions /tmp/rng_cand.npy` and without a runtime table (the
   deterministic fallback candidate reproduces the recorded zero-fright planned choices):
@@ -206,7 +206,11 @@ is needed.
     1962/1962; `policy_720075.npz` (delay 10) 1628/1628; `policy_720084.npz` (delay 29)
     1199/1199; `policy_720086.npz` (delay 22) 1400/1400; `policy_720097.npz` (delay 2)
     1320/1320; `policy_720065.npz` (delay 8) 1885/1885; `policy_720070.npz` (delay 25)
-    1957/1957.
+    1957/1957; `policy_720051.npz` (delay 20) 1555/1555; `policy_720014.npz` (delay 19)
+    1747/1747; `policy_720056.npz` (delay 16) 1610/1610. The last three were recorded from
+    MAME with the same level-21 sticky-0.25 greedy-policy procedure and include bonus-fruit
+    scoring: 720051 and 720056 eat the 5,000-point Key on level 21, and 720014 eats the Key
+    after the second spawn.
   - Frame-level all-43 checks against saved MAME dumps also matched every frame:
     `policy_death_720000` 120,400/120,400; `policy_delay3_720000` 254,560/254,560;
     `policy_720001` 329,208/329,208; `policy_720021` 230,136/230,136;
@@ -265,9 +269,15 @@ is needed.
   direction; game over uses substates 6 and 7 through age 223 and enters substate 0 with game
   state 1 at age 341; and level clear runs through substates 12..36, actor reset, and the
   next-level dot reset, with the ghost-hide transition aligned to the six-frame cadence at
-  frame mod 6 == 5 after at least 117 frames.
+  frame mod 6 == 5 after at least 117 frames. Bonus fruit spawns after 70 and 170 dots eaten
+  at the tile below the ghost house, is worth 100/300/500/700/1000/2000/3000/5000 points on
+  levels 1-7 and the 5000-point Key from level 8 on, is eaten when Pac-Man enters its tile
+  (including the 10,000-point extra life), and disappears on a 600-frame timer, a lost life,
+  or level clear while the spawn stage persists across deaths.
 - Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
   the recorded trace can still differ in random play; the level-clear transition timing is
   pinned at the level 20 to 21 boundary by the delayed traces and the level-21 route and was
-  not separately recorded on other levels; and the runtime frightened-turn table is still
-  required for exact frightened turns and is never committed.
+  not separately recorded on other levels; MAME's bonus-fruit lifetime varied between about
+  540 and 600 frames across recorded spawns while the sim uses a fixed 600-frame lifetime;
+  and the runtime frightened-turn table is still required for exact frightened turns and is
+  never committed.

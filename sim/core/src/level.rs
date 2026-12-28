@@ -33,6 +33,9 @@ pub struct LevelParams {
     /// Ghost speed percent while frightened.
     #[serde(default)]
     pub ghost_fright_speed: u8,
+    /// Bonus fruit points for this level.
+    #[serde(default)]
+    pub fruit_value: u16,
 }
 
 impl LevelParams {
@@ -106,6 +109,16 @@ impl LevelParams {
             _ => (0, 0),
         };
         let home_timer_frames = if raw < 4 { 240 } else { 180 };
+        let fruit_value = match raw {
+            0 => 100,
+            1 => 300,
+            2 => 500,
+            3 => 700,
+            4 => 1000,
+            5 => 2000,
+            6 => 3000,
+            _ => 5000,
+        };
 
         Self {
             pacman_speed,
@@ -126,6 +139,7 @@ impl LevelParams {
             home_timer_frames,
             pacman_fright_speed,
             ghost_fright_speed,
+            fruit_value,
         }
     }
 
