@@ -5,12 +5,14 @@ All boards here are made up; no real maze board, state file or route is committe
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytest.importorskip("killscreen_sim")
@@ -245,6 +247,116 @@ def test_sim_pacman_lives_ends_episode_on_a_cleared_level(tmp_path: Path) -> Non
         assert reward == pytest.approx(10.0)
     finally:
         env.close()
+
+
+def test_record_sim_dagger_writes_synthetic_examples(board_path: Path, tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    row = module.record(
+        7,
+        board=str(board_path),
+        route_dir=None,
+        out=str(tmp_path / "examples"),
+        policy=None,
+        policy_share=0.0,
+        paths=2,
+        retries=0,
+        tiles=6,
+        steps=4,
+        replan=1,
+        route_candidates=1,
+        danger_weight=0.0,
+        sticky=0.0,
+        delay=0,
+        max_steps=5,
+    )
+    assert row["steps"] == 5 and row["policy_turns"] == 0
+    folder = tmp_path / "examples" / "7"
+    for name, shape in (
+        ("actions", (5,)),
+        ("scores", (5, 5)),
+        ("states", (6, 8)),
+        ("held", (5,)),
+        ("maze_turns", (5, 150)),
+        ("policy_played", (5,)),
+    ):
+        assert np.load(folder / f"{name}.npy").shape == shape
+    assert len(np.load(folder / "keys.npy")) == 8
+
+
+def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    import torch
+
+    from killscreen.ppo import (
+        ActorCritic,
+        PPOConfig,
+        _space_from_meta,
+        load_checkpoint,
+        save_checkpoint,
+    )
+
+    meta = {
+        "game": "pacman",
+        "obs_mode": "maze_turns",
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "obs_size": [84, 84],
+        "downscale": "area",
+        "obs_shape": [150],
+        "ram_dim": 0,
+        "n_actions": 5,
+    }
+    base_path = tmp_path / "base.pt"
+    model = ActorCritic(_space_from_meta(meta), 5)
+    save_checkpoint(str(base_path), model, PPOConfig(), meta=meta)
+    folder = tmp_path / "examples" / "1"
+    folder.mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    obs = rng.normal(size=(20, 150)).astype(np.float32)
+    with torch.no_grad():
+        base_actions = model.actor(torch.from_numpy(obs)).argmax(1).numpy()
+    np.save(folder / "maze_turns.npy", obs)
+    np.save(folder / "actions.npy", ((base_actions + 1) % 5).astype(np.int64))
+    np.save(folder / "scores.npy", np.full((20, 5), np.nan, np.float32))
+    states = np.zeros((21, 8), dtype=np.int64)
+    states[:, 1] = 3
+    states[:, 3] = np.arange(21)
+    states[:, 4] = 244 - np.arange(21)
+    states[:, 5] = 3
+    np.save(folder / "states.npy", states)
+    np.save(folder / "policy_played.npy", np.ones(20, dtype=np.int8))
+    spec = importlib.util.spec_from_file_location(
+        "train_sim_dagger", HERE / "scripts" / "train_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    out = tmp_path / "out.pt"
+    module.main(
+        [
+            "--examples",
+            str(tmp_path / "examples"),
+            "--resume",
+            str(base_path),
+            "--out",
+            str(out),
+            "--mask",
+            "disagree",
+            "--updates",
+            "2",
+            "--batch",
+            "8",
+        ]
+    )
+    trained, saved_meta = load_checkpoint(str(out))
+    assert saved_meta["obs_mode"] == "maze_turns"
+    before = model.actor[1].weight
+    after = trained.actor[1].weight
+    assert not torch.equal(before, after)
 
 
 def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> None:
