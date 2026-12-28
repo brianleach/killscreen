@@ -354,6 +354,49 @@ def test_record_sim_dagger_random_directions_plumbing(
     assert np.array_equal(captured["random_directions"], loaded)
 
 
+def test_record_sim_dagger_rust_planner_plumbing(
+    board_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    import killscreen.sim_planner_rust as rust_planner
+
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    captured = {}
+    original = rust_planner.RustRoutePlanner
+
+    class Capture(original):
+        def __init__(self, *args, **kwargs):
+            captured["planner"] = "rust"
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(rust_planner, "RustRoutePlanner", Capture)
+    row = module.record(
+        9,
+        board=str(board_path),
+        route_dir=None,
+        out=str(tmp_path / "examples"),
+        policy=None,
+        policy_share=0.0,
+        paths=2,
+        retries=0,
+        tiles=6,
+        steps=4,
+        replan=1,
+        route_candidates=1,
+        danger_weight=0.0,
+        sticky=0.0,
+        delay=0,
+        max_steps=2,
+        planner="rust",
+    )
+    assert captured["planner"] == "rust"
+    assert row["steps"] == 2
+
+
 def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:
     pytest.importorskip("torch")
     import torch

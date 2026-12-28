@@ -61,12 +61,17 @@ def record(
     delay: int,
     max_steps: int,
     random_directions: np.ndarray | list[int] | None = None,
+    planner: str = "python",
 ) -> dict:
     import torch
 
     from killscreen.ppo import greedy_action, load_checkpoint
     from killscreen.sim_env import SimPacmanEnv
-    from killscreen.sim_planner import SimRoutePlanner
+
+    if planner == "rust":
+        from killscreen.sim_planner_rust import RustRoutePlanner as PlannerClass
+    else:
+        from killscreen.sim_planner import SimRoutePlanner as PlannerClass
 
     torch.set_num_threads(1)
     env = SimPacmanEnv(
@@ -79,7 +84,7 @@ def record(
     )
     obs, info = env.reset(seed=seed)
     raw_level = int(info["level"])
-    planner = SimRoutePlanner(
+    teacher = PlannerClass(
         env,
         route_dir,
         board,
@@ -108,14 +113,14 @@ def record(
         state = env.last_state
         live = state["level_substate"] == 3 and not state["death_flag"]
         if live:
-            wanted = planner.choose(int(env._last_action))
-            worth = planner.scores or {}
+            wanted = teacher.choose(int(env._last_action))
+            worth = teacher.scores or {}
             use_policy = model is not None and turns.random() < policy_share
             action = int(greedy_action(model, obs)) if use_policy else int(wanted)
             played.append(int(use_policy))
             policy_turns += int(use_policy)
         else:
-            planner.forget()
+            teacher.forget()
             wanted = 0
             worth = {}
             action = 0
@@ -156,7 +161,7 @@ def record(
         "seconds": round(seconds, 1),
         "lives": int(info.get("lives", 0)),
         "score": int(info.get("score", 0)),
-        "route_hits": planner.route_hits,
+        "route_hits": teacher.route_hits,
     }
 
 
@@ -172,12 +177,13 @@ def main() -> None:
     )
     parser.add_argument("--route-dir", default="data/plans/routes_frames_plus/L21")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--planner", choices=("python", "rust"), default="python")
     parser.add_argument("--policy", default=None)
     parser.add_argument("--policy-share", type=float, default=0.8)
-    parser.add_argument("--paths", type=int, default=16)
-    parser.add_argument("--retries", type=int, default=3)
-    parser.add_argument("--tiles", type=int, default=48)
-    parser.add_argument("--steps", type=int, default=64)
+    parser.add_argument("--paths", type=int, default=None)
+    parser.add_argument("--retries", type=int, default=None)
+    parser.add_argument("--tiles", type=int, default=None)
+    parser.add_argument("--steps", type=int, default=None)
     parser.add_argument("--replan", type=int, default=1)
     parser.add_argument("--route-candidates", type=int, default=3)
     parser.add_argument("--danger-weight", type=float, default=0.0)
@@ -188,6 +194,14 @@ def main() -> None:
     args = parser.parse_args()
     if not 0.0 <= args.policy_share <= 1.0:
         parser.error("--policy-share must be in [0, 1]")
+    defaults = (
+        {"paths": 24, "retries": 4, "tiles": 72, "steps": 96}
+        if args.planner == "rust"
+        else {"paths": 16, "retries": 3, "tiles": 48, "steps": 64}
+    )
+    for name, value in defaults.items():
+        if getattr(args, name) is None:
+            setattr(args, name, value)
     first, last = map(int, args.seeds.split("-"))
     work = {
         "board": args.board,
@@ -206,6 +220,7 @@ def main() -> None:
         "delay": args.delay,
         "max_steps": args.max_steps,
         "random_directions": load_random_directions(args.random_directions),
+        "planner": args.planner,
     }
     results = []
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
