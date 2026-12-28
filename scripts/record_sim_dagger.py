@@ -36,6 +36,12 @@ STATE_KEYS = [
 ]
 
 
+def load_random_directions(path: str | Path | None) -> np.ndarray | None:
+    if path is None:
+        return None
+    return np.asarray(np.load(path)).reshape(-1)
+
+
 def record(
     seed: int,
     *,
@@ -54,6 +60,7 @@ def record(
     sticky: float,
     delay: int,
     max_steps: int,
+    random_directions: np.ndarray | list[int] | None = None,
 ) -> dict:
     import torch
 
@@ -68,6 +75,7 @@ def record(
         sticky_action_prob=sticky,
         start_delay_max_frames=delay,
         obs_mode="maze_turns",
+        random_directions=random_directions,
     )
     obs, info = env.reset(seed=seed)
     raw_level = int(info["level"])
@@ -156,6 +164,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", required=True, help="first-last")
     parser.add_argument("--board", default="data/sim/board_l21.json")
+    parser.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime frightened-ghost direction table (.npy); never committed",
+    )
     parser.add_argument("--route-dir", default="data/plans/routes_frames_plus/L21")
     parser.add_argument("--out", required=True)
     parser.add_argument("--policy", default=None)
@@ -191,6 +205,7 @@ def main() -> None:
         "sticky": args.sticky,
         "delay": args.delay,
         "max_steps": args.max_steps,
+        "random_directions": load_random_directions(args.random_directions),
     }
     results = []
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:

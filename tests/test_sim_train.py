@@ -249,6 +249,26 @@ def test_sim_pacman_lives_ends_episode_on_a_cleared_level(tmp_path: Path) -> Non
         env.close()
 
 
+def _write_policy(path: Path) -> None:
+    from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
+
+    meta = {
+        "game": "pacman",
+        "obs_mode": "maze_turns",
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "obs_size": [84, 84],
+        "downscale": "area",
+        "obs_shape": [150],
+        "ram_dim": 0,
+        "n_actions": 5,
+    }
+    save_checkpoint(
+        str(path), ActorCritic(_space_from_meta(meta), 5), PPOConfig(), meta=meta
+    )
+
+
 def test_record_sim_dagger_writes_synthetic_examples(board_path: Path, tmp_path: Path) -> None:
     spec = importlib.util.spec_from_file_location(
         "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
@@ -285,6 +305,53 @@ def test_record_sim_dagger_writes_synthetic_examples(board_path: Path, tmp_path:
     ):
         assert np.load(folder / f"{name}.npy").shape == shape
     assert len(np.load(folder / "keys.npy")) == 8
+
+
+def test_record_sim_dagger_random_directions_plumbing(
+    board_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    import killscreen.sim_env as sim_env
+
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    table = tmp_path / "random_directions.npy"
+    np.save(table, np.array([0, 1, 2, 3], dtype=np.uint8))
+    loaded = module.load_random_directions(table)
+    assert np.array_equal(loaded, np.array([0, 1, 2, 3]))
+    assert module.load_random_directions(None) is None
+    captured = {}
+    original = sim_env.SimPacmanEnv
+
+    class Capture(original):
+        def __init__(self, *args, **kwargs):
+            captured["random_directions"] = kwargs.get("random_directions")
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(sim_env, "SimPacmanEnv", Capture)
+    module.record(
+        8,
+        board=str(board_path),
+        route_dir=None,
+        out=str(tmp_path / "examples"),
+        policy=None,
+        policy_share=0.0,
+        paths=2,
+        retries=0,
+        tiles=6,
+        steps=4,
+        replan=1,
+        route_candidates=1,
+        danger_weight=0.0,
+        sticky=0.0,
+        delay=0,
+        max_steps=2,
+        random_directions=loaded,
+    )
+    assert np.array_equal(captured["random_directions"], loaded)
 
 
 def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:
@@ -368,6 +435,7 @@ def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None
     spec.loader.exec_module(module)
     assert module.parse_levels("1,2,5-7") == [1, 2, 5, 6, 7]
     assert module.parse_weights("1,2") == [1.0, 2.0]
+    table = np.array([0, 1, 2, 3], dtype=np.uint8)
     env = module.make_env(
         str(board_path),
         levels=[1, 2, 5],
@@ -375,8 +443,10 @@ def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None
         sticky_action_prob=0.0,
         start_delay_max_frames=0,
         obs_mode="maze",
+        random_directions=table,
     )
     try:
+        assert env.unwrapped.board["random_directions"] == [0, 1, 2, 3]
         _, info = env.reset(seed=1)
         assert info["level_display"] == 2
         _, info = env.reset()
@@ -387,6 +457,63 @@ def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None
         assert info["level_display"] == 2
     finally:
         env.close()
+    plain = module.make_env(
+        str(board_path), sticky_action_prob=0.0, start_delay_max_frames=0, obs_mode="maze"
+    )
+    try:
+        assert "random_directions" not in plain.unwrapped.board
+    finally:
+        plain.close()
+
+
+def test_eval_sim_levels_random_directions_plumbing(
+    board_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    import killscreen.sim_env as sim_env
+
+    spec = importlib.util.spec_from_file_location(
+        "eval_sim_levels", HERE / "scripts" / "eval_sim_levels.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    table = tmp_path / "random_directions.npy"
+    np.save(table, np.array([0, 1, 2, 3], dtype=np.uint8))
+    loaded = module.load_random_directions(table)
+    assert np.array_equal(loaded, np.array([0, 1, 2, 3]))
+    assert module.load_random_directions(None) is None
+    policy = tmp_path / "policy.pt"
+    _write_policy(policy)
+    captured = {}
+    original = sim_env.SimPacmanEnv
+
+    class Capture(original):
+        def __init__(self, *args, **kwargs):
+            captured["random_directions"] = kwargs.get("random_directions")
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(sim_env, "SimPacmanEnv", Capture)
+    module.evaluate(
+        str(policy),
+        str(board_path),
+        [1],
+        [1],
+        sticky=0.0,
+        delay=0,
+        max_steps=2,
+        workers=1,
+        random_directions=loaded,
+    )
+    assert np.array_equal(captured["random_directions"], loaded)
+    kwargs_seen = {}
+
+    def fake_evaluate(*args, **kwargs):
+        kwargs_seen.update(kwargs)
+        return {"levels": {}, "episodes": []}
+
+    monkeypatch.setattr(module, "evaluate", fake_evaluate)
+    module.main(["--policy", str(policy), "--random-directions", str(table)])
+    assert np.array_equal(kwargs_seen["random_directions"], loaded)
 
 
 def test_eval_sim_levels_parse_and_synthetic_evaluation(board_path: Path, tmp_path: Path) -> None:
@@ -489,11 +616,15 @@ def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> Non
     out_dir = tmp_path / "run"
     env = dict(os.environ)
     env["PYTHONPATH"] = str(HERE / "src") + os.pathsep + env.get("PYTHONPATH", "")
+    table = tmp_path / "random_directions.npy"
+    np.save(table, np.array([0, 1, 2, 3], dtype=np.uint8))
     common = [
         sys.executable,
         str(script),
         "--board",
         str(board_path),
+        "--random-directions",
+        str(table),
         "--num-envs",
         "2",
         "--num-steps",

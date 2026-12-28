@@ -92,6 +92,12 @@ def parse_weights(spec: str | None) -> list[float] | None:
     return [float(part) for part in spec.split(",") if part.strip()]
 
 
+def load_random_directions(path: str | Path | None) -> np.ndarray | None:
+    if path is None:
+        return None
+    return np.asarray(np.load(path)).reshape(-1)
+
+
 def make_env(
     board: str,
     *,
@@ -105,6 +111,7 @@ def make_env(
     max_episode_steps: int | None = None,
     practice_prob: float = 0.0,
     near_deaths: float | None = None,
+    random_directions: np.ndarray | list[int] | None = None,
 ) -> gym.Env:
     env: gym.Env = SimPacmanEnv(
         board,
@@ -115,6 +122,7 @@ def make_env(
         obs_mode=obs_mode,
         max_episode_steps=max_episode_steps,
         practice_prob=practice_prob,
+        random_directions=random_directions,
         end_on_level_clear=True,
     )
     if near_deaths is not None:
@@ -137,6 +145,7 @@ def env_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "max_episode_steps": args.max_episode_steps,
         "practice_prob": args.practice_prob,
         "near_deaths": args.near_deaths,
+        "random_directions": getattr(args, "random_directions_data", None),
     }
 
 
@@ -191,6 +200,12 @@ def resume_weights(path: str, meta: dict[str, Any], logit_scale: float) -> dict[
 def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__)
     out.add_argument("--board", default="data/sim/board_l21.json")
+    out.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime frightened-ghost direction table (.npy); never committed",
+    )
     out.add_argument("--level", type=int, default=21)
     out.add_argument(
         "--levels",
@@ -250,6 +265,7 @@ def main(argv: list[str] | None = None) -> None:
             parser().error("--level-weights needs --levels")
         if len(args.level_weight_list) != len(args.level_list):
             parser().error("--level-weights must have one value per level")
+    args.random_directions_data = load_random_directions(args.random_directions)
     import torch
 
     torch.set_num_threads(args.torch_threads)
@@ -313,6 +329,7 @@ def main(argv: list[str] | None = None) -> None:
         f"sim ppo board={args.board} envs={args.num_envs} steps={args.total_timesteps} "
         f"levels={args.level_list or args.level} "
         f"sticky={args.sticky_action_prob} near_deaths={args.near_deaths} "
+        f"random_directions={args.random_directions} "
         f"life_loss_ends_return={args.life_loss_ends_return}"
         + (f" resume={args.resume}" if args.resume else ""),
         flush=True,

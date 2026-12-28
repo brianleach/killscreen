@@ -7,7 +7,8 @@ stays under gitignored runs/ or data/.
 Example:
   python scripts/eval_sim_levels.py --policy checkpoints/pac21_sticky_best.pt \
       --board data/sim/board_l21.json --levels 1,2,5,10,15,20 \
-      --seeds 700000-700019 --workers 6
+      --seeds 700000-700019 --workers 6 \
+      --random-directions /path/to/runtime_rng_cand.npy
 """
 
 from __future__ import annotations
@@ -49,6 +50,12 @@ def parse_levels(spec: str) -> list[int]:
     return levels
 
 
+def load_random_directions(path: str | Path | None) -> np.ndarray | None:
+    if path is None:
+        return None
+    return np.asarray(np.load(path)).reshape(-1)
+
+
 def run_one(
     seed: int,
     level: int,
@@ -57,6 +64,7 @@ def run_one(
     sticky: float,
     delay: int,
     max_steps: int,
+    random_directions: np.ndarray | list[int] | None = None,
 ) -> dict:
     import torch
 
@@ -73,6 +81,7 @@ def run_one(
         sticky_action_prob=sticky,
         start_delay_max_frames=delay,
         obs_mode="maze_turns",
+        random_directions=random_directions,
     )
     obs, info = env.reset(seed=seed)
     steps = 0
@@ -107,16 +116,31 @@ def evaluate(
     delay: int = 30,
     max_steps: int = 30000,
     workers: int = 6,
+    random_directions: np.ndarray | list[int] | None = None,
 ) -> dict:
     tasks = [(seed, level) for level in levels for seed in seeds]
     rows = []
     if workers <= 1:
         for seed, level in tasks:
-            rows.append(run_one(seed, level, policy, board, sticky, delay, max_steps))
+            rows.append(
+                run_one(
+                    seed, level, policy, board, sticky, delay, max_steps, random_directions
+                )
+            )
     else:
         with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
             jobs = [
-                pool.submit(run_one, seed, level, policy, board, sticky, delay, max_steps)
+                pool.submit(
+                    run_one,
+                    seed,
+                    level,
+                    policy,
+                    board,
+                    sticky,
+                    delay,
+                    max_steps,
+                    random_directions,
+                )
                 for seed, level in tasks
             ]
             for done in as_completed(jobs):
@@ -150,6 +174,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-steps", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime frightened-ghost direction table (.npy); never committed",
+    )
     args = parser.parse_args(argv)
     summary = evaluate(
         args.policy,
@@ -160,6 +190,7 @@ def main(argv: list[str] | None = None) -> None:
         delay=args.delay,
         max_steps=args.max_steps,
         workers=args.workers,
+        random_directions=load_random_directions(args.random_directions),
     )
     print(json.dumps(summary["levels"], indent=2), flush=True)
     if args.out is not None:
