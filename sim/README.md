@@ -36,3 +36,13 @@ synthetic boards.
 `killscreen.sim_env.SimPacmanEnv` wraps the PyO3 module with the same `maze_turns` observations
 and info fields as `KillscreenEnv`, including sticky actions and the Pac-Man start delay. It
 loads a board JSON at runtime; the real board stays under gitignored `data/sim/`.
+
+The env is a Gymnasium environment with the same save/load hooks as `KillscreenEnv`:
+`save_state(name)` / `load_state(name)` write the simulator state JSON under a session temp
+directory, `reset(options={"state": name, "frames": n})` restores a state and advances it,
+and practice starts follow the game file's `[practice]` section. `NearDeathStarts` and
+`PacmanLives` can wrap it directly; `killscreen.sim_lives.SimPacmanLives` uses the same
+DOTS/CLEARED/LOST reward and LIMIT logic and ends an episode when the level clears, since
+the simulator stops after the clear celebration. `scripts/train_sim_ppo.py` trains PPO with
+`AsyncVectorEnv` against the simulator and writes checkpoints compatible with
+`load_checkpoint` and `eval_sim_policy`.
