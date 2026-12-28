@@ -176,7 +176,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--delay", type=int, default=30)
     parser.add_argument("--max-steps", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=6)
-    parser.add_argument("--random-directions", default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument(
         "--random-directions",
