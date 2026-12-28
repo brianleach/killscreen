@@ -47,7 +47,7 @@
       <a href="https://github.com/brianleach/killscreen#quickstart">Quickstart</a>
       <a href="https://github.com/brianleach/killscreen/tree/master/reports">Gate reports</a>
     </nav>
-    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 25, 2026.</p>
+    <p class="note">MIT licensed. Bring your own ROMs. Results as of Dec 28, 2026.</p>
   </div>
   <figure class="screen"><img width="224" height="288" alt="Pac-Man level 256: the left half of the maze is normal and the right half is garbled letters and symbols" src="img/pac-man-level-256.png"><figcaption class="note">The Pac-Man kill screen, level 256, reached by an expert player and replayed on our MAME. Our agent has not been here.</figcaption></figure>
 </div></section>
@@ -116,7 +116,14 @@
   <p class="note">Pac-Man, four frames per step, on a 32-thread desktop. Passing data between processes is the limit, not MAME.</p>
 </div></section>
 
-<section class="band soft"><div class="in two">
+<section class="band soft" id="simulator"><div class="in">
+  <h2>A headless simulator for Pac-Man</h2>
+  <p><code>sim/</code> is a clean-room Rust rules engine for Pac-Man with Python bindings and a command line tool. It runs without MAME, so planner rollouts and training are much faster. Real boards, routes and traces are loaded at runtime from your own MAME session and are never committed.</p>
+  <p>It matches MAME on every recorded route trace and on all 100 level-21 policy seeds. A Rust planner playing through the simulator clears 100 of 100 level-21 boards with 0.22 lives lost per board, while the best learned agent still clears 35 of 100 with 2.61 lives lost. A closed-loop run of the planner against live MAME cleared 35 of 35 boards across levels 1, 2, 5, 10, 15, 20 and 21, and a level-20 to 22 chain matched all 17,778 states.</p>
+  <p class="note">Intermission cutscene timing is not frame-exact yet; live play and level transitions match. Details are in <a href="https://github.com/brianleach/killscreen/blob/master/docs/simulator.md">docs/simulator.md</a> and the <a href="https://github.com/brianleach/killscreen/tree/master/sim">sim directory</a>.</p>
+</div></section>
+
+<section class="band"><div class="in two">
   <div>
     <h2>Run it</h2>
     <p>You need Linux, MAME 0.289, uv, and your own legally obtained Pac-Man ROM set. None are included or downloaded.</p>

@@ -1,0 +1,4 @@
+killscreen-sim is an independent clean-room research reimplementation of Pac-Man game rules.
+It contains no Namco/Bandai Namco code, ROM data, artwork, audio, or other assets, and is not
+affiliated with or endorsed by Bandai Namco. Real game boards and states are supplied at
+runtime from the user's own ROM. MIT licensed.

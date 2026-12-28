@@ -1,0 +1,15 @@
+[package]
+name = "killscreen-sim-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "killscreen-sim"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+killscreen-sim-core = { path = "../core" }
+killscreen-sim-search = { path = "../search" }
+serde_json = "1"

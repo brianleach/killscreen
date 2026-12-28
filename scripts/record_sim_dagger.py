@@ -1,0 +1,250 @@
+"""Record simulator games with SimRoutePlanner labels for DAgger / correction training.
+
+A checkpoint policy can play a share of the turns while SimRoutePlanner labels every
+live step.  The saved action is always the planner's label; `scores` holds the
+planner's scores, and `policy_played` marks steps where the policy chose the action
+that was sent to the env.  Board and route paths are runtime arguments; output stays
+under gitignored data/.
+
+Usage:
+  python scripts/record_sim_dagger.py --board data/sim/board_l21.json \
+      --route-dir data/plans/routes_frames_plus/L21 \
+      --seeds 734000-734063 --policy checkpoints/pac21_sticky_best.pt \
+      --policy-share 0.8 --out data/plans/pac21_sim_dagger
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+
+STATE_KEYS = [
+    "level",
+    "level_substate",
+    "death_flag",
+    "dots_eaten",
+    "dots_remaining",
+    "ghosts_eaten",
+    "lives",
+    "score",
+]
+
+
+def load_random_directions(path: str | Path | None) -> np.ndarray | None:
+    if path is None:
+        return None
+    return np.asarray(np.load(path)).reshape(-1)
+
+
+def record(
+    seed: int,
+    *,
+    board: str,
+    route_dir: str | None,
+    out: str,
+    policy: str | None,
+    policy_share: float,
+    paths: int,
+    retries: int,
+    tiles: int,
+    steps: int,
+    replan: int,
+    route_candidates: int,
+    danger_weight: float,
+    sticky: float,
+    delay: int,
+    max_steps: int,
+    random_directions: np.ndarray | list[int] | None = None,
+    planner: str = "python",
+) -> dict:
+    from killscreen.sim_env import SimPacmanEnv
+
+    if planner == "rust":
+        from killscreen.sim_planner_rust import RustRoutePlanner as PlannerClass
+    else:
+        from killscreen.sim_planner import SimRoutePlanner as PlannerClass
+
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=sticky,
+        start_delay_max_frames=delay,
+        obs_mode="maze_turns",
+        random_directions=random_directions,
+    )
+    obs, info = env.reset(seed=seed)
+    raw_level = int(info["level"])
+    teacher = PlannerClass(
+        env,
+        route_dir,
+        board,
+        seed=seed,
+        paths=paths,
+        retries=retries,
+        tiles=tiles,
+        steps=steps,
+        replan=replan,
+        sticky=sticky,
+        route_candidates=route_candidates,
+        danger_weight=danger_weight,
+    )
+    model = None
+    if policy is not None:
+        import torch
+
+        from killscreen.ppo import greedy_action, load_checkpoint
+
+        torch.set_num_threads(1)
+        model, meta = load_checkpoint(policy)
+        if meta["obs_mode"] != "maze_turns":
+            raise ValueError(f"{policy} plays from {meta['obs_mode']}, not maze_turns")
+    turns = np.random.default_rng([seed, 1])
+    names = env.game.action_names()
+    seen, actions, held, scores, states, played = [], [], [], [], [], []
+    began = time.perf_counter()
+    cleared = False
+    policy_turns = 0
+    for _ in range(max_steps):
+        state = env.last_state
+        live = state["level_substate"] == 3 and not state["death_flag"]
+        if live:
+            wanted = teacher.choose(int(env._last_action))
+            worth = teacher.scores or {}
+            use_policy = model is not None and turns.random() < policy_share
+            action = int(greedy_action(model, obs)) if use_policy else int(wanted)
+            played.append(int(use_policy))
+            policy_turns += int(use_policy)
+        else:
+            teacher.forget()
+            wanted = 0
+            worth = {}
+            action = 0
+            played.append(0)
+        seen.append(np.asarray(obs, dtype=np.float32))
+        actions.append(int(wanted))
+        held.append(int(env._last_action))
+        scores.append([worth.get(name, np.nan) for name in names])
+        states.append([int(state[k]) for k in STATE_KEYS])
+        obs, _, term, trunc, info = env.step(action)
+        if int(info["level"]) > raw_level:
+            cleared = True
+            break
+        if term or trunc:
+            break
+    final = env.last_state
+    states.append([int(final[k]) for k in STATE_KEYS])
+    seconds = time.perf_counter() - began
+    env.close()
+    folder = Path(out) / str(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = {
+        "actions": np.array(actions, dtype=np.int64),
+        "scores": np.array(scores, dtype=np.float32),
+        "states": np.array(states, dtype=np.int64),
+        "keys": np.array(STATE_KEYS),
+        "held": np.array(held, dtype=np.int64),
+        "maze_turns": np.array(seen, dtype=np.float32),
+        "policy_played": np.array(played, dtype=np.int8),
+    }
+    for name, values in rows.items():
+        np.save(folder / f"{name}.npy", values)
+    return {
+        "seed": seed,
+        "cleared": cleared,
+        "steps": len(actions),
+        "policy_turns": policy_turns,
+        "seconds": round(seconds, 1),
+        "lives": int(info.get("lives", 0)),
+        "score": int(info.get("score", 0)),
+        "route_hits": teacher.route_hits,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seeds", required=True, help="first-last")
+    parser.add_argument("--board", default="data/sim/board_l21.json")
+    parser.add_argument(
+        "--random-directions",
+        type=Path,
+        default=None,
+        help="runtime frightened-ghost direction table (.npy); never committed",
+    )
+    parser.add_argument("--route-dir", default="data/plans/routes_frames_plus/L21")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--planner", choices=("python", "rust"), default="python")
+    parser.add_argument("--policy", default=None)
+    parser.add_argument("--policy-share", type=float, default=0.8)
+    parser.add_argument("--paths", type=int, default=None)
+    parser.add_argument("--retries", type=int, default=None)
+    parser.add_argument("--tiles", type=int, default=None)
+    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--replan", type=int, default=1)
+    parser.add_argument("--route-candidates", type=int, default=3)
+    parser.add_argument("--danger-weight", type=float, default=0.0)
+    parser.add_argument("--sticky", type=float, default=0.25)
+    parser.add_argument("--delay", type=int, default=30)
+    parser.add_argument("--max-steps", type=int, default=5000)
+    parser.add_argument("--workers", type=int, default=8)
+    args = parser.parse_args()
+    if not 0.0 <= args.policy_share <= 1.0:
+        parser.error("--policy-share must be in [0, 1]")
+    defaults = (
+        {"paths": 24, "retries": 4, "tiles": 72, "steps": 96}
+        if args.planner == "rust"
+        else {"paths": 16, "retries": 3, "tiles": 48, "steps": 64}
+    )
+    for name, value in defaults.items():
+        if getattr(args, name) is None:
+            setattr(args, name, value)
+    first, last = map(int, args.seeds.split("-"))
+    work = {
+        "board": args.board,
+        "route_dir": args.route_dir,
+        "out": args.out,
+        "policy": args.policy,
+        "policy_share": args.policy_share,
+        "paths": args.paths,
+        "retries": args.retries,
+        "tiles": args.tiles,
+        "steps": args.steps,
+        "replan": args.replan,
+        "route_candidates": args.route_candidates,
+        "danger_weight": args.danger_weight,
+        "sticky": args.sticky,
+        "delay": args.delay,
+        "max_steps": args.max_steps,
+        "random_directions": load_random_directions(args.random_directions),
+        "planner": args.planner,
+    }
+    results = []
+    with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
+        jobs = {pool.submit(record, seed, **work): seed for seed in range(first, last + 1)}
+        for done in as_completed(jobs):
+            failed = done.exception()
+            row = {"seed": jobs[done], "error": repr(failed)} if failed else done.result()
+            results.append(row)
+            print(json.dumps(row), flush=True)
+    errors = [row for row in results if "error" in row]
+    if errors:
+        raise SystemExit(f"{len(errors)} games failed")
+    print(
+        json.dumps(
+            {
+                "games": len(results),
+                "cleared": sum(int(row["cleared"]) for row in results),
+                "mean_steps": round(sum(row["steps"] for row in results) / len(results), 1),
+            }
+        ),
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

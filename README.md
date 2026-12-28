@@ -98,6 +98,15 @@ random delay, so an agent cannot just memorize one sequence.
 [Architecture](docs/architecture.md) has a diagram, the reasons for these settings and speed
 measurements.
 
+## Headless Pac-Man simulator
+
+`sim/` is a clean-room Rust rules engine for Pac-Man with PyO3 bindings, a CLI and a
+Gymnasium environment. It runs without MAME for faster training and planner rollouts, and is
+validated against recorded MAME traces, routes and closed-loop planner runs. Real boards,
+routes and traces are loaded at runtime from gitignored `data/`; nothing derived from the real
+maze is committed. See [Headless simulator](docs/simulator.md) for build steps, runtime data,
+planners, training scripts and validation results.
+
 ## Adding a new game
 
 1. Find the memory addresses for the score, lives, level and enemies, and check each one against live play.
@@ -118,6 +127,8 @@ The full list is in [Known limitations](docs/limitations.md).
 
 ## More
 
+- [Headless Pac-Man simulator](docs/simulator.md): clean-room Rust rules engine, planners and
+  simulator training.
 - [Text observation and LLM distillation](docs/distillation.md): teaching a small language model to play
   Pac-Man.
 - [Gate reports](reports/): comparisons of new agents with the champion.

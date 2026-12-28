@@ -1,0 +1,23 @@
+{
+  "width": 5,
+  "height": 4,
+  "tiles": [
+    "wall", "wall", "wall", "wall", "wall",
+    "wall", "dot", "floor", "energizer", "wall",
+    "wall", "floor", "door", "house", "wall",
+    "wall", "wall", "wall", "wall", "wall"
+  ],
+  "tile_x_offset": 0,
+  "tile_y_offset": 0,
+  "pacman_start": [12, 12],
+  "ghost_starts": [[28, 12], [20, 12], [28, 20], [12, 20]],
+  "ghost_house": {
+    "door": [2, 2],
+    "exit": [2, 1],
+    "min": [1, 2],
+    "max": [3, 2]
+  },
+  "tunnel": null,
+  "no_up_tiles": [[1, 1]],
+  "scatter_targets": [[-3, -3], [20, -3], [20, 20], [-3, 20]]
+}

@@ -1,0 +1,212 @@
+# Headless Pac-Man simulator
+
+`sim/` is a clean-room Rust rules engine for Pac-Man, with PyO3 Python bindings
+(`killscreen_sim`) and a command line tool. It runs the game without MAME, so
+training and planner rollouts are much faster than the emulator, and it is used
+to study recovery and planning on level 21 and later boards.
+
+The simulator is a research tool, not a playable clone. Read
+[`sim/CLEAN_ROOM.md`](../sim/CLEAN_ROOM.md) first: it is an independent
+reimplementation and ships no ROM code, artwork, audio, real maze data, save
+states or input recordings.
+
+## Clean-room rules
+
+- All Rust code is written fresh, not copied from ROM disassembly or from the
+  repository's Python views.
+- Real boards, states, traces, routes and the runtime frightened-turn table are
+  loaded at runtime from the user's own MAME session. They live under gitignored
+  `data/` or a temporary directory and are never committed.
+- Committed tests and fixtures use small made-up synthetic boards only.
+- The engine is headless: no renderer, audio, sprites, title screen or ROM
+  assets.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `sim/core/` | Board data, state, Pac-Man and ghost rules, level parameters, fruit, death and level-clear timing, sprite registers |
+| `sim/search/` | Rust rollout search used by the accelerated planner |
+| `sim/py/` | PyO3 extension `killscreen_sim` built with maturin |
+| `sim/cli/` | `killscreen-sim` command line tool |
+| `sim/validation/` | Python harness that compares the engine against MAME, plus trace and route generators |
+| `src/killscreen/sim_env.py` | `SimPacmanEnv`, a Gymnasium env with the same maze observations and info fields as `KillscreenEnv` |
+| `src/killscreen/sim_lives.py` | `SimPacmanLives`, the near-death reward wrapper for the simulator |
+| `src/killscreen/sim_planner.py` | `SimRoutePlanner`, a route-guided recovery planner in Python |
+| `src/killscreen/sim_planner_rust.py` | `RustRoutePlanner`, the same planner with candidates scored by the Rust rollout engine |
+| `src/killscreen/sim_fullgame.py` | Multi-level planner harness, including level chains |
+
+See [`sim/README.md`](../sim/README.md), [`sim/py/README.md`](../sim/py/README.md)
+and [`sim/validation/README.md`](../sim/validation/README.md) for the detailed
+APIs and validation commands.
+
+## Build and test
+
+Requirements: Rust (stable), Python 3.12, maturin, and the main Python
+environment. From the repository root:
+
+```sh
+cargo test --manifest-path sim/Cargo.toml --workspace
+cd sim/py && ../../.venv/bin/maturin develop
+cd ../..
+PYTHONPATH=src .venv/bin/python -m pytest sim/py/tests sim/validation -q
+```
+
+The Rust workspace also has a CLI:
+
+```sh
+cargo run -p killscreen-sim-cli -- --help
+```
+
+CI runs `cargo test --workspace`, builds the Python extension, and then runs the
+normal pytest suite. The Python tests that import `killscreen_sim` skip when the
+extension is not installed.
+
+## Runtime data
+
+Nothing derived from a real board is committed. The validation harness extracts
+what it needs from a live MAME session into gitignored `data/` or `/tmp`:
+
+```sh
+# Board JSON from a live level 21 MAME session (needs ROMs and PYTHONPATH=src)
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src .venv/bin/python \
+  sim/validation/validate.py extract --out data/sim/board_l21.json
+
+# Per-level route folders for levels 1 to 20 (used by the planner)
+PYTHONPATH=src .venv/bin/python sim/validation/generate_sim_routes.py \
+  --board data/sim/board_l21.json --routes data/routes \
+  --out-root data/plans/sim_routes --random-directions /tmp/rng_cand.npy
+
+# Record per-frame traces from MAME for comparison
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src .venv/bin/python \
+  sim/validation/record_traces.py route --level L --route data/routes/L21.npy \
+  --out data/sim/traces/route_L21.npz
+```
+
+The runtime frightened-turn candidate table is required for exact frightened
+turns and is never committed. Pass it with `--random-directions`; the
+simulator falls back to a deterministic synthetic choice when it is omitted.
+For level 21 and above, route folders come from the recorded level-21 route
+(`data/plans/routes_frames_plus/L21`); levels 1 to 20 use the generated
+`data/plans/sim_routes/L{level}` folders.
+
+## Python environment
+
+`SimPacmanEnv` loads a board JSON at runtime and accepts the same maze
+observations (`maze`, `maze_ahead`, `maze_turns`) and info fields as
+`KillscreenEnv`. It supports sticky actions, the randomized start delay,
+frame skip, practice starts, and the same `save_state` / `load_state` hooks as
+the MAME bridge. Simulator states are JSON files under a session temp directory,
+never in the repository.
+
+```python
+from killscreen.sim_env import SimPacmanEnv
+
+env = SimPacmanEnv(
+    "data/sim/board_l21.json",
+    level=21,
+    sticky_action_prob=0.25,
+    start_delay_max_frames=30,
+    obs_mode="maze_turns",
+    random_directions="/tmp/rng_cand.npy",
+)
+obs, info = env.reset(seed=720000)
+```
+
+The simulator stops after a level clear celebration instead of starting the
+next board. `SimPacmanLives` therefore ends an episode when the level clears;
+`killscreen.sim_fullgame` switches route folders and levels to play chains of
+boards.
+
+## Planners
+
+`SimRoutePlanner` follows a recorded route as a strong candidate, generates
+dot-seeking alternatives, and scores them with Monte Carlo rollouts that model
+sticky actions. `RustRoutePlanner` moves candidate scoring into the Rust
+rollout engine and adds shared random masks, extra trials for danger states,
+and endgame rechecks. Both take runtime board and route paths.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m killscreen.sim_planner \
+  --board data/sim/board_l21.json \
+  --route-dir data/plans/routes_frames_plus/L21 \
+  --seeds 720000-720004 --level 21 --obs-mode maze_turns
+
+PYTHONPATH=src .venv/bin/python -m killscreen.sim_planner_rust \
+  --board data/sim/board_l21.json \
+  --route-dir data/plans/routes_frames_plus/L21 \
+  --seeds 720000-720004 --level 21 --obs-mode maze_turns
+
+PYTHONPATH=src .venv/bin/python -m killscreen.sim_fullgame \
+  --board data/sim/board_l21.json \
+  --routes-root data/plans/sim_routes \
+  --l21-route-dir data/plans/routes_frames_plus/L21 \
+  --planner rust --levels 1,2,5,10,15,20,21 --seeds 720000-720004 \
+  --workers 5 --random-directions /tmp/rng_cand.npy
+```
+
+`sim_fullgame.py` also supports chains with `--chain-start-level` and
+`--chain-stop-level`, which keeps one game alive across level transitions.
+
+## Training and evaluation scripts
+
+All scripts take runtime board, route and random-direction paths as arguments;
+outputs go under gitignored `runs/` or `data/`.
+
+- `scripts/train_sim_ppo.py`: PPO against `SimPacmanEnv` with near-death starts
+  and `SimPacmanLives`. Checkpoints use the same metadata as MAME-trained Pac-Man
+  checkpoints and work with `load_checkpoint` and `eval_sim_levels.py`.
+  Supports `--levels` with optional `--level-weights` for mixed-level training.
+- `scripts/record_sim_dagger.py`: record simulator games with planner labels for
+  DAgger or correction training. `--policy-share` sets the share of turns played
+  by a policy, `--planner rust` selects the Rust planner, and saved actions are
+  always the planner's labels.
+- `scripts/train_sim_dagger.py`: fine-tune a policy on recorded DAgger folders.
+  `--mask` selects rows by agreement, policy play, or proximity to a lost life;
+  `--kl-coef` regularizes toward the base policy.
+- `scripts/eval_sim_levels.py`: evaluate a checkpoint on one or more levels in
+  the simulator, reporting clear rate and lives lost.
+- `scripts/eval_mame_levels.py`: the same evaluation in MAME, used for per-seed
+  comparison.
+- `scripts/compare_sim_mame.py`: compare simulator and MAME evaluation JSON files
+  per seed on cleared, steps and lives lost.
+
+Example mixed-level PPO run:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/train_sim_ppo.py \
+  --board data/sim/board_l21.json --random-directions /tmp/rng_cand.npy \
+  --resume checkpoints/pac21_sticky_best.pt --levels 1-20 \
+  --sticky-action-prob 0.25 --near-deaths 0.95 --life-loss-ends-return \
+  --num-envs 4 --total-timesteps 500000 --out-dir runs/sim_l1_20
+```
+
+## Validation
+
+`sim/validation/validate.py` replays recorded routes, frame traces and step
+traces against the simulator; `validate_fullgame.py` replays the deterministic
+route through the kill screen; `validate_planner_mame.py` runs the Rust planner
+closed-loop against live MAME and reports per-level state match rates. Results
+from the December 27 to 28 validation runs:
+
+- Full-game deterministic route: reaches level 256 (raw 255, kill screen live),
+  0 deaths, 4 lives, score 668,800, matching MAME on all compared fields.
+- All 21 route traces (levels 1 to 21), fruit, death and random traces match
+  100% on all 43 fields. All 21 level-21 policy traces match 100%; 100/100
+  level-21 policy seeds match MAME on clears, steps and score, and 30 lower-level
+  policy seeds match per seed with the runtime frightened-turn table.
+- Closed-loop Rust planner against MAME: 35/35 clears across levels 1, 2, 5, 10,
+  15, 20 and 21. A chain from level 20 through 22 matched 17,778/17,778 states
+  (level 20 5/5, level 21 4/5, level 22 4/4 reached). A chain from level 1
+  through 10 cleared 20/20 levels in two seeds; all mismatches were in
+  intermission substates and live play resynchronized at the next level.
+- Rust planner in the simulator at level 21: 100/100 clears, 79/100 with zero
+  deaths, 0.22 lives lost per board.
+- Learned policy at level 21 remains 35/100 clears with 2.61 lives lost. A
+  mixed-level checkpoint improves lower levels but regresses level 21.
+
+Remaining gaps: intermission cutscene actor positions and timers are not
+frame-exact (live play and level transitions match); MAME continues
+attract-mode animation after game over while the simulator stops at the final
+game state; exact frightened turns need the runtime candidate table; and the
+simulator stops after a level clear instead of starting the next board.

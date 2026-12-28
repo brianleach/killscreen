@@ -1,0 +1,327 @@
+use killscreen_sim_core::{Action, Board, Sim, StartState, State};
+use killscreen_sim_search::{
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, plan, plan_expectimax,
+    rollout_action_sequence, rollout_tile_path, CandidateScore, ExpectimaxConfig, RolloutConfig,
+    SearchConfig,
+};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+use pyo3::IntoPyObjectExt;
+
+fn value_error(message: String) -> PyErr {
+    PyValueError::new_err(message)
+}
+
+fn json_to_py(py: Python<'_>, value: &serde_json::Value) -> PyResult<Py<PyAny>> {
+    use serde_json::Value;
+    match value {
+        Value::Null => Ok(py.None()),
+        Value::Bool(b) => b.into_py_any(py),
+        Value::Number(n) => {
+            if let Some(u) = n.as_u64() {
+                u.into_py_any(py)
+            } else if let Some(i) = n.as_i64() {
+                i.into_py_any(py)
+            } else if let Some(f) = n.as_f64() {
+                f.into_py_any(py)
+            } else {
+                Err(value_error(format!("unsupported number: {n}")))
+            }
+        }
+        Value::String(s) => s.as_str().into_py_any(py),
+        Value::Array(items) => {
+            let list = PyList::empty(py);
+            for item in items {
+                list.append(json_to_py(py, item)?)?;
+            }
+            Ok(list.into_any().unbind())
+        }
+        Value::Object(map) => {
+            let dict = PyDict::new(py);
+            for (key, item) in map {
+                dict.set_item(key, json_to_py(py, item)?)?;
+            }
+            Ok(dict.into_any().unbind())
+        }
+    }
+}
+
+fn parse_config(config_json: Option<&str>) -> PyResult<RolloutConfig> {
+    match config_json {
+        Some(text) if !text.trim().is_empty() => {
+            serde_json::from_str(text).map_err(|e| value_error(format!("invalid config: {e}")))
+        }
+        _ => Ok(RolloutConfig::default()),
+    }
+}
+
+fn scores_to_py(
+    py: Python<'_>,
+    scores: &[CandidateScore],
+    risk_weight: f64,
+) -> PyResult<Py<PyAny>> {
+    let best = best_candidate(scores, risk_weight);
+    let value = serde_json::json!({
+        "scores": scores,
+        "best": best,
+    });
+    json_to_py(py, &value)
+}
+
+fn outcome_to_py(
+    py: Python<'_>,
+    outcome: &killscreen_sim_search::RolloutOutcome,
+) -> PyResult<Py<PyAny>> {
+    let value = serde_json::to_value(outcome).map_err(|e| value_error(e.to_string()))?;
+    json_to_py(py, &value)
+}
+
+/// Clean-room Pac-Man rules engine. A `PySim` owns a board and a plain-data state, so
+/// `clone()` is a save state.
+#[pyclass]
+struct PySim {
+    inner: Sim,
+}
+
+#[pymethods]
+impl PySim {
+    /// Build a fresh game on `board_json` at `level` (display level 1..=256).
+    #[new]
+    fn new(board_json: &str, level: u8) -> PyResult<Self> {
+        let board = Board::from_json(board_json).map_err(value_error)?;
+        let inner = Sim::new(board, level).map_err(value_error)?;
+        Ok(Self { inner })
+    }
+
+    /// Build a fresh game from a frame-0 snapshot JSON (used for routes that start
+    /// one boot frame after the normal starts).
+    #[staticmethod]
+    fn new_with_start(board_json: &str, level: u8, start_json: &str) -> PyResult<Self> {
+        let board = Board::from_json(board_json).map_err(value_error)?;
+        let start: StartState =
+            serde_json::from_str(start_json).map_err(|e| value_error(e.to_string()))?;
+        let inner = Sim::new_with_start(board, level, start).map_err(value_error)?;
+        Ok(Self { inner })
+    }
+
+    /// Restore a sim from a board JSON and a state JSON produced by `state_json()`.
+    #[staticmethod]
+    fn from_json(board_json: &str, state_json: &str) -> PyResult<Self> {
+        let inner = Sim::from_json(board_json, state_json).map_err(value_error)?;
+        Ok(Self { inner })
+    }
+
+    /// Return an independent copy of this sim (a save state).
+    #[pyo3(name = "clone")]
+    fn clone_sim(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+
+    fn __copy__(&self) -> Self {
+        self.clone_sim()
+    }
+
+    /// The board this sim was built with, as JSON.
+    fn board_json(&self) -> PyResult<String> {
+        self.inner.board.to_json().map_err(value_error)
+    }
+
+    /// The current state as JSON.
+    fn state_json(&self) -> PyResult<String> {
+        self.inner.to_state_json().map_err(value_error)
+    }
+
+    /// The current state as a Python dict (same fields as `state_json()`).
+    fn state(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let value: serde_json::Value =
+            serde_json::from_str(&self.inner.to_state_json().map_err(value_error)?)
+                .map_err(|e| value_error(e.to_string()))?;
+        json_to_py(py, &value)
+    }
+
+    /// Hold `action` (0 noop, 1 up, 2 down, 3 left, 4 right) for `frames` frames.
+    /// Returns the step result as JSON: `{"events": [...], "done": bool}`.
+    fn step(&mut self, action: u8, frames: u8) -> PyResult<String> {
+        let action =
+            Action::from_u8(action).ok_or_else(|| PyValueError::new_err("action must be 0..=4"))?;
+        let result = self.inner.step(action, frames);
+        serde_json::to_string(&result).map_err(|e| value_error(e.to_string()))
+    }
+
+    /// Plan an action sequence over `horizon_frames` with `beam_width` and `action_frames`
+    /// per decision. Returns the action bytes as a JSON list.
+    fn plan(&self, horizon_frames: u32, beam_width: usize, action_frames: u8) -> PyResult<String> {
+        let config = SearchConfig {
+            horizon_frames,
+            beam_width,
+            action_frames,
+            ..SearchConfig::default()
+        };
+        let actions = plan(&self.inner.board, &self.inner.state, &config);
+        let values: Vec<u8> = actions.into_iter().map(Action::as_u8).collect();
+        serde_json::to_string(&values).map_err(|e| value_error(e.to_string()))
+    }
+
+    /// Choose an action with one-step expectimax and beam-search continuation values.
+    /// Returns JSON `{"action": u8, "values": [f64; 5], "q_values": [f64; 5]}`.
+    #[pyo3(signature = (config_json=None))]
+    fn plan_expectimax(&self, config_json: Option<&str>) -> PyResult<String> {
+        let config: ExpectimaxConfig = match config_json {
+            Some(text) if !text.trim().is_empty() => serde_json::from_str(text)
+                .map_err(|e| value_error(format!("invalid expectimax config: {e}")))?,
+            _ => ExpectimaxConfig::default(),
+        };
+        let choice = plan_expectimax(&self.inner.board, &self.inner.state, &config);
+        serde_json::to_string(&choice).map_err(|e| value_error(e.to_string()))
+    }
+
+    /// Evaluate tile-path candidates from this sim's current state. Returns a dict with
+    /// `scores` (one entry per candidate) and `best` (index of the best aggregate score).
+    #[pyo3(signature = (candidates, config_json=None))]
+    fn evaluate_paths(
+        &self,
+        py: Python<'_>,
+        candidates: Vec<Vec<u16>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let scores =
+            evaluate_tile_candidates(&self.inner.board, &self.inner.state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    /// Evaluate held-action-sequence candidates from this sim's current state.
+    #[pyo3(signature = (candidates, config_json=None))]
+    fn evaluate_actions(
+        &self,
+        py: Python<'_>,
+        candidates: Vec<Vec<u8>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let scores =
+            evaluate_action_candidates(&self.inner.board, &self.inner.state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    /// Roll out one tile path once from this sim's current state.
+    #[pyo3(signature = (path, config_json=None))]
+    fn rollout_path(
+        &self,
+        py: Python<'_>,
+        path: Vec<u16>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let outcome = rollout_tile_path(&self.inner.board, &self.inner.state, &path, &config, None);
+        outcome_to_py(py, &outcome)
+    }
+
+    /// Roll out one held-action sequence once from this sim's current state.
+    #[pyo3(signature = (actions, config_json=None))]
+    fn rollout_actions(
+        &self,
+        py: Python<'_>,
+        actions: Vec<u8>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let config = parse_config(config_json)?;
+        let outcome = rollout_action_sequence(
+            &self.inner.board,
+            &self.inner.state,
+            &actions,
+            &config,
+            None,
+        );
+        outcome_to_py(py, &outcome)
+    }
+}
+
+/// Standalone rollout/search engine that holds a board and evaluates candidates from state JSON.
+#[pyclass]
+struct PyRolloutEngine {
+    board: Board,
+}
+
+#[pymethods]
+impl PyRolloutEngine {
+    #[new]
+    fn new(board_json: &str) -> PyResult<Self> {
+        let board = Board::from_json(board_json).map_err(value_error)?;
+        Ok(Self { board })
+    }
+
+    fn board_json(&self) -> PyResult<String> {
+        self.board.to_json().map_err(value_error)
+    }
+
+    #[pyo3(signature = (state_json, candidates, config_json=None))]
+    fn evaluate_paths(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        candidates: Vec<Vec<u16>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let scores = evaluate_tile_candidates(&self.board, &state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    #[pyo3(signature = (state_json, candidates, config_json=None))]
+    fn evaluate_actions(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        candidates: Vec<Vec<u8>>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let scores = evaluate_action_candidates(&self.board, &state, &candidates, &config);
+        scores_to_py(py, &scores, config.risk_weight)
+    }
+
+    #[pyo3(signature = (state_json, path, config_json=None))]
+    fn rollout_path(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        path: Vec<u16>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let outcome = rollout_tile_path(&self.board, &state, &path, &config, None);
+        outcome_to_py(py, &outcome)
+    }
+
+    #[pyo3(signature = (state_json, actions, config_json=None))]
+    fn rollout_actions(
+        &self,
+        py: Python<'_>,
+        state_json: &str,
+        actions: Vec<u8>,
+        config_json: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let state: State =
+            serde_json::from_str(state_json).map_err(|e| value_error(e.to_string()))?;
+        let config = parse_config(config_json)?;
+        let outcome = rollout_action_sequence(&self.board, &state, &actions, &config, None);
+        outcome_to_py(py, &outcome)
+    }
+}
+
+#[pymodule]
+fn killscreen_sim(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PySim>()?;
+    module.add_class::<PyRolloutEngine>()?;
+    Ok(())
+}
