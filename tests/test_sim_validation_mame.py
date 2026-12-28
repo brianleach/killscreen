@@ -183,6 +183,13 @@ def test_closed_loop_matches_sticky_mame_and_switches_routes(tmp_path: Path) -> 
     assert result["exact_state_rate"] == 1.0
     assert result["mismatched_steps"] == 0
     assert result["first_mismatch"] is None
+    assert all(row["exact_state_rate"] == 1.0 for row in result["levels"])
+    assert all(row["mismatched_steps"] == 0 for row in result["levels"])
+    assert all(row["mismatch_substates"] == {} for row in result["levels"])
+    assert sum(row["states_compared"] for row in result["levels"]) == result[
+        "states_compared"
+    ]
+    assert sum(row["exact_states"] for row in result["levels"]) == result["exact_states"]
     assert result["transitions"][0] == {
         "from_level": 1,
         "to_level": 2,
@@ -249,3 +256,8 @@ def test_closed_loop_records_first_mismatch_and_stops(tmp_path: Path) -> None:
         "sim": diff["sim"],
     }
     assert result["levels"][-1]["cleared"] is False
+    assert result["levels"][-1]["states_compared"] == 2
+    assert result["levels"][-1]["exact_states"] == 1
+    assert result["levels"][-1]["exact_state_rate"] == 0.5
+    assert result["levels"][-1]["mismatched_steps"] == 1
+    assert result["levels"][-1]["mismatch_substates"] == {"3": 1}

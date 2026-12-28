@@ -171,6 +171,14 @@ def play_closed_loop(
     first_mismatch: dict[str, Any] | None = None
     if initial_diffs:
         first_mismatch = {"step": 0, "phase": "initial", "fields": initial_diffs}
+    states_compared_total = 1
+    exact_states_total = int(initial_match)
+    level_start_states = 0
+    level_start_exact = 0
+    level_mismatched_steps = 0
+    level_mismatch_substates: dict[int, int] = {}
+    if initial_diffs:
+        level_mismatch_substates[int(mirror.last_state.get("level_substate", -1))] = 1
 
     current_level = int(start_level)
     current_route = route_dir_for(current_level)
@@ -203,12 +211,18 @@ def play_closed_loop(
             mirror.step(held_action)
             total_steps += 1
             steps_compared += 1
+            states_compared_total += 1
             diffs = _compare_state(
                 total_steps, mame.last_state, mirror.last_state, fields, field_stats
             )
             if diffs:
                 mismatched_steps += 1
+                level_mismatched_steps += 1
                 mismatch_count += len(diffs)
+                substate = int(mirror.last_state.get("level_substate", -1))
+                level_mismatch_substates[substate] = (
+                    level_mismatch_substates.get(substate, 0) + 1
+                )
                 if first_mismatch is None:
                     first_mismatch = {
                         "step": total_steps,
@@ -219,6 +233,7 @@ def play_closed_loop(
                     }
             else:
                 exact_steps += 1
+                exact_states_total += 1
             lives = int(mame.last_state.get("lives", 0))
             if lives < previous_lives:
                 deaths += previous_lives - lives
@@ -230,6 +245,8 @@ def play_closed_loop(
             nxt = displayed_level(info)
             if nxt > current_level:
                 now = time.perf_counter()
+                level_states = states_compared_total - level_start_states
+                level_exact = exact_states_total - level_start_exact
                 level_records.append(
                     {
                         "level": current_level,
@@ -241,8 +258,22 @@ def play_closed_loop(
                         "seconds": round(now - level_started, 3),
                         "score": int(mame.last_state.get("score", 0)),
                         "lives_left": lives,
+                        "states_compared": level_states,
+                        "exact_states": level_exact,
+                        "exact_state_rate": round(level_exact / level_states, 6)
+                        if level_states
+                        else 0.0,
+                        "mismatched_steps": level_mismatched_steps,
+                        "mismatch_substates": {
+                            str(key): value
+                            for key, value in sorted(level_mismatch_substates.items())
+                        },
                     }
                 )
+                level_start_states = states_compared_total
+                level_start_exact = exact_states_total
+                level_mismatched_steps = 0
+                level_mismatch_substates = {}
                 next_route = route_dir_for(nxt)
                 transitions.append(
                     {
@@ -276,6 +307,8 @@ def play_closed_loop(
             stop_level is None or level_records[-1]["level"] >= stop_level
         )
         if not completed:
+            level_states = states_compared_total - level_start_states
+            level_exact = exact_states_total - level_start_exact
             level_records.append(
                 {
                     "level": current_level,
@@ -287,10 +320,20 @@ def play_closed_loop(
                     "seconds": round(now - level_started, 3),
                     "score": int(mame.last_state.get("score", 0)),
                     "lives_left": int(mame.last_state.get("lives", 0)),
+                    "states_compared": level_states,
+                    "exact_states": level_exact,
+                    "exact_state_rate": round(level_exact / level_states, 6)
+                    if level_states
+                    else 0.0,
+                    "mismatched_steps": level_mismatched_steps,
+                    "mismatch_substates": {
+                        str(key): value
+                        for key, value in sorted(level_mismatch_substates.items())
+                    },
                 }
             )
-        states_compared = steps_compared + 1
-        exact_states = exact_steps + int(initial_match)
+        states_compared = states_compared_total
+        exact_states = exact_states_total
         for stats in field_stats.values():
             stats["rate"] = stats["matches"] / stats["total"] if stats["total"] else 0.0
         return {

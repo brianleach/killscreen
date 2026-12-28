@@ -594,3 +594,87 @@ PYTHONPATH=/tmp/fullgame_mod:src /path/to/killscreen/.venv/bin/python -m pytest 
 ruff check sim/validation tests/test_sim_*.py scripts/eval_sim_levels.py
 # All checks passed
 ```
+
+## MAME closed-loop Rust planner chain from level 1 (Dec 28, 2026)
+
+Added per-level state-match accounting to `validate_planner_mame.py`:
+`play_closed_loop` now reports `states_compared`, `exact_states`,
+`exact_state_rate`, `mismatched_steps` and `mismatch_substates` in each level record,
+so a chain run shows live-play and intermission match rates separately. Synthetic tests
+cover the exact-match sum invariants and an incomplete level after a stopped mismatch.
+
+Command (runtime reports stay under gitignored `data/sim/`):
+
+```bash
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=/tmp/fullgame_mod:src \
+  /path/to/killscreen/.venv/bin/python sim/validation/validate_planner_mame.py \
+  --board /path/to/killscreen/data/sim/board_l21.json \
+  --routes-root /path/to/killscreen/data/plans/sim_routes \
+  --l21-route-dir /path/to/killscreen/data/plans/routes_frames_plus/L21 \
+  --chain-start-level 1 --chain-stop-level 10 --seeds 720000-720001 \
+  --sticky 0.25 --start-delay-max-frames 30 --frame-skip 4 --max-steps 12000 \
+  --random-directions /tmp/rng_cand.npy --continue-on-mismatch \
+  --json-out data/sim/mame_planner_chain_1_10_720000_720001.json
+```
+
+The isolated wheel was rebuilt from commit `41c15cd` with
+`maturin build --release --interpreter /path/to/killscreen/.venv/bin/python
+--out /tmp/fullgame_wheel`, then unpacked to `/tmp/fullgame_mod`.
+
+### Results
+
+Wall time for the two-seed chain was 7:05.57 (425.6 s total; 184.955 s for seed 720000
+and 238.885 s for seed 720001). Both seeds cleared levels 1 through 10 (20/20 levels),
+with 3 lives lost in total and 22,806 steps. Across both seeds 21,806 of 22,808 states
+matched MAME exactly (95.61%).
+
+Seed 720000 (delay 3): 10/10 cleared, 0 lives lost, 11,640 steps, 11,141/11,641 exact
+states (95.7048%), 500 mismatched steps, first mismatch at step 1998.
+
+| Level | Cleared | Lives lost | Steps | Exact/compared | Rate | Mismatch substates |
+|---|---|---|---|---|---|---|
+| 1 | yes | 0 | 925 | 926/926 | 100% | none |
+| 2 | yes | 0 | 1231 | 1072/1231 | 87.0837% | 32:152, 33:6, 35:1 |
+| 3 | yes | 0 | 1004 | 975/1004 | 97.1116% | 36:29 |
+| 4 | yes | 0 | 1001 | 1001/1001 | 100% | none |
+| 5 | yes | 0 | 1203 | 1079/1203 | 89.6924% | 32:122, 34:1, 36:1 |
+| 6 | yes | 0 | 1054 | 1026/1054 | 97.3435% | 36:28 |
+| 7 | yes | 0 | 881 | 881/881 | 100% | none |
+| 8 | yes | 0 | 1875 | 1875/1875 | 100% | none |
+| 9 | yes | 0 | 1637 | 1506/1637 | 91.9976% | 32:123, 33:7, 35:1 |
+| 10 | yes | 0 | 829 | 800/829 | 96.5018% | 36:29 |
+
+Seed 720001 (delay 20): 10/10 cleared, 3 lives lost (1 on level 3, 1 on level 7, 1 on
+level 10), 11,166 steps, 10,665/11,167 exact states (95.5046%), 502 mismatched steps,
+first mismatch at step 1975.
+
+| Level | Cleared | Lives lost | Steps | Exact/compared | Rate | Mismatch substates |
+|---|---|---|---|---|---|---|
+| 1 | yes | 0 | 1057 | 1058/1058 | 100% | none |
+| 2 | yes | 0 | 1077 | 917/1077 | 85.1439% | 32:152, 33:7, 36:1 |
+| 3 | yes | 1 | 1158 | 1129/1158 | 97.4957% | 36:29 |
+| 4 | yes | 0 | 1220 | 1220/1220 | 100% | none |
+| 5 | yes | 0 | 1125 | 1001/1125 | 88.9778% | 32:123, 36:1 |
+| 6 | yes | 0 | 931 | 902/931 | 96.8851% | 36:29 |
+| 7 | yes | 1 | 1101 | 1101/1101 | 100% | none |
+| 8 | yes | 0 | 959 | 959/959 | 100% | none |
+| 9 | yes | 0 | 1372 | 1241/1372 | 90.4519% | 32:123, 33:7, 36:1 |
+| 10 | yes | 1 | 1166 | 1137/1166 | 97.5129% | 36:29 |
+
+All divergences were in intermission substates 32, 33, 34, 35 and 36 after levels 2, 5
+and 9; live play resynchronized at the next level and matched MAME 100% on levels 1, 4,
+7 and 8, and outside those substates on every other level. No live-play divergence or
+route-switch failure occurred across the 1 to 2 through 10 to 11 transitions.
+
+### Tests
+
+```bash
+PYTHONPATH=/tmp/fullgame_mod:src /path/to/killscreen/.venv/bin/python -m pytest \
+  tests/test_sim_fullgame.py tests/test_sim_planner_rust.py tests/test_sim_planner.py \
+  tests/test_sim_validation_mame.py tests/test_sim_train.py sim/validation sim/py/tests -q
+# 50 passed
+ruff check sim/validation tests/test_sim_fullgame.py tests/test_sim_planner_rust.py \
+  tests/test_sim_planner.py tests/test_sim_validation_mame.py tests/test_sim_train.py \
+  scripts/eval_sim_levels.py
+# All checks passed
+```
