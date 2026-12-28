@@ -45,6 +45,13 @@ PYTHONPATH=src \
   --board data/sim/board_l21.json \
   --trace /path/to/killscreen/data/sim/policy_720001.npz \
   --level 21 --frames-per-step 4 --start-delay 20
+
+# A 18-frame delayed trace that ends on the last life.
+PYTHONPATH=src \
+/path/to/killscreen/.venv/bin/python sim/validation/validate.py replay-trace \
+  --board data/sim/board_l21.json \
+  --trace /path/to/killscreen/data/sim/policy_720021.npz \
+  --level 21 --frames-per-step 4 --start-delay 18
 ```
 
 `--route-dir` defaults to `data/plans/routes_frames_plus/L21` under `KILLSCREEN_DATA` or the
@@ -129,13 +136,14 @@ is needed.
 
 - `cargo test --manifest-path sim/Cargo.toml --workspace`: 46 passed. Synthetic Rust tests
   cover death animation timing (including the late-slot 7/8-frame phase), delayed life loss at
-  age 220, death substates 4/6/9/10, actor freeze/zeroing/reset, mode-timer-based resume
-  thresholds, game-over on the last life, initial in-house ghost sprites, ghost sprite
+  age 220, death substates 4/6/9/10, game-over substates 6/7, actor freeze/zeroing/reset,
+  mode-timer-based resume thresholds, initial in-house ghost sprites, ghost sprite
   planned-direction preview timing, tunnel speed-pattern priority over a zero-fright slot,
   post-death dot-counter reset at the Clyde threshold, paused death home-timer gating, ghost
   sprite parity clock in substates 4/6, wrap-aware sprite phase and movement direction,
-  mode-phase transition target choice, collision sprite preview direction, dot-release and
-  home-timer Elroy clear timing, and level-clear substates through the next-level reset.
+  mode-phase transition target choice, collision sprite preview direction, deferred Clyde
+  dot release, dot-release and home-timer Elroy clear timing, and level-clear substates
+  through the next-level reset.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -165,6 +173,12 @@ is needed.
   trace, all 43 fields matched every frame. The trace covers a mode-phase transition while
   ghosts are between tile centres, a death collision with a pending planned direction, two
   post-death Elroy activations, and the level-clear transition.
+- Replay against `data/sim/policy_720021.npz` with `replay-trace --start-delay 18`:
+  **1339/1339 states exact (100.00%)**, 1338/1338 steps, all 43 trace fields 100%, first
+  divergence none, no skipped fields. Checked at frame granularity over the full 5,352-frame
+  trace, all 43 fields matched every frame. The trace covers a Clyde dot-counter release on
+  a house-bobbing phase, its deferred house movement and Elroy activation, and the final
+  game-over death substates.
 - Death/life model: collision sets `death_flag` to the caught ghost number (1..4), freezes
   actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 (or 61 when the
   collision happened in the second tick slot) ghosts move to `(0,0)` and `death_flag` steps
@@ -190,14 +204,17 @@ is needed.
   zero-fright slot; ghost target selection uses the next mode phase on the frame of a phase
   change while the reversal request applies at frame end; the collision frame computes ghost
   sprite directions from the planned preview; the post-death global dot counter resets at the
-  Clyde threshold instead of when no ghost is waiting; Elroy suspension clears at different
-  points for a slot-0 dot release, a slot-1 dot release, and a home-timer release; death
-  home-timer increments wait for Pac-Man's eating pause; the death animation 7/8-frame phase
-  depends on whether the collision happened in the second tick slot; the ghost sprite parity
-  clock runs through substates 4 and 6 and stops at 9/10; tunnel wrapping uses the actual
-  wrapped pixel delta for sprite phase and movement direction; and level clear runs through
-  substates 12..36, actor reset, and the next-level dot reset, with the ghost-hide transition
-  aligned to the six-frame cadence at frame mod 6 == 5 after at least 117 frames.
+  Clyde threshold instead of when no ghost is waiting; a Clyde dot-counter release defers its
+  house movement to the end of the release frame, so a same-frame bob still runs, while
+  Elroy suspension clears in house movement even on a no-move phase, at different points for
+  slot-0 dot release, slot-1 dot release, and home-timer release; death home-timer increments
+  wait for Pac-Man's eating pause; the death animation 7/8-frame phase depends on whether the
+  collision happened in the second tick slot; the ghost sprite parity clock runs through
+  substates 4 and 6 and stops at 9/10; tunnel wrapping uses the actual wrapped pixel delta for
+  sprite phase and movement direction; game over uses substates 6 and 7 through age 223 and
+  enters substate 0 with game state 1 at age 341; and level clear runs through substates
+  12..36, actor reset, and the next-level dot reset, with the ghost-hide transition aligned
+  to the six-frame cadence at frame mod 6 == 5 after at least 117 frames.
 - Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
   the recorded trace can still differ in random play; the level-clear transition timing is
   pinned at the level 20 to 21 boundary by the two delayed traces and the level-21 route and

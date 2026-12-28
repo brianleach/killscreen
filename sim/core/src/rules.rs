@@ -19,6 +19,7 @@ pub struct Sim {
     cur_phase: ModePhase,
     force_fright_slot: bool,
     dot_released_clyde_early: bool,
+    pending_dot_release: [bool; 4],
     zero_fright_event: bool,
     ghost_et_arr: [u16; 2],
 }
@@ -518,6 +519,7 @@ impl Sim {
             cur_phase: ModePhase::Scatter,
             force_fright_slot: false,
             dot_released_clyde_early: false,
+            pending_dot_release: [false; 4],
             zero_fright_event: false,
             ghost_et_arr: [0, 0],
         };
@@ -541,6 +543,7 @@ impl Sim {
             cur_phase: ModePhase::Scatter,
             force_fright_slot: false,
             dot_released_clyde_early: false,
+            pending_dot_release: [false; 4],
             zero_fright_event: false,
             ghost_et_arr: [0, 0],
         })
@@ -761,9 +764,13 @@ impl Sim {
                 let g = &self.state.ghosts[index];
                 if g.in_house && g.status == GhostStatus::Alive && !g.released && count >= threshold
                 {
-                    self.begin_leaving_house(index);
-                    if index == 3 && self.cur_slot == 0 {
-                        self.dot_released_clyde_early = true;
+                    if index == 3 {
+                        self.pending_dot_release[index] = true;
+                        if self.cur_slot == 0 {
+                            self.dot_released_clyde_early = true;
+                        }
+                    } else {
+                        self.begin_leaving_house(index);
                     }
                 }
             }
@@ -1523,7 +1530,10 @@ impl Sim {
             if !g.in_house || g.status != GhostStatus::Alive {
                 continue;
             }
-            let raw = g.house_phase as i32 + 8;
+            if index == 3 && g.released && self.state.elroy_suspended && !defer_clyde_clear {
+                self.state.elroy_suspended = false;
+            }
+            let raw = self.state.ghosts[index].house_phase as i32 + 8;
             let m = raw / 16;
             self.state.ghosts[index].house_phase = (raw % 16) as u8;
             if m <= 0 {
@@ -1561,9 +1571,6 @@ impl Sim {
                     g.tile = t;
                 }
             } else {
-                if index == 3 && self.state.elroy_suspended && !defer_clyde_clear {
-                    self.state.elroy_suspended = false;
-                }
                 let gx = self.state.ghosts[index].x;
                 let gy = self.state.ghosts[index].y;
                 if gx as i32 != exit_x {
@@ -2073,6 +2080,32 @@ impl Sim {
     fn step_death(&mut self, action: Action, events: Vec<Event>, prev: &SpritePrev) -> StepResult {
         let age = self.state.death_age.saturating_add(1);
         self.state.death_age = age;
+        if self.state.lives == 0 && age > 220 {
+            match age {
+                221 => {
+                    self.state.level_substate = 6;
+                    self.state.release.died_in_level = true;
+                    self.state.release.global_dot_counter = 0;
+                    self.state.release.pinky_counter = 0;
+                    self.state.release.inky_counter = 0;
+                    self.state.release.clyde_counter = 0;
+                }
+                222 | 223 => {
+                    self.state.level_substate = 7;
+                }
+                341 => {
+                    self.state.level_substate = 0;
+                    self.state.game_state = 1;
+                }
+                _ => {}
+            }
+            self.state.pacman.desired = action.direction();
+            let _ = prev;
+            return StepResult {
+                events,
+                done: self.state.done,
+            };
+        }
         if age <= 220 {
             self.death_increment_timers();
         }
@@ -2172,7 +2205,7 @@ impl Sim {
 
     /// Advance one frame.
     pub fn step_frame_impl(&mut self, action: Action) -> StepResult {
-        if self.state.done && self.state.lives == 0 {
+        if self.state.done && self.state.lives == 0 && self.state.game_state != 3 {
             return StepResult::empty(true);
         }
         let prev = SpritePrev::capture(&self.state);
@@ -2190,6 +2223,7 @@ impl Sim {
         }
         self.zero_fright_event = false;
         self.dot_released_clyde_early = false;
+        self.pending_dot_release = [false; 4];
         self.sync_elroy();
 
         // Frame-start buffered direction handling.
@@ -2440,6 +2474,12 @@ impl Sim {
             }
         }
 
+        for index in 0..4 {
+            if self.pending_dot_release[index] {
+                self.begin_leaving_house(index);
+                self.pending_dot_release[index] = false;
+            }
+        }
         if home_timer_released_clyde || self.dot_released_clyde_early {
             self.state.elroy_suspended = false;
         }
@@ -2484,7 +2524,7 @@ impl Sim {
             let result = self.step_frame_impl(action);
             events.extend(result.events);
             done = result.done;
-            if done && self.state.lives == 0 {
+            if done && self.state.lives == 0 && self.state.game_state != 3 {
                 break;
             }
         }
@@ -2885,6 +2925,13 @@ mod tests {
         assert_eq!(sim.state().lives, 0);
         assert_eq!(sim.state().level_substate, 4);
         assert!(sim.state().done);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state().death_age, 221);
+        assert_eq!(sim.state().level_substate, 6);
+        assert!(sim.state().release.died_in_level);
+        sim.step_frame(Action::Noop);
+        assert_eq!(sim.state().death_age, 222);
+        assert_eq!(sim.state().level_substate, 7);
     }
     #[test]
     fn tunnel_speed_pattern_precedes_zero_fright_slot() {
@@ -3231,7 +3278,8 @@ mod tests {
         g.released = false;
         sim.cur_slot = 0;
         sim.release_dot_event();
-        assert!(sim.state.ghosts[3].released);
+        assert!(sim.pending_dot_release[3]);
+        assert!(!sim.state.ghosts[3].released);
         assert!(sim.dot_released_clyde_early);
 
         let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
@@ -3244,8 +3292,25 @@ mod tests {
         g.released = false;
         sim.cur_slot = 1;
         sim.release_dot_event();
-        assert!(sim.state.ghosts[3].released);
+        assert!(sim.pending_dot_release[3]);
+        assert!(!sim.state.ghosts[3].released);
         assert!(!sim.dot_released_clyde_early);
+
+        let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
+        for g in &mut sim.state.ghosts {
+            g.in_house = false;
+            g.released = true;
+        }
+        sim.state.elroy_suspended = true;
+        let g = &mut sim.state.ghosts[3];
+        g.in_house = true;
+        g.status = GhostStatus::Alive;
+        g.released = true;
+        g.house_phase = 0;
+        g.x = 4;
+        g.y = 4;
+        sim.house_move(false);
+        assert!(!sim.state.elroy_suspended);
 
         let mut sim = Sim::new(floor_board(8, 8), 21).unwrap();
         for g in &mut sim.state.ghosts {
