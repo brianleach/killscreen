@@ -30,3 +30,9 @@ tiles and scatter targets. An optional `random_directions` array can hold a runt
 frightened-turn candidate table (never committed; synthetic boards may use a small made-up
 table). The validation harness builds the board from a live MAME session; tests construct
 synthetic boards.
+
+## Python environment
+
+`killscreen.sim_env.SimPacmanEnv` wraps the PyO3 module with the same `maze_turns` observations
+and info fields as `KillscreenEnv`, including sticky actions and the Pac-Man start delay. It
+loads a board JSON at runtime; the real board stays under gitignored `data/sim/`.
