@@ -432,6 +432,54 @@ def test_eval_sim_levels_parse_and_synthetic_evaluation(board_path: Path, tmp_pa
     assert all(row["steps"] == 5 for row in summary["episodes"])
 
 
+def test_compare_sim_mame_reports_per_seed_matches(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "compare_sim_mame", HERE / "scripts" / "compare_sim_mame.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sim = tmp_path / "sim.json"
+    mame = tmp_path / "mame.json"
+    sim.write_text(
+        json.dumps(
+            {
+                "episodes": [
+                    {"seed": 1, "level": 1, "cleared": 1, "lives": 2, "steps": 10},
+                    {"seed": 2, "level": 1, "cleared": 0, "lives": 0, "steps": 20},
+                    {"seed": 3, "level": 1, "cleared": 1, "lives": 3, "steps": 5},
+                ]
+            }
+        )
+    )
+    mame.write_text(
+        json.dumps(
+            {
+                "episodes": [
+                    {"seed": 1, "levels_cleared": 1, "lives_lost_total": 1, "steps": 12},
+                    {"seed": 2, "levels_cleared": 0, "lives_lost_total": 3, "steps": 21},
+                ]
+            }
+        )
+    )
+    summary = module.compare(sim, mame, level=1)
+    assert summary["sim_common"]["games"] == 2
+    assert summary["sim_common"]["cleared"] == 1
+    assert summary["mame_common"]["cleared"] == 1
+    assert summary["clear_matches"] == 2
+    assert summary["lives_matches"] == 2
+    assert [row["seed"] for row in summary["pairs"]] == [1, 2]
+
+
+def test_eval_mame_levels_parses_levels() -> None:
+    pytest.importorskip("torch")
+    spec = importlib.util.spec_from_file_location(
+        "eval_mame_levels", HERE / "scripts" / "eval_mame_levels.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.parse_levels("1,2,5-7") == [1, 2, 5, 6, 7]
+
+
 def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> None:
     pytest.importorskip("torch")
     from killscreen.eval import env_settings
