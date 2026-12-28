@@ -90,6 +90,18 @@ pub struct PacmanState {
     /// Rotating frightened-speed bit pattern.
     #[serde(default)]
     pub fright_pattern: u32,
+    /// Mouth animation phase (0..7) before the frame's movement is applied.
+    #[serde(default = "default_pacman_sprite_phase")]
+    pub sprite_phase: u8,
+    /// Direction drawn on the current sprite (one frame behind movement).
+    #[serde(default = "default_sprite_dir")]
+    pub sprite_dir: Direction,
+    /// True when the previous frame was a dot/energizer pause frame.
+    #[serde(default)]
+    pub sprite_prev_pause: bool,
+    /// Pac-Man sprite register value.
+    #[serde(default = "default_pacman_sprite")]
+    pub sprite: u8,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -170,6 +182,27 @@ pub struct GhostState {
     /// Skip maze ticks on the frame a ghost exits the house.
     #[serde(default)]
     pub just_exited: bool,
+    /// Ghost sprite register value.
+    #[serde(default = "default_ghost_sprite")]
+    pub sprite: u8,
+    /// Direction drawn on the ghost sprite (frozen during death/reset).
+    #[serde(default = "default_sprite_dir")]
+    pub sprite_dir: Direction,
+    /// Direction of the ghost's last pixel movement.
+    #[serde(default = "default_sprite_dir")]
+    pub last_move_dir: Direction,
+    /// Ghost dir from the previous frame (for sprite direction preview).
+    #[serde(default = "default_sprite_dir")]
+    pub sprite_prev_dir: Direction,
+    /// Ghost dir from two frames ago.
+    #[serde(default = "default_sprite_dir")]
+    pub sprite_prev2_dir: Direction,
+    /// Ghost in_house flag from the previous frame.
+    #[serde(default)]
+    pub sprite_prev_in_house: bool,
+    /// Ghost planned_dir from two frames ago.
+    #[serde(default)]
+    pub sprite_prev2_planned: Option<Direction>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -244,6 +277,12 @@ pub struct State {
     /// Coin credits (0 in gameplay traces; kept for trace/state parity).
     #[serde(default)]
     pub credits: u8,
+    /// Shared ghost sprite colour/parity bit (toggles every 8 sprite clocks).
+    #[serde(default)]
+    pub ghost_sprite_parity: bool,
+    /// Ghost sprite clock within the 8-frame parity cycle.
+    #[serde(default)]
+    pub ghost_sprite_clock: u8,
 }
 
 fn default_level_substate() -> u8 {
@@ -252,6 +291,22 @@ fn default_level_substate() -> u8 {
 
 fn default_game_state() -> u8 {
     3
+}
+
+fn default_sprite_dir() -> Direction {
+    Direction::Left
+}
+
+fn default_pacman_sprite_phase() -> u8 {
+    4
+}
+
+fn default_pacman_sprite() -> u8 {
+    194
+}
+
+fn default_ghost_sprite() -> u8 {
+    128
 }
 
 /// Optional recorded frame-0 starting snapshot, used when a route begins after an

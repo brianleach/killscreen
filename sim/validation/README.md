@@ -59,10 +59,10 @@ is compared with the sim's initial state; each following recorded state is compa
 stepping one action for one frame.
 
 `replay-trace` compares every state in the trace against the decoded sim state after stepping
-each `held` action for `frames-per-step` frames. It reports every non-sprite trace field,
-including `death_flag`, `level_substate`, `mode_timer`, `home_timer`, `game_state`, `credits`,
-release counters, Elroy flags, ghost states and frightened flags. Sprite registers are listed
-under `skipped fields`; the core does not render sprites.
+each `held` action for `frames-per-step` frames. It reports every trace field, including the
+five MAME sprite registers (`blinky_sprite`/`pinky_sprite`/`inky_sprite`/`clyde_sprite` and
+`pacman_sprite`), `death_flag`, `level_substate`, `mode_timer`, `home_timer`, `game_state`,
+`credits`, release counters, Elroy flags, ghost states and frightened flags.
 
 To build the Python module:
 
@@ -111,10 +111,10 @@ is needed.
 
 ## Last run (Dec 27, 2026)
 
-- `cargo test --manifest-path sim/Cargo.toml --workspace`: 34 passed. New synthetic Rust tests
+- `cargo test --manifest-path sim/Cargo.toml --workspace`: 36 passed. New synthetic Rust tests
   cover death animation timing, delayed life loss at age 220, death substates 4/6/9/10,
-  actor freeze/zeroing/reset, mode-timer-based resume thresholds, and game-over on the last
-  life.
+  actor freeze/zeroing/reset, mode-timer-based resume thresholds, game-over on the last life,
+  initial in-house ghost sprites, and ghost sprite planned-direction preview timing.
 - `pytest sim/py/tests sim/validation -q`: 6 passed (bindings, synthetic board smoke test and
   synthetic tilemap mapping test).
 - Replay against all seven recorded routes with `--random-directions /tmp/rng_cand.npy`:
@@ -126,10 +126,12 @@ is needed.
   - L20: 3,001/3,001 exact frames (100.00%).
   - L21: 3,778/3,778 exact frames (100.00%), level clear reported at frames 3,776 and 3,777.
 - Replay against `data/sim/policy_death_720000.npz` with `replay-trace`:
-  **701/701 states exact (100.00%)**, 700/700 steps, all 38 non-sprite trace fields 100%,
-  first divergence none. Sprite registers are the only skipped fields. Both deaths (step 220
-  caught by Pinky and step 525 caught by Blinky) match freeze, animation flags, lives loss,
-  reset and resume timing, including play after both resets through step 700.
+  **701/701 states exact (100.00%)**, 700/700 steps, all 43 trace fields 100%, first
+  divergence none, no skipped fields. The five sprite registers are exact at all 701 states;
+  checked at frame granularity over the full 2,800-frame trace, all five sprite registers
+  matched every frame including both deaths and resets. Both deaths (step 220 caught by Pinky
+  and step 525 caught by Blinky) match freeze, animation flags, lives loss, reset and resume
+  timing, including play after both resets through step 700.
 - Death/life model: collision sets `death_flag` to the caught ghost number (1..4), freezes
   actors, and keeps incrementing `mode_timer`/`home_timer`. At age 60 ghosts move to `(0,0)`
   and `death_flag` steps through 5..16. At age 220 the life is lost, positions are zeroed and
@@ -140,7 +142,17 @@ is needed.
   `118 - ((mode_timer_at_death % 6 + 1) % 6)` frames after age 225. `home_timer` advances on
   normal frames with an executed Pac-Man tick (unless food resets it) and on death frames.
   Scatter target row `-4` fixes Pinky's tie at the top corridor during post-reset scatter.
-- Remaining gaps: sprite register animation is not modeled (5 skipped trace fields);
-  death-animation 7/8-frame phase outside this trace can vary by a frame in other recorded
-  games (this trace's two deaths use the 97-frame transition offset); and the runtime
-  frightened-turn table is still required for exact frightened turns and is never committed.
+- Sprite model: ghost sprites use `128 + direction*8 + parity*4` with direction order
+  Right/Down/Left/Up; their direction uses the one-tile `planned_dir` preview with the
+  one-frame lag, and the shared parity toggles every 8 qualifying frames (substate 3 with
+  previous `mode_timer > 0`), resetting at age 227. Ghost sprites freeze direction on
+  collision, force `128` at age 227, and use the initial special directions
+  `[Left, Down, Up, Up]` from age 230. Pac-Man's sprite direction lags the movement direction
+  by one frame; the mouth phase advances with moved pixel slots, resets on turns/reversals,
+  forces half-open on dot frames and closed on pause frames, and has a 208..252 death
+  animation plus reset sprites at ages 227/229/230.
+- Remaining gaps: Pac-Man's mouth phase during rapid corner-back/reversal sequences outside
+  the recorded trace can still differ in random play; death-animation 7/8-frame phase outside
+  this trace can vary by a frame in other recorded games (this trace's two deaths use the
+  97-frame transition offset); and the runtime frightened-turn table is still required for
+  exact frightened turns and is never committed.

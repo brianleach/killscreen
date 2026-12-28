@@ -280,3 +280,147 @@ fn json_state_round_trips_and_accepts_old_fields() {
     let restored = Sim::from_json(&board_json, old).unwrap();
     assert_eq!(restored.state().lives, 3);
 }
+
+#[test]
+fn initial_in_house_ghost_sprites_match_arcade_registers() {
+    // A small made-up board with every ghost inside the house.
+    let mut tiles = vec![Tile::Wall; 7 * 5];
+    for c in 0..7 {
+        tiles[2 * 7 + c] = Tile::Floor;
+    }
+    let mut board = small_board(tiles, [28, 20]);
+    board.ghost_starts = [[4, 4], [4, 20], [20, 20], [44, 20]];
+    board.ghost_house = GhostHouse {
+        door: [3, 1],
+        exit: [3, 0],
+        min: [0, 0],
+        max: [6, 4],
+    };
+    let mut sim = Sim::new(board, 21).unwrap();
+    let s = sim.state();
+    assert_eq!(s.pacman.sprite, 194);
+    assert_eq!(
+        [
+            s.ghosts[0].sprite,
+            s.ghosts[1].sprite,
+            s.ghosts[2].sprite,
+            s.ghosts[3].sprite
+        ],
+        [144, 136, 152, 152]
+    );
+    assert_eq!(
+        [
+            s.ghosts[0].sprite_dir,
+            s.ghosts[1].sprite_dir,
+            s.ghosts[2].sprite_dir,
+            s.ghosts[3].sprite_dir
+        ],
+        [
+            Direction::Left,
+            Direction::Down,
+            Direction::Up,
+            Direction::Up
+        ]
+    );
+    sim.step_frame(Action::Noop);
+    let s = sim.state();
+    assert_eq!(
+        [
+            s.ghosts[0].sprite,
+            s.ghosts[1].sprite,
+            s.ghosts[2].sprite,
+            s.ghosts[3].sprite
+        ],
+        [144, 136, 152, 152]
+    );
+}
+
+#[test]
+fn ghost_sprite_uses_lagged_planned_direction_preview() {
+    let mut sim = Sim::new(corridor_board(), 1).unwrap();
+    // Frame 1 is the special initial-sprite frame; start the timing check on frame 2.
+    sim.step_frame(Action::Noop);
+    {
+        let s = sim.state_mut();
+        s.mode_timer = 0;
+        s.ghost_sprite_parity = false;
+        s.ghost_sprite_clock = 0;
+        let setups = [
+            // planned_dir two frames ago previews Up before any dir change.
+            (
+                Direction::Right,
+                Direction::Right,
+                Direction::Right,
+                false,
+                Some(Direction::Up),
+                Direction::Right,
+            ),
+            // A fresh dir change (prev != prev2, not in house) uses prev dir.
+            (
+                Direction::Left,
+                Direction::Left,
+                Direction::Right,
+                false,
+                Some(Direction::Up),
+                Direction::Right,
+            ),
+            // In-house ghosts do not take the dir-change branch; planned wins.
+            (
+                Direction::Down,
+                Direction::Left,
+                Direction::Left,
+                true,
+                Some(Direction::Down),
+                Direction::Up,
+            ),
+            // With no planned_dir the last movement direction is shown.
+            (
+                Direction::Up,
+                Direction::Right,
+                Direction::Right,
+                false,
+                None,
+                Direction::Up,
+            ),
+        ];
+        for (index, (dir, prev_dir, prev2_dir, prev_house, planned2, last_move)) in
+            setups.into_iter().enumerate()
+        {
+            let g = &mut s.ghosts[index];
+            g.in_house = false;
+            g.dir = dir;
+            g.planned_dir = None;
+            g.sprite_dir = Direction::Up;
+            g.sprite_prev_dir = prev_dir;
+            g.sprite_prev2_dir = prev2_dir;
+            g.sprite_prev_in_house = prev_house;
+            g.sprite_prev2_planned = planned2;
+            g.last_move_dir = last_move;
+        }
+    }
+    sim.step_frame(Action::Noop);
+    let s = sim.state();
+    assert_eq!(
+        [
+            s.ghosts[0].sprite_dir,
+            s.ghosts[1].sprite_dir,
+            s.ghosts[2].sprite_dir,
+            s.ghosts[3].sprite_dir
+        ],
+        [
+            Direction::Up,
+            Direction::Left,
+            Direction::Down,
+            Direction::Up
+        ]
+    );
+    assert_eq!(
+        [
+            s.ghosts[0].sprite,
+            s.ghosts[1].sprite,
+            s.ghosts[2].sprite,
+            s.ghosts[3].sprite
+        ],
+        [152, 144, 136, 152]
+    );
+}

@@ -68,6 +68,117 @@ fn code_to_dir(code: u8) -> Direction {
     }
 }
 
+fn ghost_dir_index(dir: Direction) -> u8 {
+    match dir {
+        Direction::Right => 0,
+        Direction::Down => 1,
+        Direction::Left => 2,
+        Direction::Up => 3,
+    }
+}
+
+fn ghost_sprite_value(dir: Direction, parity: bool) -> u8 {
+    128 + ghost_dir_index(dir) * 8 + if parity { 4 } else { 0 }
+}
+
+fn pacman_sprite_value(mouth: u8, dir: Direction) -> u8 {
+    match mouth {
+        0 => match dir {
+            Direction::Right => 176,
+            Direction::Left => 178,
+            Direction::Down => 180,
+            Direction::Up => 181,
+        },
+        1 => match dir {
+            Direction::Right => 184,
+            Direction::Left => 186,
+            Direction::Down => 188,
+            Direction::Up => 189,
+        },
+        _ => {
+            if dir == Direction::Left {
+                194
+            } else {
+                192
+            }
+        }
+    }
+}
+
+fn sprite_mouth(phase: u8) -> u8 {
+    match phase & 7 {
+        0 | 1 => 0,
+        2 | 3 => 1,
+        4 | 5 => 2,
+        _ => 1,
+    }
+}
+
+fn sprite_turn_offset(dir: Direction) -> u8 {
+    match dir {
+        Direction::Right | Direction::Up => 0,
+        Direction::Left | Direction::Down => 1,
+    }
+}
+
+fn death_sprite_for_age(age: u32) -> Option<u8> {
+    const STEPS: [(u32, u8); 12] = [
+        (61, 208),
+        (91, 212),
+        (99, 216),
+        (106, 220),
+        (114, 224),
+        (121, 228),
+        (129, 232),
+        (136, 236),
+        (144, 240),
+        (151, 244),
+        (159, 248),
+        (174, 252),
+    ];
+    if !(61..=226).contains(&age) {
+        return None;
+    }
+    let mut value = 208;
+    for (threshold, sprite) in STEPS {
+        if age >= threshold {
+            value = sprite;
+        }
+    }
+    Some(value)
+}
+
+#[derive(Clone)]
+struct SpritePrev {
+    pacman: PacmanState,
+    ghost_planned: [Option<Direction>; 4],
+    ghost_pos: [(u16, u16); 4],
+    dots_eaten: u16,
+    mode_timer: u32,
+}
+
+impl SpritePrev {
+    fn capture(state: &State) -> Self {
+        Self {
+            pacman: state.pacman.clone(),
+            ghost_planned: [
+                state.ghosts[0].planned_dir,
+                state.ghosts[1].planned_dir,
+                state.ghosts[2].planned_dir,
+                state.ghosts[3].planned_dir,
+            ],
+            ghost_pos: [
+                (state.ghosts[0].x, state.ghosts[0].y),
+                (state.ghosts[1].x, state.ghosts[1].y),
+                (state.ghosts[2].x, state.ghosts[2].y),
+                (state.ghosts[3].x, state.ghosts[3].y),
+            ],
+            dots_eaten: state.dots_eaten,
+            mode_timer: state.mode_timer,
+        }
+    }
+}
+
 /// A balanced 32-bit movement word with `units` one bits spread over 32 tick slots.
 /// `phase` is the small functional starting accumulator offset for the role/level.
 fn pattern_word(units: u8, phase: u8) -> u32 {
@@ -268,6 +379,11 @@ impl Sim {
                     dir = Direction::Up;
                 }
             }
+            let initial_sprite_dir = match index {
+                0 => Direction::Left,
+                1 => Direction::Down,
+                _ => Direction::Up,
+            };
             GhostState {
                 x,
                 y,
@@ -297,6 +413,13 @@ impl Sim {
                 fright_candidate: None,
                 pending_eyes: false,
                 just_exited: false,
+                sprite: ghost_sprite_value(initial_sprite_dir, false),
+                sprite_dir: initial_sprite_dir,
+                last_move_dir: dir,
+                sprite_prev_dir: dir,
+                sprite_prev2_dir: dir,
+                sprite_prev_in_house: in_house,
+                sprite_prev2_planned: None,
             }
         });
 
@@ -319,6 +442,10 @@ impl Sim {
                 pause_advances: false,
                 normal_pattern: pn,
                 fright_pattern: pf,
+                sprite_phase: 4,
+                sprite_dir: Direction::Left,
+                sprite_prev_pause: false,
+                sprite: 194,
             },
             ghosts,
             mode_timer: start.mode_timer,
@@ -346,6 +473,8 @@ impl Sim {
             death_age: 0,
             death_resume_threshold: 0,
             credits: 0,
+            ghost_sprite_parity: false,
+            ghost_sprite_clock: 0,
         };
         let mut sim = Self {
             params,
@@ -1575,6 +1704,10 @@ impl Sim {
             pause_advances: false,
             normal_pattern: pn,
             fright_pattern: pf,
+            sprite_phase: 4,
+            sprite_dir: Direction::Left,
+            sprite_prev_pause: false,
+            sprite: 194,
         };
         let g_units = params.ghost_speed / 5;
         let gf_units = if params.ghost_fright_speed > 0 {
@@ -1626,6 +1759,7 @@ impl Sim {
             } else {
                 g.dir = Direction::Up;
             }
+            g.last_move_dir = g.dir;
         }
         self.state.energizer_timer = 0;
         self.state.ghosts_eaten = 0;
@@ -1643,7 +1777,180 @@ impl Sim {
         self.state.freeze_ticks = 0;
     }
 
-    fn step_death(&mut self, action: Action, events: Vec<Event>) -> StepResult {
+    fn update_ghost_sprite_parity(&mut self, prev_mode_timer: u32) {
+        if self.state.level_substate == 3 && prev_mode_timer > 0 {
+            self.state.ghost_sprite_clock = (self.state.ghost_sprite_clock + 1) & 7;
+            if self.state.ghost_sprite_clock == 0 {
+                self.state.ghost_sprite_parity = !self.state.ghost_sprite_parity;
+            }
+        }
+        if self.state.death_age == 227 {
+            self.state.ghost_sprite_parity = false;
+            self.state.ghost_sprite_clock = 0;
+        }
+    }
+
+    fn refresh_ghost_sprites(&mut self) {
+        let parity = self.state.ghost_sprite_parity;
+        for ghost in &mut self.state.ghosts {
+            ghost.sprite = ghost_sprite_value(ghost.sprite_dir, parity);
+        }
+    }
+
+    fn shift_sprite_histories(&mut self, prev: &SpritePrev) {
+        for index in 0..4 {
+            let old_prev_dir = self.state.ghosts[index].sprite_prev_dir;
+            let planned_prev = prev.ghost_planned[index];
+            let ghost = &mut self.state.ghosts[index];
+            ghost.sprite_prev2_dir = old_prev_dir;
+            ghost.sprite_prev_dir = ghost.dir;
+            ghost.sprite_prev_in_house = ghost.in_house;
+            ghost.sprite_prev2_planned = planned_prev;
+        }
+    }
+
+    fn finish_sprites_live(&mut self, prev: &SpritePrev) {
+        self.update_ghost_sprite_parity(prev.mode_timer);
+        let parity = self.state.ghost_sprite_parity;
+        let frame = self.state.frame;
+        let mut display_dirs = [Direction::Up; 4];
+        for index in 0..4 {
+            let ghost = &self.state.ghosts[index];
+            let dir = if frame == 1 {
+                match index {
+                    0 => Direction::Left,
+                    1 => Direction::Down,
+                    _ => Direction::Up,
+                }
+            } else if ghost.sprite_prev_dir != ghost.sprite_prev2_dir && !ghost.sprite_prev_in_house
+            {
+                ghost.sprite_prev_dir
+            } else if let Some(planned) = ghost.sprite_prev2_planned {
+                planned
+            } else {
+                ghost.last_move_dir
+            };
+            display_dirs[index] = dir;
+        }
+        for index in 0..4 {
+            self.state.ghosts[index].sprite_dir = display_dirs[index];
+            self.state.ghosts[index].sprite = ghost_sprite_value(display_dirs[index], parity);
+        }
+
+        let old_p = &prev.pacman;
+        let dx = (self.state.pacman.x as i32 - old_p.x as i32).unsigned_abs() as u8;
+        let dy = (self.state.pacman.y as i32 - old_p.y as i32).unsigned_abs() as u8;
+        let moves = dx.max(dy);
+        let dot = self.state.dots_eaten > prev.dots_eaten;
+        let pause = moves == 0 && old_p.pause_frames > 0;
+        let prev_pause = self.state.pacman.sprite_prev_pause;
+        let phase = self.state.pacman.sprite_phase;
+        let mouth = if dot {
+            1
+        } else if pause || (moves > 0 && prev_pause) {
+            2
+        } else {
+            sprite_mouth(phase)
+        };
+        let sprite_dir = self.state.pacman.sprite_dir;
+        self.state.pacman.sprite = pacman_sprite_value(mouth, sprite_dir);
+
+        let mut new_phase = phase;
+        if self.state.pacman.dir != old_p.dir {
+            if let Some(new_dir) = self.state.pacman.dir {
+                let reversal = old_p
+                    .dir
+                    .map(|old_dir| opposite(old_dir) == new_dir)
+                    .unwrap_or(false);
+                if reversal {
+                    new_phase = (7u8.wrapping_sub(new_phase)) & 7;
+                } else if old_p.corner_from == Some(new_dir) {
+                    new_phase = new_phase.wrapping_sub(1) & 7;
+                } else {
+                    new_phase = (sprite_turn_offset(new_dir) + 7) & 7;
+                }
+            }
+        }
+        new_phase = new_phase.wrapping_add(moves) & 7;
+        self.state.pacman.sprite_phase = new_phase;
+        if moves > 0 {
+            if let Some(dir) = self.state.pacman.dir {
+                self.state.pacman.sprite_dir = dir;
+            }
+        }
+        self.state.pacman.sprite_prev_pause = pause;
+
+        for index in 0..4 {
+            let (old_x, old_y) = prev.ghost_pos[index];
+            let new_x = self.state.ghosts[index].x;
+            let new_y = self.state.ghosts[index].y;
+            let gdx = new_x as i32 - old_x as i32;
+            let gdy = new_y as i32 - old_y as i32;
+            if gdx != 0 || gdy != 0 {
+                let move_dir = if gdx != 0 {
+                    if gdx > 0 {
+                        Direction::Left
+                    } else {
+                        Direction::Right
+                    }
+                } else if gdy > 0 {
+                    Direction::Down
+                } else {
+                    Direction::Up
+                };
+                self.state.ghosts[index].last_move_dir = move_dir;
+            }
+        }
+        self.shift_sprite_histories(prev);
+    }
+
+    fn finish_sprites_collision(&mut self, prev: &SpritePrev) {
+        self.update_ghost_sprite_parity(prev.mode_timer);
+        self.refresh_ghost_sprites();
+        let mouth = sprite_mouth(self.state.pacman.sprite_phase);
+        let dir = self.state.pacman.sprite_dir;
+        self.state.pacman.sprite = pacman_sprite_value(mouth, dir);
+        self.shift_sprite_histories(prev);
+    }
+
+    fn finish_sprites_death(&mut self, prev: &SpritePrev) {
+        self.update_ghost_sprite_parity(prev.mode_timer);
+        let age = self.state.death_age;
+        if matches!(age, 227 | 228 | 229) {
+            for ghost in &mut self.state.ghosts {
+                ghost.sprite_dir = Direction::Right;
+            }
+        } else if age >= 230 {
+            for (index, ghost) in self.state.ghosts.iter_mut().enumerate() {
+                ghost.sprite_dir = match index {
+                    0 => Direction::Left,
+                    1 => Direction::Down,
+                    _ => Direction::Up,
+                };
+            }
+        }
+        self.refresh_ghost_sprites();
+        match age {
+            1..=60 => {}
+            61..=226 => {
+                if let Some(sprite) = death_sprite_for_age(age) {
+                    self.state.pacman.sprite = sprite;
+                }
+            }
+            227 | 228 => self.state.pacman.sprite = 184,
+            229 => self.state.pacman.sprite = 176,
+            _ if age >= 230 => self.state.pacman.sprite = 194,
+            _ => {}
+        }
+        if age == 228 {
+            for index in 0..4 {
+                self.state.ghosts[index].last_move_dir = self.state.ghosts[index].dir;
+            }
+        }
+        self.shift_sprite_histories(prev);
+    }
+
+    fn step_death(&mut self, action: Action, events: Vec<Event>, prev: &SpritePrev) -> StepResult {
         let age = self.state.death_age.saturating_add(1);
         self.state.death_age = age;
         if age <= 220 {
@@ -1707,12 +2014,14 @@ impl Sim {
             self.state.death_age = 0;
             self.state.death_flag = 0;
             self.state.pacman.desired = action.direction();
+            self.finish_sprites_live(prev);
             return StepResult {
                 events,
                 done: self.state.done,
             };
         }
         self.state.pacman.desired = action.direction();
+        self.finish_sprites_death(prev);
         StepResult {
             events,
             done: self.state.done,
@@ -1724,11 +2033,12 @@ impl Sim {
         if self.state.done {
             return StepResult::empty(true);
         }
+        let prev = SpritePrev::capture(&self.state);
         let mut events = Vec::new();
         self.state.frame += 1;
         if self.state.death_flag != 0 || self.state.level_substate != 3 || self.state.death_age > 0
         {
-            return self.step_death(action, events);
+            return self.step_death(action, events, &prev);
         }
         self.zero_fright_event = false;
 
@@ -1764,6 +2074,7 @@ impl Sim {
                         events.push(Event::PacmanDied);
                         self.start_death(index);
                         self.state.pacman.desired = action.direction();
+                        self.finish_sprites_collision(&prev);
                         return StepResult {
                             events,
                             done: self.state.done,
@@ -1947,6 +2258,7 @@ impl Sim {
                             events.push(Event::PacmanDied);
                             self.start_death(index);
                             self.state.pacman.desired = action.direction();
+                            self.finish_sprites_collision(&prev);
                             return StepResult {
                                 events,
                                 done: self.state.done,
@@ -1989,6 +2301,7 @@ impl Sim {
             ghost.just_exited = false;
         }
         self.state.pacman.desired = action.direction();
+        self.finish_sprites_live(&prev);
         StepResult {
             events,
             done: self.state.done,

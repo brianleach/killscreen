@@ -91,6 +91,7 @@ def _trace_getters() -> dict[str, Callable[[dict[str, Any]], int]]:
         "pacman_y": lambda s: s["pacman"]["y"],
         "energizer_timer": lambda s: s["energizer_timer"],
         "mode_timer": lambda s: s["mode_timer"],
+        "pacman_sprite": lambda s: s["pacman"]["sprite"],
         "death_flag": lambda s: s["death_flag"],
         "ghosts_eaten": lambda s: s["ghosts_eaten"],
         "ghost_dot_counter": lambda s: s["release"]["global_dot_counter"],
@@ -108,6 +109,7 @@ def _trace_getters() -> dict[str, Callable[[dict[str, Any]], int]]:
     for index, name in enumerate(GHOST_NAMES):
         getters[f"{name}_x"] = lambda s, i=index: s["ghosts"][i]["x"]
         getters[f"{name}_y"] = lambda s, i=index: s["ghosts"][i]["y"]
+        getters[f"{name}_sprite"] = lambda s, i=index: s["ghosts"][i]["sprite"]
         getters[f"{name}_state"] = (
             lambda s, i=index: GHOST_STATUS_CODE[s["ghosts"][i]["status"]]
         )
