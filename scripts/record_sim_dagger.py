@@ -63,9 +63,6 @@ def record(
     random_directions: np.ndarray | list[int] | None = None,
     planner: str = "python",
 ) -> dict:
-    import torch
-
-    from killscreen.ppo import greedy_action, load_checkpoint
     from killscreen.sim_env import SimPacmanEnv
 
     if planner == "rust":
@@ -73,7 +70,6 @@ def record(
     else:
         from killscreen.sim_planner import SimRoutePlanner as PlannerClass
 
-    torch.set_num_threads(1)
     env = SimPacmanEnv(
         board,
         level=21,
@@ -100,6 +96,11 @@ def record(
     )
     model = None
     if policy is not None:
+        import torch
+
+        from killscreen.ppo import greedy_action, load_checkpoint
+
+        torch.set_num_threads(1)
         model, meta = load_checkpoint(policy)
         if meta["obs_mode"] != "maze_turns":
             raise ValueError(f"{policy} plays from {meta['obs_mode']}, not maze_turns")
