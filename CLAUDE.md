@@ -1367,6 +1367,31 @@ Verified API details (0.289):
   order, column names, the menu on every page, that it names each game as its page's
   heading does, and that each game has a card.
 
+## Pac-Man sticky-actions kill screen (December 28, 2026)
+
+- Early-turn buffering: when Pac-Man's current direction can move and the path's next turn
+  direction is blocked at the current tile and every tile before the turn tile, the planner
+  requests the turn direction early. Once the action becomes that direction, sticky repeats
+  are harmless. The Python planner (`_first_move`/`_early_action`) and Rust path rollouts
+  (`early_path_action`) both use it. Skip it when the current direction is blocked at a wall
+  (checked with `pacman_dir`, added to `SimPacmanEnv` state) or Pac-Man freezes.
+- With fixed early-turn, default adaptive planner on level 21 sticky 0.25: seeds
+  760000-760099 gave 100/100 clears, 99 zero-death, 0.01 lives lost/board, mean 822 steps.
+  Common-random + always 24 trials gave 100/100 zero-death clears, mean 841 steps.
+- Full 235-board sticky-0.25 simulation from level 21 seed 760200 reached level 256 with
+  1 death, 3 lives left, score 656,000 (201,265 steps, 631 s with 16 threads). Full boot
+  seed 760201 reached level 256 with 3 deaths, 1 life left, score 699,500.
+- Live MAME level-21 seeds 720000-720004 matched 4,088/4,088 states, 5/5 zero-death clears.
+  Live MAME chain levels 21-255 seed 760200 cleared all 235 boards exactly and reached level
+  256 with 1 death (level 161), score 656,000; 201,296/201,297 states matched, the mismatch
+  at step 31 of the level-256 kill screen.
+- Rust-planner DAgger round 2 (16 games, seeds 736100-736115) plus KL fine-tune did not
+  improve `pac21_sticky_best.pt`: 1/20 clears, 2.9 deaths vs base 5/20, 2.7 on seeds
+  737000-737019. Planner config options added: `threads`, `recover_path`, `recover_greedy`,
+  `adversarial_stickies`/double/triple, `adaptive_paths`/`adaptive_trials`/`adaptive_steps`,
+  `death_rate_weight`, `death_tolerance`, `near_route_candidates`, `danger_radius`,
+  `step_danger_weight`, `expectimax`.
+
 ## Layout
 
 - `src/killscreen/` - Python package (MAME bridge, game loader, env, text obs,
