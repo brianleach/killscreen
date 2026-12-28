@@ -432,8 +432,9 @@ class SimRoutePlanner:
 
     Call ``choose(last_action)`` before each ``env.step`` while playing. The planner tracks
     the live Pac-Man pixel state from the simulator and replans from cloned sim states.
-    Defaults use 24 candidate paths, 4 retries, 48-tile paths, 64 rollout steps and 3 route
-    suffix candidates. When at most 32 dots remain, random path walks follow the actual
+    Defaults use 24 candidate paths, 4 retries, 48-tile paths, 64 rollout steps, 3 route
+    suffix candidates, the previous path as a candidate, and a ghost-avoidance penalty of
+    1.0 on generated walks. When at most 32 dots remain, random path walks follow the actual
     remaining dots with cached tile distances instead of the static dot-distance map.
     """
 
@@ -453,6 +454,13 @@ class SimRoutePlanner:
         max_distance: float | None = None,
         route_candidates: int = 3,
         danger_weight: float = 0.0,
+        death_penalty: float = 120.0,
+        risk_weight: float = 0.0,
+        ghost_weight: float = 1.0,
+        rollout_sticky: float | None = None,
+        common_random: bool = False,
+        keep_previous: bool = True,
+        route_bonus: float = 0.0,
     ) -> None:
         self.env = env
         if board is None:
@@ -482,6 +490,13 @@ class SimRoutePlanner:
         self.sticky = float(sticky)
         self.route_candidates = max(1, int(route_candidates))
         self.danger_weight = float(danger_weight)
+        self.death_penalty = float(death_penalty)
+        self.risk_weight = min(1.0, max(0.0, float(risk_weight)))
+        self.ghost_weight = float(ghost_weight)
+        self.rollout_sticky = self.sticky if rollout_sticky is None else float(rollout_sticky)
+        self.common_random = bool(common_random)
+        self.keep_previous = bool(keep_previous)
+        self.route_bonus = float(route_bonus)
         self.path: list[int] | None = None
         self.at = 0
         self.age = 0
@@ -619,6 +634,12 @@ class SimRoutePlanner:
             return index, self._move_between(here, path[index])
         return index, None
 
+    def _ghost_penalty(self, tile: int, threat: dict[int, int] | None) -> float:
+        if threat is None or self.ghost_weight <= 0.0:
+            return 0.0
+        gap = threat.get(tile, 8)
+        return self.ghost_weight * max(0, 8 - min(gap, 8))
+
     def _walk(
         self,
         at: int,
@@ -627,6 +648,7 @@ class SimRoutePlanner:
         greed: float,
         first: str | None = None,
         remaining: set[int] | None = None,
+        threat: dict[int, int] | None = None,
     ) -> list[int]:
         path = [at]
         seen = {at}
@@ -658,7 +680,8 @@ class SimRoutePlanner:
                                 else min(
                                     self.maze.distances_from(ways[m]).get(dot, 99) for dot in left
                                 )
-                            ),
+                            )
+                            + self._ghost_penalty(ways[m], threat),
                             self.rng.random(),
                         ),
                     )
@@ -666,7 +689,10 @@ class SimRoutePlanner:
                     move = min(
                         options,
                         key=lambda m: (
-                            20 * (ways[m] in seen) + distance.get(ways[m], 99) + self.rng.random()
+                            20 * (ways[m] in seen)
+                            + distance.get(ways[m], 99)
+                            + self._ghost_penalty(ways[m], threat)
+                            + self.rng.random()
                         ),
                     )
             else:
@@ -691,9 +717,42 @@ class SimRoutePlanner:
         self.plans += 1
         remaining = self.maze.dots - tracker.eaten
         distance = self.maze.distances(remaining)
+        threat: dict[int, int] | None = None
+        if self.ghost_weight > 0.0:
+            ghost_tiles: set[int] = set()
+            for name in ("blinky", "pinky", "inky", "clyde"):
+                if live_state.get(f"{name}_state", 0) != 0:
+                    continue
+                gx = live_state.get(f"{name}_x")
+                gy = live_state.get(f"{name}_y")
+                if gx is None or gy is None:
+                    continue
+                tile = self.maze.tile_index(int(gx), int(gy))
+                if tile >= 0:
+                    ghost_tiles.add(tile)
+            if ghost_tiles:
+                threat = self.maze.distances(ghost_tiles)
         tries: list[tuple[list[int], list[float]]] = []
+        route_keys: set[tuple[int, ...]] = set()
+        seen_paths: set[tuple[int, ...]] = set()
+        if self.keep_previous and self.path is not None and here in self.path[:-1]:
+            previous = list(self.path[self.path.index(here) : self.TILES])
+            if len(previous) < self.TILES and len(previous) >= 2:
+                heading = self._move_between(previous[-2], previous[-1])
+                if heading is not None:
+                    previous += self._walk(
+                        previous[-1],
+                        heading,
+                        distance,
+                        0.8,
+                        remaining=remaining,
+                        threat=threat,
+                    )[1:]
+            key = tuple(previous[: self.TILES])
+            if len(key) >= 2 and key not in seen_paths:
+                seen_paths.add(key)
+                tries.append((list(key), []))
         if self.route is not None:
-            seen_paths: set[tuple[int, ...]] = set()
             for frame in self.route.matches(live_state, self.route_candidates):
                 suffix = self.route.suffix(frame)
                 if len(suffix) < 2 or suffix[0] != here:
@@ -702,13 +761,19 @@ class SimRoutePlanner:
                 if len(kept) < self.TILES and len(kept) >= 2:
                     heading = self._move_between(kept[-2], kept[-1])
                     if heading is not None:
-                        kept += self._walk(kept[-1], heading, distance, 0.8, remaining=remaining)[
-                            1:
-                        ]
+                        kept += self._walk(
+                            kept[-1],
+                            heading,
+                            distance,
+                            0.8,
+                            remaining=remaining,
+                            threat=threat,
+                        )[1:]
                 key = tuple(kept[: self.TILES])
                 if key in seen_paths:
                     continue
                 seen_paths.add(key)
+                route_keys.add(key)
                 self.route_hits += 1
                 tries.append((list(key), []))
         ways = list(self.maze.next.get(here, {}).keys())
@@ -720,10 +785,39 @@ class SimRoutePlanner:
             first = ways[turn // 2 % len(ways)] if turn % 2 else None
             heading = ACTIONS[last_action] if 0 <= last_action < len(ACTIONS) else "noop"
             tries.append(
-                (self._walk(here, heading, distance, greed, first, remaining=remaining), [])
+                (
+                    self._walk(
+                        here,
+                        heading,
+                        distance,
+                        greed,
+                        first,
+                        remaining=remaining,
+                        threat=threat,
+                    ),
+                    [],
+                )
             )
+        masks: list[list[float]] | None = None
+        if self.common_random:
+            base = self.rng.getrandbits(64)
+            masks = []
+            for trial in range(self.retries + 1):
+                rng = random.Random(base + trial * 0x9E3779B97F4A7C15)
+                masks.append([rng.random() for _ in range(self.STEPS)])
         for path, values in tries:
-            values.append(self._play(path, last_action, tracker, distance, remaining))
+            bonus = self.route_bonus if tuple(path[: self.TILES]) in route_keys else 0.0
+            values.append(
+                self._play(
+                    path,
+                    last_action,
+                    tracker,
+                    distance,
+                    remaining,
+                    None if masks is None else masks[0],
+                )
+                + bonus
+            )
         tries.sort(key=lambda item: item[1][0], reverse=True)
         starts: dict[str, list[tuple[list[int], list[float]]]] = {move: [] for move in ways}
         for path, values in tries:
@@ -735,9 +829,13 @@ class SimRoutePlanner:
         if tries and all(item is not tries[0] for item in best):
             best.append(tries[0])
         for path, values in best:
-            for _ in range(self.retries):
-                values.append(self._play(path, last_action, tracker, distance, remaining))
-        worth = [(sum(values) / len(values), path) for path, values in best]
+            bonus = self.route_bonus if tuple(path[: self.TILES]) in route_keys else 0.0
+            for trial in range(self.retries):
+                mask = None if masks is None else masks[trial + 1]
+                values.append(
+                    self._play(path, last_action, tracker, distance, remaining, mask) + bonus
+                )
+        worth = [(self._aggregate(values), path) for path, values in best]
         self.scores = {}
         for move in ways:
             scores = [
@@ -749,6 +847,12 @@ class SimRoutePlanner:
                 self.scores[move] = max(scores)
         return max(worth, key=lambda item: item[0])[1]
 
+    def _aggregate(self, values: list[float]) -> float:
+        mean = sum(values) / len(values)
+        if self.risk_weight <= 0.0:
+            return mean
+        return (1.0 - self.risk_weight) * mean + self.risk_weight * min(values)
+
     def _play(
         self,
         path: list[int],
@@ -756,6 +860,7 @@ class SimRoutePlanner:
         tracker: PacmanTracker,
         distance: dict[int, int],
         remaining: set[int],
+        sticky_mask: list[float] | None = None,
     ) -> float:
         sim = self.env._sim.clone()
         tr = tracker.copy()
@@ -764,13 +869,14 @@ class SimRoutePlanner:
         held = last_action
         previous = last_action
         value = 0.0
-        sticky = self.sticky
+        sticky = self.rollout_sticky
         rng = self.rng
         for step in range(self.STEPS):
             index, move = self._follow_path(path, here, index)
             if move is not None:
                 held = ACTION_INDEX[move]
-            if rng.random() >= sticky:
+            draw = rng.random() if sticky_mask is None else sticky_mask[step]
+            if draw >= sticky:
                 last = held
             else:
                 last = previous
@@ -779,7 +885,7 @@ class SimRoutePlanner:
             for _ in range(4):
                 tr.frame_step(last)
             if "PacmanDied" in result:
-                return value - 120.0 + step
+                return value - self.death_penalty + step
             if "LevelCleared" in result:
                 return value + 40.0
             gained = result.count("DotEaten") + result.count("EnergizerEaten")
@@ -831,6 +937,13 @@ def evaluate_seed(
     replan: int = 1,
     route_candidates: int = 3,
     danger_weight: float = 0.0,
+    death_penalty: float = 120.0,
+    risk_weight: float = 0.0,
+    ghost_weight: float = 1.0,
+    rollout_sticky: float | None = None,
+    common_random: bool = False,
+    keep_previous: bool = True,
+    route_bonus: float = 0.0,
     planner_seed: int | None = None,
 ) -> dict[str, Any]:
     """Play one level-21 game with ``SimPacmanEnv`` and the route planner."""
@@ -860,6 +973,13 @@ def evaluate_seed(
         sticky=sticky,
         route_candidates=route_candidates,
         danger_weight=danger_weight,
+        death_penalty=death_penalty,
+        risk_weight=risk_weight,
+        ghost_weight=ghost_weight,
+        rollout_sticky=rollout_sticky,
+        common_random=common_random,
+        keep_previous=keep_previous,
+        route_bonus=route_bonus,
     )
     began = time.perf_counter()
     cleared = False
@@ -967,6 +1087,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--replan", type=int, default=1)
     parser.add_argument("--route-candidates", type=int, default=3)
     parser.add_argument("--danger-weight", type=float, default=0.0)
+    parser.add_argument("--death-penalty", type=float, default=120.0)
+    parser.add_argument("--risk-weight", type=float, default=0.0)
+    parser.add_argument("--ghost-weight", type=float, default=1.0)
+    parser.add_argument("--rollout-sticky", type=float, default=None)
+    parser.add_argument("--common-random", action="store_true")
+    parser.add_argument("--keep-previous", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--route-bonus", type=float, default=0.0)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
@@ -987,6 +1114,13 @@ def main(argv: list[str] | None = None) -> None:
         replan=args.replan,
         route_candidates=args.route_candidates,
         danger_weight=args.danger_weight,
+        death_penalty=args.death_penalty,
+        risk_weight=args.risk_weight,
+        ghost_weight=args.ghost_weight,
+        rollout_sticky=args.rollout_sticky,
+        common_random=args.common_random,
+        keep_previous=args.keep_previous,
+        route_bonus=args.route_bonus,
     )
     public = {key: value for key, value in summary.items() if key != "results"}
     print(json.dumps(public, sort_keys=True), flush=True)

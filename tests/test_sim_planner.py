@@ -296,3 +296,23 @@ def test_endgame_walk_targets_remaining_dots(tmp_path: Path) -> None:
     )
     assert path[0] == start
     assert any(tile in remaining for tile in path)
+
+
+def test_default_ghost_penalty_and_previous_path(tmp_path: Path) -> None:
+    board = _large_synthetic_board()
+    env = SimPacmanEnv(
+        board,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env.reset(seed=0)
+    planner = SimRoutePlanner(env, None, board, seed=2)
+    assert planner.keep_previous is True
+    assert planner.ghost_weight == 1.0
+    tile = next(iter(planner.maze.floor))
+    assert planner._ghost_penalty(tile, {tile: 0}) == 8.0
+    assert planner._ghost_penalty(tile, {tile: 4}) == 4.0
+    assert planner._ghost_penalty(tile, {tile: 8}) == 0.0
+    assert planner._ghost_penalty(tile, None) == 0.0
