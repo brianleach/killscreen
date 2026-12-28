@@ -86,11 +86,15 @@ def run_one(
     obs, info = env.reset(seed=seed)
     steps = 0
     lives = int(info.get("lives", 3))
+    lives_lost = 0
     cleared = 0
     while steps < max_steps:
         obs, _, term, trunc, info = env.step(int(greedy_action(model, obs)))
         steps += 1
-        lives = int(info.get("lives", lives))
+        new_lives = int(info.get("lives", lives))
+        if new_lives < lives:
+            lives_lost += lives - new_lives
+        lives = new_lives
         if int(info["level_display"]) > level:
             cleared = 1
             break
@@ -103,6 +107,7 @@ def run_one(
         "cleared": cleared,
         "steps": steps,
         "lives": lives,
+        "lives_lost": lives_lost,
     }
 
 
@@ -123,9 +128,7 @@ def evaluate(
     if workers <= 1:
         for seed, level in tasks:
             rows.append(
-                run_one(
-                    seed, level, policy, board, sticky, delay, max_steps, random_directions
-                )
+                run_one(seed, level, policy, board, sticky, delay, max_steps, random_directions)
             )
     else:
         with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
@@ -153,12 +156,12 @@ def evaluate(
             "games": len(selected),
             "cleared": cleared,
             "clear_rate": cleared / max(1, len(selected)),
-            "mean_lives_lost": float(np.mean([3 - row["lives"] for row in selected]))
+            "mean_lives_lost": float(
+                np.mean([row.get("lives_lost", 3 - row["lives"]) for row in selected])
+            )
             if selected
             else 0.0,
-            "mean_steps": float(np.mean([row["steps"] for row in selected]))
-            if selected
-            else 0.0,
+            "mean_steps": float(np.mean([row["steps"] for row in selected])) if selected else 0.0,
         }
     return {"policy": policy, "levels": by_level, "episodes": rows}
 
@@ -173,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--delay", type=int, default=30)
     parser.add_argument("--max-steps", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--random-directions", default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument(
         "--random-directions",

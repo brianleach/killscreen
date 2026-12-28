@@ -254,6 +254,88 @@ def record_frame_actions(
     }
 
 
+def record_checkpoint_policy(
+    level: int,
+    policy_path: Path,
+    out: Path,
+    *,
+    seed: int = 0,
+    steps: int = 30000,
+    sticky: float = 0.25,
+    delay_max_frames: int = 30,
+    delay: int | None = None,
+) -> dict[str, Any]:
+    """Record a MAME trace while a checkpoint plays one level greedily."""
+    import torch
+
+    from killscreen.env import KillscreenEnv
+    from killscreen.pacman_start import start_at
+    from killscreen.ppo import greedy_action, load_checkpoint
+
+    torch.set_num_threads(1)
+    model, meta = load_checkpoint(str(policy_path), device="cpu")
+    env = KillscreenEnv(
+        "pacman",
+        obs_mode=meta["obs_mode"],
+        frame_skip=meta["frame_skip"],
+        until_ready=meta.get("until_ready", False),
+        stack_frames=meta.get("stack_frames", 4),
+        obs_size=tuple(meta["obs_size"]),
+        downscale=meta.get("downscale", "area"),
+        sticky_action_prob=sticky,
+        start_delay_max_frames=0,
+    )
+    try:
+        env.reset(seed=seed)
+        if delay is None:
+            delay_value = (
+                int(env.np_random.integers(0, delay_max_frames + 1))
+                if delay_max_frames > 0
+                else 0
+            )
+        else:
+            delay_value = int(delay)
+        obs, info = start_at(env, level, delay=delay_value)
+        states = [_row(env.last_state)]
+        actions: list[int] = []
+        held: list[int] = []
+        cleared = False
+        for _ in range(steps):
+            action = int(greedy_action(model, obs, device="cpu"))
+            actions.append(action)
+            obs, _reward, terminated, truncated, info = env.step(action)
+            held.append(int(env._last_action))
+            states.append(_row(env.last_state))
+            if int(info["level_display"]) > level:
+                cleared = True
+                break
+            if terminated or truncated:
+                break
+    finally:
+        env.close()
+    target = _safe_output(out)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(
+        target,
+        keys=np.array(TRACE_KEYS),
+        states=np.array(states, dtype=np.int64),
+        actions=np.array(actions, dtype=np.int64),
+        held=np.array(held, dtype=np.int64),
+        delay=np.int64(delay_value),
+        level=np.int64(level),
+        seed=np.int64(seed),
+    )
+    return {
+        "out": str(target),
+        "level": level,
+        "seed": seed,
+        "delay": delay_value,
+        "states": len(states),
+        "steps": len(actions),
+        "cleared": cleared,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -276,6 +358,15 @@ def main(argv: list[str] | None = None) -> int:
     policy_cmd.add_argument("--sticky", type=float, default=0.25)
     policy_cmd.add_argument("--delay", type=int, default=0)
     policy_cmd.add_argument("--action-seed", type=int, default=0)
+    ckpt_cmd = sub.add_parser("checkpoint-policy")
+    ckpt_cmd.add_argument("--level", type=int, required=True)
+    ckpt_cmd.add_argument("--policy", type=Path, required=True)
+    ckpt_cmd.add_argument("--out", type=Path, required=True)
+    ckpt_cmd.add_argument("--seed", type=int, default=0)
+    ckpt_cmd.add_argument("--steps", type=int, default=30000)
+    ckpt_cmd.add_argument("--sticky", type=float, default=0.25)
+    ckpt_cmd.add_argument("--delay-max-frames", type=int, default=30)
+    ckpt_cmd.add_argument("--delay", type=int, default=None)
     args = parser.parse_args(argv)
     if args.command == "route":
         info = record_route(
@@ -292,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
             args.out,
             reset_start=args.reset_start,
         )
-    else:
+    elif args.command == "policy":
         info = record_policy(
             args.level,
             args.out,
@@ -301,6 +392,17 @@ def main(argv: list[str] | None = None) -> int:
             sticky=args.sticky,
             delay=args.delay,
             action_seed=args.action_seed,
+        )
+    else:
+        info = record_checkpoint_policy(
+            args.level,
+            args.policy,
+            args.out,
+            seed=args.seed,
+            steps=args.steps,
+            sticky=args.sticky,
+            delay_max_frames=args.delay_max_frames,
+            delay=args.delay,
         )
     print(json.dumps(info))
     return 0
