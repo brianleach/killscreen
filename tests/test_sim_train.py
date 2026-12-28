@@ -1,0 +1,323 @@
+"""Synthetic tests for simulator save/load, near-death starts and PPO training.
+
+All boards here are made up; no real maze board, state file or route is committed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("killscreen_sim")
+import killscreen_sim  # noqa: E402
+from gymnasium.utils.env_checker import check_env  # noqa: E402
+
+from killscreen.pacman_lives import PacmanLives  # noqa: E402
+from killscreen.sim_env import SimPacmanEnv  # noqa: E402
+from killscreen.sim_lives import SimPacmanLives  # noqa: E402
+
+HERE = Path(__file__).resolve().parents[1]
+SIM_CLASS = getattr(killscreen_sim, "Sim", None) or getattr(killscreen_sim, "PySim", None)
+
+
+def _corridor_board() -> dict:
+    """A made-up 28x31 lattice of one-tile corridors with a small ghost house."""
+    width, height = 28, 31
+    tiles = ["wall"] * (width * height)
+
+    def put(col: int, row: int, tile: str) -> None:
+        if 0 <= col < width and 0 <= row < height:
+            tiles[row * width + col] = tile
+
+    for row in (5, 9, 13, 17, 21, 25):
+        for col in range(2, 26):
+            put(col, row, "dot")
+    for col in (4, 9, 14, 19, 23):
+        for row in range(3, 28):
+            put(col, row, "dot")
+    for row in range(14, 17):
+        for col in range(12, 16):
+            put(col, row, "house")
+    put(14, 13, "door")
+    put(14, 12, "floor")
+    for col, row in ((4, 5), (23, 5), (4, 25), (23, 25)):
+        put(col, row, "energizer")
+
+    def pix(col: int, row: int) -> list[int]:
+        return [(col + 2) * 8 + 4, (row + 1) * 8 + 4]
+
+    return {
+        "width": width,
+        "height": height,
+        "tiles": tiles,
+        "tile_x_offset": -2,
+        "tile_y_offset": -1,
+        "pacman_start": pix(5, 5),
+        "ghost_starts": [pix(14, 12), pix(14, 15), pix(12, 15), pix(15, 15)],
+        "ghost_house": {"door": [14, 13], "exit": [14, 12], "min": [12, 14], "max": [15, 16]},
+        "tunnel": {"row": 17, "left_col": 0, "right_col": 27, "offscreen_pixels": 32},
+        "no_up_tiles": [],
+        "scatter_targets": [[0, 0], [27, 0], [0, 30], [27, 30]],
+    }
+
+
+@pytest.fixture
+def board_path(tmp_path: Path) -> Path:
+    path = tmp_path / "board.json"
+    path.write_text(json.dumps(_corridor_board()))
+    return path
+
+
+def test_sim_env_passes_gymnasium_checker_and_has_spaces(board_path: Path) -> None:
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.25,
+        start_delay_max_frames=0,
+        obs_mode="maze_turns",
+    )
+    try:
+        check_env(env, skip_render_check=True)
+        obs, info = env.reset(seed=1)
+        assert env.observation_space.contains(obs)
+        assert env.action_space.contains(0)
+        assert obs.shape == (150,)
+        assert info["level_display"] == 21
+        assert info["practice_start"] == 0
+    finally:
+        env.close()
+
+
+def test_seeded_rollout_and_restore_replay_match(board_path: Path) -> None:
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    try:
+        env.reset(seed=4)
+        for _ in range(8):
+            env.step(3)
+        env.save_state("mid")
+        saved_json = env._bridge._state_path("mid").read_text()
+        saved_state = env.last_state
+        actions = [1, 1, 3, 2, 2, 4, 4, 0] * 4
+        expected = []
+        for action in actions:
+            env.step(action)
+            expected.append(env.last_state)
+        env.reset(options={"state": "mid", "frames": 0})
+        assert env.last_state == saved_state
+        assert env._sim.state()["frame"] == json.loads(saved_json)["frame"]
+        for action, want in zip(actions, expected, strict=True):
+            env.step(action)
+            assert env.last_state == want
+    finally:
+        env.close()
+
+
+def test_reset_from_saved_state_advances_requested_frames(board_path: Path) -> None:
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    try:
+        env.reset(seed=3)
+        for _ in range(4):
+            env.step(3)
+        env.save_state("here")
+        text = env._bridge._state_path("here").read_text()
+        direct = SIM_CLASS.from_json(env.board_json, text)
+        direct.step(0, 1)
+        env.reset(options={"state": "here", "frames": 1})
+        assert env.last_state["pacman_x"] == int(direct.state()["pacman"]["x"])
+        assert env.last_state["pacman_y"] == int(direct.state()["pacman"]["y"])
+        assert env.last_state["dots_eaten"] == int(direct.state()["dots_eaten"])
+        assert env.last_state["lives"] == int(direct.state()["lives"])
+    finally:
+        env.close()
+
+
+def test_practice_start_resumes_a_saved_board(board_path: Path, tmp_path: Path) -> None:
+    game = (HERE / "games" / "pacman.toml").read_text()
+    game = game.replace("save_at = [80, 50, 30, 20, 10]", "save_at = [233, 230]")
+    toml = tmp_path / "pacman.toml"
+    toml.write_text(game)
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+        practice_prob=1.0,
+        game=toml,
+    )
+    try:
+        _, info = env.reset(seed=0)
+        assert (info["practice_start"], info["dots_remaining"]) == (0, 234)
+        for _ in range(50):
+            _, _, _, _, info = env.step(3)
+            if info["dots_remaining"] <= 233:
+                break
+        assert info["dots_remaining"] <= 233
+        obs, info = env.reset()
+        assert info["practice_start"] == 1
+        assert 230 <= info["dots_remaining"] <= 233
+        assert info["game_state"] == 3
+        assert env.observation_space.contains(obs)
+    finally:
+        env.close()
+
+
+def test_pacman_lives_wraps_sim_env_and_starts_near_deaths(board_path: Path) -> None:
+    inner = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze",
+    )
+    env = PacmanLives(inner, start_prob=1.0)
+    try:
+        _, info = env.reset(seed=2)
+        assert info["practice_start"] == 0
+        terminated = False
+        for _ in range(1000):
+            _, _, terminated, truncated, info = env.step(0)
+            if terminated or truncated:
+                break
+        assert terminated
+        assert env.own > 0
+        assert inner._bridge._state_path("own0").exists()
+        own = env.own
+        _, info = env.reset()
+        assert info["practice_start"] == 1
+        terminated = False
+        for _ in range(1000):
+            _, reward, terminated, truncated, info = env.step(0)
+            if terminated or truncated:
+                break
+        assert terminated
+        assert env.own == own
+    finally:
+        env.close()
+
+
+def test_sim_pacman_lives_ends_episode_on_a_cleared_level(tmp_path: Path) -> None:
+    board = _corridor_board()
+    width = board["width"]
+    tiles = board["tiles"]
+    for index, tile in enumerate(tiles):
+        if tile in ("dot", "energizer"):
+            tiles[index] = "wall"
+    tiles[5 * width + 5] = "floor"
+    tiles[5 * width + 6] = "dot"
+    path = tmp_path / "one_dot.json"
+    path.write_text(json.dumps(board))
+    env = SimPacmanLives(
+        SimPacmanEnv(
+            path,
+            level=21,
+            sticky_action_prob=0.0,
+            start_delay_max_frames=0,
+            obs_mode="maze",
+            end_on_level_clear=True,
+        ),
+        start_prob=0.0,
+    )
+    try:
+        env.reset(seed=1)
+        for _ in range(20):
+            _, reward, terminated, truncated, _ = env.step(3)
+            if terminated or truncated:
+                break
+        assert terminated and not truncated
+        assert reward == pytest.approx(10.0)
+    finally:
+        env.close()
+
+
+def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from killscreen.eval import env_settings
+    from killscreen.ppo import load_checkpoint
+
+    script = HERE / "scripts" / "train_sim_ppo.py"
+    out_dir = tmp_path / "run"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(HERE / "src") + os.pathsep + env.get("PYTHONPATH", "")
+    common = [
+        sys.executable,
+        str(script),
+        "--board",
+        str(board_path),
+        "--num-envs",
+        "2",
+        "--num-steps",
+        "8",
+        "--total-timesteps",
+        "16",
+        "--checkpoint-every",
+        "16",
+        "--sticky-action-prob",
+        "0.25",
+        "--start-delay-max-frames",
+        "0",
+        "--max-episode-steps",
+        "30",
+        "--num-minibatches",
+        "2",
+        "--critic-warmup",
+        "0",
+        "--near-deaths",
+        "0.5",
+        "--life-loss-ends-return",
+        "--device",
+        "cpu",
+    ]
+    first = subprocess.run(
+        [*common, "--out-dir", str(out_dir)], env=env, capture_output=True, text=True, check=False
+    )
+    assert first.returncode == 0, first.stderr
+    checkpoint = out_dir / "step_0000016.pt"
+    assert checkpoint.exists()
+    _, meta = load_checkpoint(str(checkpoint))
+    assert meta["obs_mode"] == "maze_turns"
+    assert meta["obs_shape"] == [150]
+    assert meta["n_actions"] == 5
+    assert meta["start_level"] == 21
+    settings = env_settings(meta)
+    assert settings["frame_skip"] == 4
+    assert settings["start_level"] == 21
+    import torch
+
+    saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    assert saved["config"]["life_loss_ends_return"] is True
+
+    resumed = subprocess.run(
+        [
+            *common,
+            "--out-dir",
+            str(tmp_path / "resumed"),
+            "--resume",
+            str(checkpoint),
+            "--resume-logit-scale",
+            "2",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert resumed.returncode == 0, resumed.stderr
+    assert (tmp_path / "resumed" / "step_0000016.pt").exists()
