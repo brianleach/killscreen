@@ -54,7 +54,7 @@ def test_env_reset_and_step_contract() -> None:
     assert reward == 0.0
     assert info["frame"] == 1
     assert env.last_state["mario_x"] == 40
-    for _ in range(2):
+    for _ in range(3):
         env.step(2)
     assert env.last_state["mario_x"] == 42
     assert obs.shape == (STATE_OBS_DIM,)
@@ -89,6 +89,7 @@ def test_save_load_and_reset_from_state() -> None:
     env.step(2)
     env.step(2)
     env.step(2)
+    env.step(0)
     saved = env.last_state
     env.save_state("snap")
     for _ in range(3):

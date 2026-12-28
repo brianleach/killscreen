@@ -62,5 +62,20 @@ noop frames. Real Donkey Kong view adapters and training wrappers come in later 
 Milestone 1 covers synthetic movement, jump arc, wall bounce, landing pause, ladders,
 15-pixel fall death, hazards, collectibles, extra life at 7000, goal clear, death/respawn,
 game over, RNG ticking, level/screen tables, save/load, CLI and the Gymnasium env contract.
-The bonus overflow helper returns 4 at level 22. Screen mechanics and MAME trace validation
-come next.
+The bonus overflow helper returns 4 at level 22.
+
+Milestone 2 adds the barrel screen: runtime scene extraction from a live MAME session,
+rolling barrels with tile-boundary height updates, girder-end drift and bounce physics, wild
+barrel bounces, ladder descent decisions, Kong's throw sequence and blue barrel timing, oil
+drum lighting, barrel-jump scoring, barrel collision, the recorded death/respawn timeline and
+screen clear. The replay harness matches the recorded 700-frame stationary trace and the
+2,445-frame full barrel-screen trace (through the screen clear) on every compared field at
+every frame: top-level state, Mario state and all ten barrel records. The synthetic scene and
+synthetic throw-sequence test run without any real data.
+
+Validation commands and results are in `validation/README.md`. Throughput on the local
+machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s against 807 MAME env steps/s.
+
+Not yet modeled on the barrel screen: fireballs and hammers (their state is not in the
+compared replay fields yet), and the transition after the screen-clear celebration into the
+next screen.

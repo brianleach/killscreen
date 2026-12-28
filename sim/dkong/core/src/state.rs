@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::barrel::BarrelState;
 use crate::rng::RngState;
 use crate::scene::ScreenKind;
 
@@ -17,9 +18,10 @@ pub fn fx_to_px(value: Fix) -> i32 {
 
 pub const SCHEMA_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Action {
+    #[default]
     Noop = 0,
     Left = 1,
     Right = 2,
@@ -102,6 +104,11 @@ pub struct MarioState {
     pub walk_phase: u8,
     pub climb_phase: u8,
     pub takeoff_y: Fix,
+    /// First horizontal moves after leaving a ladder move every frame.
+    #[serde(default)]
+    pub ladder_exit_boost: u8,
+    #[serde(default)]
+    pub jump_scored: bool,
 }
 
 impl MarioState {
@@ -121,9 +128,11 @@ impl MarioState {
             alive: true,
             hammer: false,
             jump_held: false,
-            walk_phase: 0,
+            walk_phase: 1,
             climb_phase: 0,
             takeoff_y: fx_px(y_px as i32),
+            ladder_exit_boost: 0,
+            jump_scored: false,
         }
     }
 }
@@ -145,8 +154,22 @@ pub struct State {
     pub rng: RngState,
     pub collected: Vec<bool>,
     pub extra_life_awarded: bool,
-    pub death_timer: u8,
+    pub death_timer: u16,
     pub done: bool,
+    #[serde(default)]
+    pub latched_action: Action,
+    #[serde(default)]
+    pub barrels: Vec<BarrelState>,
+    #[serde(default)]
+    pub oil_lit: bool,
+    #[serde(default)]
+    pub throw_wanted: bool,
+    #[serde(default)]
+    pub throwing: bool,
+    #[serde(default)]
+    pub next_barrel: u8,
+    #[serde(default)]
+    pub blue_bonus: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

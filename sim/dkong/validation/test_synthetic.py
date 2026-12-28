@@ -32,10 +32,10 @@ def test_synthetic_scene_smoke() -> None:
     assert state["mario"]["y"] == scene["spawn"]["y"] * 256
     assert state["difficulty"] == 1
 
-    result = json.loads(sim.step(2, 3))
+    result = json.loads(sim.step(2, 4))
     assert result["done"] is False
     after = sim.state()
-    assert after["frame"] == 3
+    assert after["frame"] == 4
     assert after["mario"]["x"] == scene["spawn"]["x"] * 256 + 2 * 256
     assert after["mario"]["facing"] == "right"
 

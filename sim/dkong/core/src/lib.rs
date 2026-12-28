@@ -1,9 +1,12 @@
+pub mod barrel;
+pub mod barrel_rules;
 pub mod level;
 pub mod rng;
 pub mod rules;
 pub mod scene;
 pub mod state;
 
+pub use barrel::{BarrelGirder, BarrelScene, BarrelState};
 pub use level::{bonus_start_hundreds, screen_order};
 pub use rng::RngState;
 pub use rules::Sim;

@@ -31,9 +31,9 @@ def test_new_state_fields():
 def test_step_and_state_round_trip():
     text = scene_text()
     sim = killscreen_dkong_sim.PySim(text)
-    result = json.loads(sim.step(2, 3))
+    result = json.loads(sim.step(2, 4))
     assert result == {"events": [], "done": False}
-    assert sim.state()["frame"] == 3
+    assert sim.state()["frame"] == 4
     assert sim.state()["mario"]["x"] == 42 * 256
 
     restored = killscreen_dkong_sim.PySim.from_json(text, sim.state_json())
@@ -61,9 +61,11 @@ def test_clone_and_copy_are_independent():
 def test_jump_and_rng_controls():
     sim = killscreen_dkong_sim.PySim(scene_text())
     sim.set_rng(1, 0, 2)
+    first = json.loads(sim.step_frame(5))
+    assert first["events"] == []
     result = json.loads(sim.step_frame(5))
     assert result["events"] == ["jumped"]
     state = sim.state()
     assert state["mario"]["jumping"] is True
-    assert state["rng"]["frame_clock"] == 255
+    assert state["rng"]["frame_clock"] == 254
     assert state["rng"]["random"] == 2

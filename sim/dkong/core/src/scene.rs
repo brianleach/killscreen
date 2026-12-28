@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::barrel::BarrelScene;
 use crate::rng::RngState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,8 @@ pub struct Scene {
     pub extra_life_score: u32,
     #[serde(default)]
     pub rng: RngState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barrel: Option<BarrelScene>,
 }
 
 impl Scene {

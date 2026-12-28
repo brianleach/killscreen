@@ -1,3 +1,4 @@
+use crate::barrel::BarrelState;
 use crate::rng::RngState;
 use crate::scene::{ItemKind, Scene};
 use crate::state::{
@@ -5,10 +6,6 @@ use crate::state::{
     fx_px, fx_to_px,
 };
 
-const WALK_PERIOD: u8 = 3;
-const WALK_STEP_PX: i32 = 2;
-const CLIMB_UP_PERIOD: u8 = 5;
-const CLIMB_DOWN_PERIOD: u8 = 4;
 const CLIMB_STEP_PX: i32 = 2;
 const LADDER_GRIP_PX: i32 = 4;
 const JUMP_LAUNCH: Fix = 328;
@@ -16,9 +13,15 @@ const JUMP_AIR_SPEED: Fix = 128;
 const JUMP_GRAVITY_STEP: Fix = 8;
 const APEX_FRAMES: u16 = 20;
 const LANDING_PAUSE: u8 = 4;
-const DEATH_FRAMES: u8 = 60;
 const MARIO_HALF_WIDTH_PX: i32 = 5;
 const MARIO_HEIGHT_PX: i32 = 15;
+
+// The game's death and respawn timeline, counted in frames after the hit.
+pub(crate) const DEATH_LIVES_FRAME: u16 = 297;
+pub(crate) const DEATH_CLEAR_FRAME: u16 = 459;
+pub(crate) const DEATH_BARRELS_FRAME: u16 = 460;
+pub(crate) const DEATH_BONUS_FRAME: u16 = 461;
+pub(crate) const DEATH_RESPAWN_FRAME: u16 = 525;
 
 /// Clean-room Donkey Kong rules engine. A state is plain data, so cloning a `Sim` is a save
 /// state.
@@ -39,6 +42,11 @@ impl Sim {
         if !(1..=5).contains(&difficulty) {
             return Err("scene difficulty must be in 1..=5".into());
         }
+        let barrels = if scene.barrel.is_some() {
+            vec![BarrelState::default(); 10]
+        } else {
+            Vec::new()
+        };
         let state = State {
             schema: SCHEMA_VERSION,
             frame: 0,
@@ -57,6 +65,13 @@ impl Sim {
             extra_life_awarded: false,
             death_timer: 0,
             done: false,
+            latched_action: Action::Noop,
+            barrels,
+            oil_lit: false,
+            throw_wanted: false,
+            throwing: false,
+            next_barrel: 0,
+            blue_bonus: scene.bonus_start_hundreds.min(255) as u8,
         };
         Ok(Self { scene, state })
     }
@@ -107,18 +122,21 @@ impl Sim {
         StepResult { events, done }
     }
 
-    pub fn step_frame(&mut self, action: Action) -> StepResult {
+    pub fn step_frame(&mut self, requested: Action) -> StepResult {
         if self.state.done {
             return StepResult::empty(true);
         }
         self.state.rng.tick_frame();
         self.state.frame += 1;
         let mut events = Vec::new();
-        let jump_pressed = action.has_jump() && !self.state.mario.jump_held;
-        self.state.mario.jump_held = action.has_jump();
+        // MAME's input port is read one frame after the bridge sets it.
+        let active = self.state.latched_action;
+        self.state.latched_action = requested;
+        let jump_pressed = active.has_jump() && !self.state.mario.jump_held;
+        self.state.mario.jump_held = active.has_jump();
 
         match self.state.phase {
-            Phase::Playing => self.update_playing(action, jump_pressed, &mut events),
+            Phase::Playing => self.update_playing(active, jump_pressed, &mut events),
             Phase::Dying => self.update_dying(&mut events),
             Phase::ScreenClear | Phase::GameOver => {}
         }
@@ -141,8 +159,30 @@ impl Sim {
         } else {
             self.update_ground(action, jump_pressed, events);
         }
-        if self.state.phase == Phase::Playing {
+        if self.state.phase != Phase::Playing {
+            return;
+        }
+        if self.scene.barrel.is_some() {
+            self.update_barrel_screen(action, events);
+            if self.state.phase == Phase::Playing {
+                self.check_barrel_goal(events);
+            }
+        } else {
             self.check_items(events);
+        }
+    }
+
+    fn check_barrel_goal(&mut self, events: &mut Vec<Event>) {
+        let Some(barrel) = self.scene.barrel.as_ref() else {
+            return;
+        };
+        if self.state.mario.on_ladder || self.state.mario.jumping || !self.state.mario.alive {
+            return;
+        }
+        if fx_to_px(self.state.mario.y) <= barrel.goal_y as i32 {
+            self.state.phase = Phase::ScreenClear;
+            self.state.done = true;
+            events.push(Event::ScreenCleared);
         }
     }
 
@@ -151,12 +191,12 @@ impl Sim {
             self.start_jump(action, events);
             return;
         }
-        if matches!(action, Action::Up | Action::Down) && self.try_start_ladder(action) {
+        if matches!(action, Action::Up | Action::Down) {
+            self.try_start_ladder(action);
             return;
         }
         let horizontal = action.horizontal();
         if horizontal == 0 {
-            self.state.mario.walk_phase = 0;
             return;
         }
         self.state.mario.facing = if horizontal < 0 {
@@ -164,12 +204,13 @@ impl Sim {
         } else {
             Facing::Right
         };
-        self.state.mario.walk_phase = (self.state.mario.walk_phase + 1) % WALK_PERIOD;
-        if self.state.mario.walk_phase != 0 {
+        if self.state.mario.walk_phase == 0 {
+            self.state.mario.walk_phase = 2;
             return;
         }
+        self.state.mario.walk_phase -= 1;
         let old_y_px = fx_to_px(self.state.mario.y);
-        let mut new_x = self.state.mario.x + horizontal * WALK_STEP_PX * FX_ONE;
+        let mut new_x = self.state.mario.x + horizontal * FX_ONE;
         let left = fx_px(self.scene.world_left as i32);
         let right = fx_px(self.scene.world_right as i32);
         if new_x < left {
@@ -179,8 +220,9 @@ impl Sim {
         }
         let new_x_px = fx_to_px(new_x);
         if let Some((surface_y, _)) = self.scene.platform_below(new_x_px, old_y_px, 4) {
+            let frac = self.state.mario.y & 0xFF;
             self.state.mario.x = new_x;
-            self.state.mario.y = fx_px(surface_y);
+            self.state.mario.y = fx_px(surface_y) | frac;
         } else {
             self.state.mario.x = new_x;
             self.state.mario.jumping = true;
@@ -219,22 +261,62 @@ impl Sim {
         else {
             return false;
         };
+        if self.state.mario.walk_phase != 0 {
+            self.state.mario.walk_phase -= 1;
+            return true;
+        }
         self.state.mario.on_ladder = true;
         self.state.mario.jumping = false;
         self.state.mario.landing = 0;
-        self.state.mario.x = fx_px(ladder.x as i32);
+        let x_frac = self.state.mario.x & 0xFF;
+        self.state.mario.x = fx_px(ladder.x as i32) | x_frac;
         self.state.mario.climb_phase = 0;
-        self.state.mario.walk_phase = 0;
+        self.state.mario.walk_phase = if action == Action::Up { 4 } else { 3 };
+        self.state.mario.ladder_exit_boost = 0;
+        let top = fx_px(ladder.top_y as i32);
+        let bottom = fx_px(ladder.bottom_y as i32);
+        match action {
+            Action::Up => {
+                self.state.mario.y -= CLIMB_STEP_PX * FX_ONE;
+                if self.state.mario.y <= top {
+                    self.state.mario.y = top;
+                    self.finish_ladder();
+                }
+            }
+            Action::Down => {
+                self.state.mario.y += CLIMB_STEP_PX * FX_ONE;
+                if self.state.mario.y >= bottom {
+                    self.state.mario.y = bottom;
+                    self.finish_ladder();
+                }
+            }
+            _ => {}
+        }
         true
+    }
+
+    fn finish_ladder(&mut self) {
+        self.state.mario.on_ladder = false;
+        self.state.mario.climb_phase = 0;
+        self.state.mario.walk_phase = 4;
     }
 
     fn update_ladder(&mut self, action: Action) {
         let x_px = fx_to_px(self.state.mario.x);
+        let y_px = fx_to_px(self.state.mario.y);
         let Some(ladder) = self
             .scene
             .ladders
             .iter()
-            .find(|ladder| !ladder.broken && (x_px - ladder.x as i32).abs() <= LADDER_GRIP_PX)
+            .filter(|ladder| {
+                !ladder.broken
+                    && (x_px - ladder.x as i32).abs() <= LADDER_GRIP_PX
+                    && y_px >= ladder.top_y as i32 - 2
+                    && y_px <= ladder.bottom_y as i32 + 2
+            })
+            .min_by_key(|ladder| {
+                (y_px - ladder.top_y as i32).abs() + (y_px - ladder.bottom_y as i32).abs()
+            })
             .copied()
         else {
             self.state.mario.on_ladder = false;
@@ -244,27 +326,28 @@ impl Sim {
         let bottom = fx_px(ladder.bottom_y as i32);
         match action {
             Action::Up => {
-                self.state.mario.climb_phase =
-                    (self.state.mario.climb_phase + 1) % CLIMB_UP_PERIOD;
-                if self.state.mario.climb_phase == 0 {
+                if self.state.mario.walk_phase == 0 {
+                    self.state.mario.walk_phase = 4;
                     self.state.mario.y -= CLIMB_STEP_PX * FX_ONE;
+                } else {
+                    self.state.mario.walk_phase -= 1;
                 }
                 if self.state.mario.y <= top {
                     self.state.mario.y = top;
-                    self.state.mario.on_ladder = false;
-                    self.state.mario.climb_phase = 0;
+                    self.finish_ladder();
                 }
             }
             Action::Down => {
-                self.state.mario.climb_phase =
-                    (self.state.mario.climb_phase + 1) % CLIMB_DOWN_PERIOD;
-                if self.state.mario.climb_phase == 0 {
+                let phase = self.state.mario.walk_phase.min(3);
+                if phase == 0 {
+                    self.state.mario.walk_phase = 3;
                     self.state.mario.y += CLIMB_STEP_PX * FX_ONE;
+                } else {
+                    self.state.mario.walk_phase = phase - 1;
                 }
                 if self.state.mario.y >= bottom {
                     self.state.mario.y = bottom;
-                    self.state.mario.on_ladder = false;
-                    self.state.mario.climb_phase = 0;
+                    self.finish_ladder();
                 }
             }
             _ => {}
@@ -279,7 +362,8 @@ impl Sim {
         self.state.mario.fell = false;
         self.state.mario.landing = 0;
         self.state.mario.on_ladder = false;
-        self.state.mario.walk_phase = 0;
+        self.state.mario.jump_scored = false;
+        self.state.mario.x &= !0xFF;
         self.state.mario.y &= !0xFF;
         self.state.mario.takeoff_y = self.state.mario.y;
         self.state.mario.launch = JUMP_LAUNCH;
@@ -336,9 +420,11 @@ impl Sim {
             self.scene
                 .landing_platform(fx_to_px(self.state.mario.x), old_y_px, new_y_px)
         {
-            self.state.mario.y = fx_px(platform_y);
+            let frac = self.state.mario.y & 0xFF;
+            self.state.mario.y = fx_px(platform_y) | frac;
             self.state.mario.jumping = false;
             self.state.mario.on_ladder = false;
+            self.state.mario.past_apex = false;
             self.state.mario.landing = LANDING_PAUSE;
             if self.state.mario.fell {
                 self.die(events);
@@ -406,7 +492,7 @@ impl Sim {
         }
     }
 
-    fn add_score(&mut self, item: u16, points: u32, events: &mut Vec<Event>) {
+    pub(crate) fn add_score(&mut self, item: u16, points: u32, events: &mut Vec<Event>) {
         self.state.score += points;
         events.push(Event::Scored { item, points });
         if !self.state.extra_life_awarded
@@ -419,31 +505,57 @@ impl Sim {
         }
     }
 
-    fn die(&mut self, events: &mut Vec<Event>) {
+    pub(crate) fn die(&mut self, events: &mut Vec<Event>) {
         if !self.state.mario.alive && self.state.phase == Phase::Dying {
             return;
         }
         self.state.mario.alive = false;
-        self.state.mario.jumping = false;
-        self.state.mario.on_ladder = false;
         self.state.phase = Phase::Dying;
-        self.state.death_timer = DEATH_FRAMES;
-        self.state.lives = self.state.lives.saturating_sub(1);
+        self.state.death_timer = 0;
         events.push(Event::LifeLost);
     }
 
     fn update_dying(&mut self, events: &mut Vec<Event>) {
-        if self.state.death_timer > 0 {
-            self.state.death_timer -= 1;
+        self.state.death_timer = self.state.death_timer.saturating_add(1);
+        if self.state.death_timer == DEATH_LIVES_FRAME {
+            self.state.lives = self.state.lives.saturating_sub(1);
+            if self.state.lives == 0 {
+                self.state.phase = Phase::GameOver;
+                self.state.done = true;
+                events.push(Event::GameOver);
+                return;
+            }
         }
-        if self.state.death_timer > 0 {
-            return;
+        if self.state.death_timer == DEATH_CLEAR_FRAME {
+            self.state.mario.x = 0;
+            self.state.mario.y = 0;
+            self.state.mario.vx = 0;
+            self.state.mario.launch = 0;
+            self.state.mario.jumping = false;
+            self.state.mario.on_ladder = false;
+            self.state.mario.jump_frames = 0;
+            self.state.mario.landing = 0;
+            self.state.mario.past_apex = false;
+            self.state.mario.fell = false;
+            self.state.bonus_start = 0;
+            self.state.bonus_left = 0;
+            self.state.blue_bonus = 0;
+            self.state.oil_lit = false;
         }
-        if self.state.lives == 0 {
-            self.state.phase = Phase::GameOver;
-            self.state.done = true;
-            events.push(Event::GameOver);
-        } else {
+        if self.state.death_timer == DEATH_BARRELS_FRAME {
+            self.state.throw_wanted = false;
+            self.state.throwing = false;
+            self.state.next_barrel = 0;
+            for barrel in &mut self.state.barrels {
+                *barrel = BarrelState::default();
+            }
+        }
+        if self.state.death_timer == DEATH_BONUS_FRAME {
+            self.state.bonus_start = self.scene.bonus_start_hundreds;
+            self.state.bonus_left = self.scene.bonus_start_hundreds;
+            self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
+        }
+        if self.state.death_timer == DEATH_RESPAWN_FRAME {
             self.state.mario = MarioState::at(self.scene.spawn.x, self.scene.spawn.y);
             self.state.phase = Phase::Playing;
             self.state.death_timer = 0;
@@ -451,3 +563,4 @@ impl Sim {
         }
     }
 }
+

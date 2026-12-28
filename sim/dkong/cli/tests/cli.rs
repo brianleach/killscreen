@@ -69,13 +69,13 @@ fn init_and_step_round_trip() {
             "--action",
             "2",
             "--frames",
-            "3",
+            "4",
         ])
         .output()
         .unwrap();
     assert!(step.status.success(), "{step:?}");
     let value: serde_json::Value = serde_json::from_slice(&step.stdout).unwrap();
-    assert_eq!(value["state"]["frame"], 3);
+    assert_eq!(value["state"]["frame"], 4);
     assert_eq!(value["state"]["mario"]["x"], 42 * 256);
     assert_eq!(value["result"]["done"], false);
 
