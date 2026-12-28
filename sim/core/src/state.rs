@@ -174,6 +174,9 @@ pub struct GhostState {
     /// House release flag (leaving ghosts stay in_house until the exit).
     #[serde(default)]
     pub released: bool,
+    /// Revived during a ghost-eat freeze and still waiting to leave the house.
+    #[serde(default)]
+    pub revived_waiting: bool,
     /// Half-pixel house movement phase (0..16).
     #[serde(default)]
     pub house_phase: u8,

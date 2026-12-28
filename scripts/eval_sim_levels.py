@@ -57,6 +57,7 @@ def run_one(
     sticky: float,
     delay: int,
     max_steps: int,
+    random_directions: str | None = None,
 ) -> dict:
     import torch
 
@@ -67,21 +68,29 @@ def run_one(
     model, meta = load_checkpoint(policy)
     if meta["obs_mode"] != "maze_turns":
         raise ValueError(f"{policy} plays from {meta['obs_mode']}, not maze_turns")
+    directions = None
+    if random_directions is not None:
+        directions = np.load(random_directions)
     env = SimPacmanEnv(
         board,
         level=level,
         sticky_action_prob=sticky,
         start_delay_max_frames=delay,
         obs_mode="maze_turns",
+        random_directions=directions,
     )
     obs, info = env.reset(seed=seed)
     steps = 0
     lives = int(info.get("lives", 3))
+    lives_lost = 0
     cleared = 0
     while steps < max_steps:
         obs, _, term, trunc, info = env.step(int(greedy_action(model, obs)))
         steps += 1
-        lives = int(info.get("lives", lives))
+        new_lives = int(info.get("lives", lives))
+        if new_lives < lives:
+            lives_lost += lives - new_lives
+        lives = new_lives
         if int(info["level_display"]) > level:
             cleared = 1
             break
@@ -94,6 +103,7 @@ def run_one(
         "cleared": cleared,
         "steps": steps,
         "lives": lives,
+        "lives_lost": lives_lost,
     }
 
 
@@ -107,16 +117,29 @@ def evaluate(
     delay: int = 30,
     max_steps: int = 30000,
     workers: int = 6,
+    random_directions: str | None = None,
 ) -> dict:
     tasks = [(seed, level) for level in levels for seed in seeds]
     rows = []
     if workers <= 1:
         for seed, level in tasks:
-            rows.append(run_one(seed, level, policy, board, sticky, delay, max_steps))
+            rows.append(
+                run_one(seed, level, policy, board, sticky, delay, max_steps, random_directions)
+            )
     else:
         with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
             jobs = [
-                pool.submit(run_one, seed, level, policy, board, sticky, delay, max_steps)
+                pool.submit(
+                    run_one,
+                    seed,
+                    level,
+                    policy,
+                    board,
+                    sticky,
+                    delay,
+                    max_steps,
+                    random_directions,
+                )
                 for seed, level in tasks
             ]
             for done in as_completed(jobs):
@@ -129,12 +152,12 @@ def evaluate(
             "games": len(selected),
             "cleared": cleared,
             "clear_rate": cleared / max(1, len(selected)),
-            "mean_lives_lost": float(np.mean([3 - row["lives"] for row in selected]))
+            "mean_lives_lost": float(
+                np.mean([row.get("lives_lost", 3 - row["lives"]) for row in selected])
+            )
             if selected
             else 0.0,
-            "mean_steps": float(np.mean([row["steps"] for row in selected]))
-            if selected
-            else 0.0,
+            "mean_steps": float(np.mean([row["steps"] for row in selected])) if selected else 0.0,
         }
     return {"policy": policy, "levels": by_level, "episodes": rows}
 
@@ -149,6 +172,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--delay", type=int, default=30)
     parser.add_argument("--max-steps", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--random-directions", default=None)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
     summary = evaluate(
@@ -160,6 +184,7 @@ def main(argv: list[str] | None = None) -> None:
         delay=args.delay,
         max_steps=args.max_steps,
         workers=args.workers,
+        random_directions=args.random_directions,
     )
     print(json.dumps(summary["levels"], indent=2), flush=True)
     if args.out is not None:
