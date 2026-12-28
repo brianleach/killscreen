@@ -614,3 +614,5 @@ lives lost per board from 0.29-0.40 to about 0.01. Rollout batches can also use 
 
 The deterministic route result remains the cleaner kill screen (sticky off: 0 deaths,
 4 lives, score 668,800). The sticky-actions run above is the planner, not a learned policy.
+The Pac-Man kill-screen milestone is closed as of December 28, 2026; no further training
+is planned in this repository.

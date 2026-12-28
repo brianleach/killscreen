@@ -1369,6 +1369,9 @@ Verified API details (0.289):
 
 ## Pac-Man sticky-actions kill screen (December 28, 2026)
 
+- Milestone closed December 28, 2026: the planner reached the kill screen under sticky
+  actions 0.25 and the result was validated in live MAME. Pac-Man training here is finished;
+  do not start new DAgger/PPO runs unless the project is reopened.
 - Early-turn buffering: when Pac-Man's current direction can move and the path's next turn
   direction is blocked at the current tile and every tile before the turn tile, the planner
   requests the turn direction early. Once the action becomes that direction, sticky repeats
