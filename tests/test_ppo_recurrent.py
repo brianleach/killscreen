@@ -324,6 +324,37 @@ def test_curriculum_wrapper_ramps_sticky_and_start_delay() -> None:
     assert base.start_delay_max_frames == 30
 
 
+def test_curriculum_wrapper_holds_end_values_after_warmup() -> None:
+    module = _script_module()
+    base = _FakeStateEnv()
+    env = module.CurriculumEnv(
+        base,
+        sticky_start=0.0,
+        sticky_end=0.25,
+        delay_start=0,
+        delay_end=30,
+        warmup=0.25,
+    )
+    env.set_progress(0.125)
+    assert base.sticky_action_prob == pytest.approx(0.125)
+    assert base.start_delay_max_frames == 15
+    env.set_progress(0.5)
+    assert base.sticky_action_prob == pytest.approx(0.25)
+    assert base.start_delay_max_frames == 30
+    env.set_progress(1.0)
+    assert base.sticky_action_prob == pytest.approx(0.25)
+    assert base.start_delay_max_frames == 30
+    with pytest.raises(ValueError, match="warmup"):
+        module.CurriculumEnv(
+            _FakeStateEnv(),
+            sticky_start=0.0,
+            sticky_end=0.25,
+            delay_start=0,
+            delay_end=30,
+            warmup=0.0,
+        )
+
+
 def test_reward_shaper_modes() -> None:
     module = _script_module()
     base = _FakeStateEnv()
@@ -362,3 +393,83 @@ def test_reward_shaper_modes() -> None:
     env2.reset()
     _, reward2, _, _, _ = env2.step(0)
     assert reward2 == pytest.approx(6.75)
+
+
+def test_reward_shaper_pays_terminal_death_once() -> None:
+    module = _script_module()
+    base = _FakeStateEnv()
+    base.last_state["death_flag"] = 0
+    base.next_state = dict(base.last_state)
+    env = module.RewardShaper(
+        base,
+        mode="shaped",
+        dot_reward=1.0,
+        ghost_reward=0.0,
+        death_penalty=-20.0,
+        clear_bonus=50.0,
+        step_cost=0.0,
+    )
+    env.reset()
+    base.next_state = {
+        "dots_remaining": 10,
+        "ghosts_eaten": 0,
+        "lives": 3,
+        "level": 0,
+        "score": 0,
+        "death_flag": 1,
+    }
+    _, reward, _, _, _ = env.step(0)
+    assert reward == pytest.approx(-20.0)
+    base.next_state = {
+        "dots_remaining": 10,
+        "ghosts_eaten": 0,
+        "lives": 2,
+        "level": 0,
+        "score": 0,
+        "death_flag": 0,
+    }
+    _, reward, _, _, _ = env.step(0)
+    assert reward == pytest.approx(0.0)
+
+
+def test_reward_shaper_pays_single_level_clear_once() -> None:
+    module = _script_module()
+    base = _FakeStateEnv()
+    base.last_state["death_flag"] = 0
+    base.next_state = dict(base.last_state)
+    env = module.RewardShaper(
+        base,
+        mode="shaped",
+        dot_reward=1.0,
+        ghost_reward=0.0,
+        death_penalty=-20.0,
+        clear_bonus=50.0,
+        step_cost=0.0,
+    )
+    env.reset()
+    base.next_state = {
+        "dots_remaining": 0,
+        "dots_eaten": 10,
+        "ghosts_eaten": 0,
+        "lives": 3,
+        "level": 0,
+        "score": 0,
+        "death_flag": 0,
+    }
+    _, reward, _, _, _ = env.step(0)
+    assert reward == pytest.approx(10.0 + 50.0)
+    # Staying on the cleared board does not pay again.
+    _, reward, _, _, _ = env.step(0)
+    assert reward == pytest.approx(0.0)
+    # Advancing the level after that clear does not pay the bonus twice.
+    base.next_state = {
+        "dots_remaining": 10,
+        "dots_eaten": 0,
+        "ghosts_eaten": 0,
+        "lives": 3,
+        "level": 1,
+        "score": 0,
+        "death_flag": 0,
+    }
+    _, reward, _, _, _ = env.step(0)
+    assert reward == pytest.approx(0.0)

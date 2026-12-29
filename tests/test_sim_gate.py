@@ -81,6 +81,60 @@ def test_compare_summaries_uses_clears_then_lives_then_steps() -> None:
     assert promote and "mean_steps" in reason
 
 
+def test_compare_summaries_prefers_dots_and_score_over_steps() -> None:
+    promote, reason = compare_summaries(
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=160.0,
+            mean_score=1700.0,
+            mean_steps=700.0,
+        ),
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=150.0,
+            mean_score=1800.0,
+            mean_steps=750.0,
+        ),
+    )
+    assert promote and "mean_dots_eaten" in reason
+    promote, reason = compare_summaries(
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=150.0,
+            mean_score=1700.0,
+            mean_steps=700.0,
+        ),
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=150.0,
+            mean_score=1800.0,
+            mean_steps=750.0,
+        ),
+    )
+    assert not promote and "mean_score" in reason
+    promote, reason = compare_summaries(
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=150.0,
+            mean_score=1800.0,
+            mean_steps=700.0,
+        ),
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=150.0,
+            mean_score=1800.0,
+            mean_steps=750.0,
+        ),
+    )
+    assert not promote and "mean_steps" in reason
+
+
 def test_gate_report_includes_candidate_champion_and_verdict() -> None:
     report = gate_report(
         "runs/run/step_0251904.pt",

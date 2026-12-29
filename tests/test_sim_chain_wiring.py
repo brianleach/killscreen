@@ -205,6 +205,33 @@ def test_reward_shaper_pays_last_dots_on_level_clear() -> None:
     assert reward == pytest.approx(2.0 * 1 + 20.0)
 
 
+def test_single_level_shaped_reward_pays_clear_bonus(tmp_path: Path) -> None:
+    module = _train_module()
+    board = tmp_path / "one_dot.json"
+    board.write_text(json.dumps(_one_dot_board()))
+    env = module.make_env(
+        str(board),
+        level=1,
+        obs_mode="maze",
+        sticky_start=0.0,
+        sticky_end=0.0,
+        start_delay_start=0,
+        start_delay_end=0,
+        near_deaths=0.0,
+        reward_mode="shaped",
+        dot_reward=1.0,
+        clear_bonus=50.0,
+        step_cost=0.0,
+    )
+    try:
+        env.reset(seed=1)
+        _, reward, terminated, truncated, _ = env.step(3)
+        assert terminated and not truncated
+        assert reward == pytest.approx(1.0 + 50.0)
+    finally:
+        env.close()
+
+
 def test_chain_near_deaths_wrapper_and_snapshot_guard(tmp_path: Path) -> None:
     module = _train_module()
     board = tmp_path / "one_dot.json"

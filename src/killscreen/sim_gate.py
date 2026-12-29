@@ -77,30 +77,31 @@ def resolve_seeds(args: Any) -> tuple[list[int], str | None]:
 def compare_summaries(
     candidate: dict[str, Any], champion: dict[str, Any] | None
 ) -> tuple[bool, str]:
-    """Promote on clears, then fewer lives lost, then steps.
+    """Promote on clears, then fewer lives lost, more dots, higher score, then steps.
 
-    With clears on the board, fewer steps means a faster clear. With no
-    clears, more steps means the policy survived longer before losing its
-    lives, which is progress rather than regression.
+    Dots and score are compared before steps because evaluation steps include
+    the frames spent in death animations, so steps partly measure how long a
+    policy was dead. With clears on the board, fewer steps means a faster
+    clear. With no clears, more steps means the policy survived longer before
+    losing its lives.
     """
     if champion is None:
         return True, "no champion yet"
-    cand_cleared = float(candidate["cleared"])
-    champ_cleared = float(champion["cleared"])
-    if cand_cleared != champ_cleared:
-        if cand_cleared > champ_cleared:
-            return True, f"candidate better on cleared ({cand_cleared:.3f} vs {champ_cleared:.3f})"
-        return False, f"candidate worse on cleared ({cand_cleared:.3f} vs {champ_cleared:.3f})"
-    cand_lives = float(candidate["mean_lives_lost"])
-    champ_lives = float(champion["mean_lives_lost"])
-    if cand_lives != champ_lives:
-        if cand_lives < champ_lives:
-            return True, (
-                f"candidate better on mean_lives_lost ({cand_lives:.3f} vs {champ_lives:.3f})"
-            )
-        return False, f"candidate worse on mean_lives_lost ({cand_lives:.3f} vs {champ_lives:.3f})"
-    cand_steps = float(candidate["mean_steps"])
-    champ_steps = float(champion["mean_steps"])
+    for key, higher_is_better in (
+        ("cleared", True),
+        ("mean_lives_lost", False),
+        ("mean_dots_eaten", True),
+        ("mean_score", True),
+    ):
+        cand = float(candidate.get(key, 0.0))
+        champ = float(champion.get(key, 0.0))
+        if cand != champ:
+            better = cand > champ if higher_is_better else cand < champ
+            word = "better" if better else "worse"
+            return better, f"candidate {word} on {key} ({cand:.3f} vs {champ:.3f})"
+    cand_cleared = float(candidate.get("cleared", 0.0))
+    cand_steps = float(candidate.get("mean_steps", 0.0))
+    champ_steps = float(champion.get("mean_steps", 0.0))
     if cand_steps != champ_steps:
         cand_better = cand_steps < champ_steps if cand_cleared > 0 else cand_steps > champ_steps
         if cand_better:

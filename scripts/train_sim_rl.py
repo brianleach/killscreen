@@ -46,7 +46,12 @@ from killscreen.sim_lives import SimPacmanLives
 
 
 class CurriculumEnv(gym.Wrapper):
-    """Update sticky-action probability and start-delay range with training progress."""
+    """Update sticky-action probability and start-delay range with training progress.
+
+    ``warmup`` is the fraction of training over which the settings ramp from
+    start to end; after that they hold at the end values. The default 1.0
+    ramps over the whole run.
+    """
 
     def __init__(
         self,
@@ -56,6 +61,7 @@ class CurriculumEnv(gym.Wrapper):
         sticky_end: float,
         delay_start: int,
         delay_end: int,
+        warmup: float = 1.0,
     ) -> None:
         super().__init__(env)
         for name, value in (("sticky_start", sticky_start), ("sticky_end", sticky_end)):
@@ -63,17 +69,21 @@ class CurriculumEnv(gym.Wrapper):
                 raise ValueError(f"{name} must be in [0, 1]")
         if delay_start < 0 or delay_end < 0:
             raise ValueError("start delay values must be nonnegative")
+        if warmup <= 0.0:
+            raise ValueError("warmup must be positive")
         self.sticky_start = float(sticky_start)
         self.sticky_end = float(sticky_end)
         self.delay_start = int(delay_start)
         self.delay_end = int(delay_end)
+        self.warmup = float(warmup)
         self.progress = 0.0
         self.set_progress(0.0)
 
     def set_progress(self, progress: float) -> dict[str, Any]:
         self.progress = min(1.0, max(0.0, float(progress)))
-        sticky = self.sticky_start + (self.sticky_end - self.sticky_start) * self.progress
-        delay = self.delay_start + (self.delay_end - self.delay_start) * self.progress
+        ramp = min(1.0, self.progress / self.warmup)
+        sticky = self.sticky_start + (self.sticky_end - self.sticky_start) * ramp
+        delay = self.delay_start + (self.delay_end - self.delay_start) * ramp
         delay_frames = int(round(delay))
         base = self.env.unwrapped
         base.sticky_action_prob = sticky
@@ -118,6 +128,7 @@ class RewardShaper(gym.Wrapper):
         self.score_weight = float(score_weight)
         self.step_cost = float(step_cost)
         self._prev_state: dict[str, int] | None = None
+        self._clear_paid = False
 
     def _state(self) -> dict[str, int] | None:
         state = getattr(self.env.unwrapped, "last_state", None)
@@ -128,18 +139,26 @@ class RewardShaper(gym.Wrapper):
     ) -> tuple[Any, dict[str, Any]]:
         obs, info = self.env.reset(seed=seed, options=options)
         self._prev_state = self._state()
+        self._clear_paid = False
         return obs, info
 
     def _shaped(self, prev: dict[str, int], cur: dict[str, int]) -> float:
         reward = 0.0
         level_delta = max(0, int(cur.get("level", 0)) - int(prev.get("level", 0)))
         if level_delta == 0:
-            eaten = max(0, int(prev.get("dots_remaining", 0)) - int(cur.get("dots_remaining", 0)))
+            prev_remaining = max(0, int(prev.get("dots_remaining", 0)))
+            cur_remaining = max(0, int(cur.get("dots_remaining", 0)))
+            eaten = max(0, prev_remaining - cur_remaining)
             reward += self.dot_reward * eaten
             ghosts_prev = int(prev.get("ghosts_eaten", 0))
             ghosts_cur = int(cur.get("ghosts_eaten", 0))
             ghost_delta = ghosts_cur - ghosts_prev if ghosts_cur >= ghosts_prev else ghosts_cur
             reward += self.ghost_reward * max(0, ghost_delta)
+            if prev_remaining > 0 and cur_remaining == 0 and not self._clear_paid:
+                # A single-level wrapper ends the episode on the last dot,
+                # before the level counter advances.
+                reward += self.clear_bonus
+                self._clear_paid = True
         else:
             # The chain wrapper waits through clear and intermission, so the next
             # state is the fresh board with all its dots left. Any dots left on
@@ -152,14 +171,29 @@ class RewardShaper(gym.Wrapper):
                 and cur_remaining > prev_remaining
             ):
                 reward += self.dot_reward * prev_remaining
+            if not self._clear_paid:
+                reward += self.clear_bonus * level_delta
+            self._clear_paid = False
         if self.score_weight:
             score_prev = int(prev.get("score", 0))
             score_cur = int(cur.get("score", 0))
             delta = score_cur - score_prev if score_cur >= score_prev else score_cur
             reward += self.score_weight * max(0, delta)
-        lives_lost = max(0, int(prev.get("lives", 0)) - int(cur.get("lives", 0)))
-        reward += self.death_penalty * lives_lost
-        reward += self.clear_bonus * level_delta
+        prev_lives = int(prev.get("lives", 0))
+        cur_lives = int(cur.get("lives", 0))
+        lives_lost = max(0, prev_lives - cur_lives)
+        prev_dead = int(prev.get("death_flag", 0)) != 0
+        cur_dead = int(cur.get("death_flag", 0)) != 0
+        if prev_dead:
+            # The penalty was paid when death_flag rose, before lives updated.
+            deaths_paid = 0
+        elif cur_dead:
+            # Terminal deaths end on the collision frame, before the lives
+            # counter decrements. Pay the penalty for this death once.
+            deaths_paid = max(1, lives_lost)
+        else:
+            deaths_paid = lives_lost
+        reward += self.death_penalty * deaths_paid
         return reward
 
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict[str, Any]]:
@@ -197,6 +231,7 @@ def make_env(
     step_cost: float = -0.01,
     chain: bool = False,
     chain_stop_level: int | None = None,
+    curriculum_warmup: float = 1.0,
 ) -> gym.Env:
     env: gym.Env = SimPacmanEnv(
         board,
@@ -234,6 +269,7 @@ def make_env(
         sticky_end=sticky_end,
         delay_start=start_delay_start,
         delay_end=start_delay_end,
+        warmup=curriculum_warmup,
     )
 
 
@@ -270,6 +306,7 @@ def env_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "step_cost": args.step_cost,
         "chain": chain_enabled(args),
         "chain_stop_level": args.chain_stop_level if chain_enabled(args) else None,
+        "curriculum_warmup": args.curriculum_warmup,
     }
 
 
@@ -422,6 +459,12 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--sticky-end", type=float, default=0.25)
     out.add_argument("--start-delay-start", type=int, default=0)
     out.add_argument("--start-delay-end", type=int, default=30)
+    out.add_argument(
+        "--curriculum-warmup",
+        type=float,
+        default=1.0,
+        help="fraction of training over which sticky/delay ramp, then hold at the end values",
+    )
     out.add_argument("--resume", default=None)
     out.add_argument("--resume-logit-scale", type=float, default=1.0)
     out.add_argument("--checkpoint-every", type=int, default=50_000)
@@ -516,6 +559,8 @@ def main(argv: list[str] | None = None) -> None:
         parser().error("sticky probabilities must be in [0, 1]")
     if args.start_delay_start < 0 or args.start_delay_end < 0:
         parser().error("start delay values must be nonnegative")
+    if args.curriculum_warmup <= 0.0:
+        parser().error("curriculum warmup must be positive")
     if args.chain:
         start_level = resolved_level(args)
         if not 1 <= start_level <= 256:
