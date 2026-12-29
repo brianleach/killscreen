@@ -16,8 +16,10 @@ planner and route library remain benchmarks and data generators only.
   engine, not by a learned policy.
 - The best learned policy cleared about 35 of 100 level-21 boards with 2.61 lives lost per
   board at sticky 0.25, and full games never passed level 8.
-- Most earlier learned policies copied planner labels or planner routes. That is useful for
-  bootstrapping, but it makes "is this AI?" a fair objection.
+- Most earlier learned policies copied planner labels or planner routes. That is legitimate
+  guided learning, the same way a human learns from a strategy guide or an expert video, as
+  long as the learned network acts alone at evaluation time. Report guided and pure-RL
+  results separately so the contribution of each is clear.
 
 ## Success criteria
 
@@ -153,29 +155,70 @@ simulator seeds. The final test block 800200-800299 has not been used.
   check. Free-tier RL sampling was too slow for practical iterative training: a tiny smoke
   run took 20 minutes for 4 short episodes and produced zero optimizer steps after the
   reward-variance filter.
-- The LLM path is not the main route to a strong Pac-Man agent. It stays documented as a side
-  experiment.
+- The LLM path is not fast enough for live Pac-Man and is not competitive as the main learner.
+  It stays documented as an archived side experiment.
 
-## New plan
+## Revised plan: planner as teacher, better state tracking, and memory
 
-1. **Freeze the current pure-RL result.** Keep `step_1523712.pt` and the 100-seed comparison
-   as the honest baseline. Do not run more identical PPO jobs.
-2. **Fix the learning problem before spending compute.** Run small, bounded experiments on
-   the 20 diagnostics seeds first, with a 2M-step cap each:
-   - legal-action masking during training, not only at evaluation, to test whether wall
-     buffering is an action-space artifact;
-   - a feedforward actor-critic from scratch with the old 256/512 separate heads, to test
-     whether the shared GRU architecture is underfitting;
-   - a mixed-level curriculum (levels 1-21) to test whether level-21-only exploration is the
-     bottleneck;
-   - self-imitation from the policy's own high-dot trajectories, with no planner labels.
-3. **Stop rule.** Promote a new direction only if it beats 1 of 20 diagnostics clears clearly
-   and then improves the 100-seed selection clear rate. Otherwise record the negative result
-   and stop.
-4. **Separate warm-start benchmark.** If we use planner-derived weights for a stronger
-   learned baseline, label it explicitly as warm-started and report it separately from the
-   pure-RL ablation.
-5. **Final test and MAME.** Do not touch seeds 800200-800299 or claim a live MAME result
-   until a candidate clears at least 50 of 100 selection seeds.
-6. **Archive LLM work.** Keep the local LLM policy adapter and Fireworks harness as isolated
-   optional PRs. Do not spend more free-tier or paid training compute on them now.
+The planner is not contamination. It is the strongest Pac-Man player in the repo, and using
+its games as training material is like a human reading a how-to-play book or watching an
+expert video. At evaluation time the learned network still acts alone: no planner rollouts,
+labels, routes, or scripted actions. Planner demonstrations are training data only.
+
+The pure-RL runs remain a useful ablation, but they should not be the only route. The old
+learned baseline (`pac21_sticky_best.pt`, 32 of 100 selection clears) already showed that
+planner-guided learning works. It was trained before the early-turn buffering fix and on the
+old 150-value view.
+
+### Step 1: record teacher demonstrations on the better state view
+
+- Use the current planner with early-turn buffering under sticky actions 0.25 and start delay
+  0-30 as the teacher. It clears 100 of 100 level-21 boards under these conditions.
+- Record fresh planner games on training seeds only, with the 172-value
+  `maze_turns_actions` view and the planner's action scores. Start with level 21, then levels
+  1 to 21 for the full-game chain.
+- Treat turn timing as an explicit state problem. The view now carries the buffered desired
+  direction, last requested action, last played action, sticky override flag, pause frames,
+  and cornering state. Add a short action-history window or recurrent memory if the copy
+  still loses timing information.
+- Keep all real boards, routes, and recorded games under gitignored `data/`.
+
+### Step 2: copy and correct the teacher
+
+- Train a feedforward actor-critic copy on the new view, using hard planner labels and
+  planner scores as soft targets. Measure whether the copy learns turn timing better than the
+  old 32 of 100 baseline.
+- Run DAgger/correction rounds: the policy plays about 80% of turns while the planner labels
+  every live step. Train on all live rows, disagreement rows, and near-death rows, with a KL
+  anchor to the previous copy and a champion gate.
+- Compare every copy on the same 100 selection seeds. First target is at least 50 of 100
+  clears, then 80 of 100. Use 20 diagnostics seeds for quick iteration before the full
+  selection block.
+- If the feedforward copy still struggles with sticky timing, test explicit memory: a window
+  of recent actions or a recurrent policy trained on the same teacher rows. Keep the old
+  `maze_turns` view frozen so existing checkpoints still load.
+
+### Step 3: RL fine-tuning and ablation
+
+- Once a guided copy is strong, run PPO fine-tuning from it using game rewards only. Report
+  three separate numbers: pure RL from scratch (1 of 100), planner-guided copy, and guided
+  copy plus RL.
+- Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
+  selection at evaluation time.
+- Stop spending compute on from-scratch PPO and on LLM training. The LLM and Fireworks PRs
+  remain archived references.
+
+### Step 4: full-game chain and kill screen
+
+- After level 21 is strong, collect planner demonstrations across the full-game chain and
+  train the learned policy through levels 1 to 21 and beyond.
+- Target the level-256 kill screen in the simulator, then confirm on live MAME.
+- Do not touch final-test seeds 800200-800299 until a candidate clears at least 50 of 100
+  selection seeds. Do not claim a MAME result before live confirmation.
+
+### Stop rules
+
+- One bounded experiment per hypothesis, with a 2M-step or 2-round cap before checking the
+  diagnostics seeds.
+- Promote only when a change clearly improves the 100-seed selection clear rate.
+- Record negative results and keep the best checkpoint as champion.
