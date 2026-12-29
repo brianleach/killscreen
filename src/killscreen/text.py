@@ -75,15 +75,19 @@ def render_state(game: GameDef, state: dict[str, int], vram: bytes) -> str:
     return f"maze:\n{maze}\nstatus: {' '.join(status)}"
 
 
-def action_prompt(game: GameDef, state: dict[str, int], vram: bytes) -> str:
-    """The full user prompt: instructions, action list, then the state."""
+def action_instructions(game: GameDef) -> str:
+    """The instruction header shared by single-turn and multi-turn prompts."""
     actions = ", ".join(game.action_names())
-    header = (
+    return (
         f"You are playing {game.display_name}. "
         f"Choose Pac-Man's next action from: {actions}. "
         "Reply with the action name only."
     )
-    return f"{header}\n\n{render_state(game, state, vram)}"
+
+
+def action_prompt(game: GameDef, state: dict[str, int], vram: bytes) -> str:
+    """The full user prompt: instructions, action list, then the state."""
+    return f"{action_instructions(game)}\n\n{render_state(game, state, vram)}"
 
 
 def parse_action(answer: str, actions: list[str]) -> str | None:
