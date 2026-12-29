@@ -81,6 +81,41 @@ def test_compare_summaries_uses_clears_then_lives_then_steps() -> None:
     assert promote and "mean_steps" in reason
 
 
+def test_compare_summaries_prefers_dots_and_score_over_lives_when_no_clears() -> None:
+    promote, reason = compare_summaries(
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.05,
+            mean_dots_eaten=191.9,
+            mean_score=3533.0,
+            mean_steps=2023.0,
+        ),
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=161.6,
+            mean_score=1718.0,
+            mean_steps=1694.0,
+        ),
+    )
+    assert promote and "mean_dots_eaten" in reason
+    promote, reason = compare_summaries(
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=160.0,
+            mean_score=1700.0,
+        ),
+        _summary(
+            cleared=0,
+            mean_lives_lost=3.0,
+            mean_dots_eaten=160.0,
+            mean_score=1800.0,
+        ),
+    )
+    assert not promote and "mean_score" in reason
+
+
 def test_compare_summaries_prefers_dots_and_score_over_steps() -> None:
     promote, reason = compare_summaries(
         _summary(

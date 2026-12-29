@@ -77,29 +77,43 @@ def resolve_seeds(args: Any) -> tuple[list[int], str | None]:
 def compare_summaries(
     candidate: dict[str, Any], champion: dict[str, Any] | None
 ) -> tuple[bool, str]:
-    """Promote on clears, then fewer lives lost, more dots, higher score, then steps.
+    """Promote on clears, then the best progress signal for that regime.
 
-    Dots and score are compared before steps because evaluation steps include
-    the frames spent in death animations, so steps partly measure how long a
-    policy was dead. With clears on the board, fewer steps means a faster
-    clear. With no clears, more steps means the policy survived longer before
-    losing its lives.
+    When both policies clear nothing, dots and score measure progress better
+    than lives lost because almost every non-clearing game loses all three
+    starting lives, while an extra life at 10,000 points can make a better
+    policy look worse by a fraction of a life. Once clears are on the board,
+    fewer lives lost comes first, then dots and score. Steps are the final
+    tie-breaker: fewer steps for clears, more steps for survival when no
+    clears are present.
     """
     if champion is None:
         return True, "no champion yet"
-    for key, higher_is_better in (
-        ("cleared", True),
-        ("mean_lives_lost", False),
-        ("mean_dots_eaten", True),
-        ("mean_score", True),
-    ):
+    cand_cleared = float(candidate.get("cleared", 0.0))
+    champ_cleared = float(champion.get("cleared", 0.0))
+    if cand_cleared != champ_cleared:
+        better = cand_cleared > champ_cleared
+        word = "better" if better else "worse"
+        return better, f"candidate {word} on cleared ({cand_cleared:.3f} vs {champ_cleared:.3f})"
+    if cand_cleared == 0:
+        metrics: tuple[tuple[str, bool], ...] = (
+            ("mean_dots_eaten", True),
+            ("mean_lives_lost", False),
+            ("mean_score", True),
+        )
+    else:
+        metrics = (
+            ("mean_lives_lost", False),
+            ("mean_dots_eaten", True),
+            ("mean_score", True),
+        )
+    for key, higher_is_better in metrics:
         cand = float(candidate.get(key, 0.0))
         champ = float(champion.get(key, 0.0))
         if cand != champ:
             better = cand > champ if higher_is_better else cand < champ
             word = "better" if better else "worse"
             return better, f"candidate {word} on {key} ({cand:.3f} vs {champ:.3f})"
-    cand_cleared = float(candidate.get("cleared", 0.0))
     cand_steps = float(candidate.get("mean_steps", 0.0))
     champ_steps = float(champion.get("mean_steps", 0.0))
     if cand_steps != champ_steps:
