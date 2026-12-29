@@ -812,6 +812,213 @@ def test_a_held_out_part_of_a_game_is_tested_on_its_marked_rows_alone(
     assert "2 games, 2 training steps, 1 test steps" in capsys.readouterr().out
 
 
+def _hard_synthetic_rows():
+    def state(sub=3, death=0, dots=100, lives=3):
+        return {
+            "level_substate": sub,
+            "death_flag": death,
+            "dots_remaining": dots,
+            "lives": lives,
+        }
+
+    states = [
+        state(),
+        state(),
+        state(),
+        state(),
+        state(dots=50),
+        state(),
+        state(sub=4, death=16, lives=3),
+        state(sub=4, death=16, lives=2),
+    ]
+    scores = np.full((7, 5), np.nan, dtype=np.float32)
+    scores[0, 1], scores[0, 2] = 10.0, 1.0
+    scores[1, 1], scores[1, 2] = 30.0, 0.0
+    scores[2, 1], scores[2, 2] = 10.0, 8.0
+    scores[3, 1], scores[3, 2] = -120.0, -125.0
+    scores[4, 1], scores[4, 2] = 10.0, 0.0
+    scores[5, 1], scores[5, 2] = 10.0, 0.0
+    scores[6, 1], scores[6, 2] = 10.0, 0.0
+    actions = np.ones(7, dtype=np.int64)
+    policy_actions = np.array([1, 2, 1, 2, 1, 1, 1], dtype=np.int64)
+    return scores, actions, policy_actions, states
+
+
+def test_hard_row_weights_mark_and_boost_hard_doomed_endgame_and_near_death():
+    scores, actions, policy_actions, states = _hard_synthetic_rows()
+    part = pretrain.hard_row_weights(scores, actions, policy_actions, states, near_death_steps=1)
+    assert part["hard"].tolist() == [False, True, True, False, False, False, False]
+    assert part["doomed"].tolist() == [False, False, False, True, False, False, False]
+    assert part["endgame"].tolist() == [False, False, False, False, True, False, False]
+    assert part["near_death"].tolist() == [False, False, False, False, False, True, False]
+    expected = [
+        1.0,
+        pretrain.HARD_BOOST,
+        pretrain.HARD_BOOST,
+        0.0,
+        pretrain.ENDGAME_BOOST,
+        pretrain.NEAR_DEATH_BOOST,
+        0.0,
+    ]
+    assert np.allclose(part["weight"], expected)
+
+    both = pretrain.hard_row_weights(scores, actions, policy_actions, states, near_death_steps=2)
+    assert both["near_death"][4] and both["endgame"][4]
+    assert both["weight"][4] == pytest.approx(pretrain.ENDGAME_BOOST * pretrain.NEAR_DEATH_BOOST)
+
+
+def test_hard_row_weights_respect_thresholds_doomed_weight_and_explicit_live():
+    scores, actions, policy_actions, states = _hard_synthetic_rows()
+    down = pretrain.hard_row_weights(
+        scores,
+        actions,
+        policy_actions,
+        states,
+        near_death_steps=1,
+        doomed_weight=0.25,
+    )
+    assert down["doomed"][3] and down["weight"][3] == pytest.approx(0.25)
+
+    relaxed = pretrain.hard_row_weights(
+        scores,
+        actions,
+        policy_actions,
+        states,
+        near_death_steps=1,
+        doomed_score=-130.0,
+    )
+    assert not relaxed["doomed"][3] and relaxed["weight"][3] == pytest.approx(1.0)
+
+    live = np.ones(7, dtype=bool)
+    live[0] = False
+    masked = pretrain.hard_row_weights(
+        scores, actions, policy_actions, states, live, near_death_steps=1
+    )
+    assert masked["weight"][0] == 0.0
+    assert not masked["hard"][0]
+
+
+def test_hard_row_weights_treat_unscored_policy_move_as_hard():
+    scores = np.array([[np.nan, 10.0, np.nan, np.nan, np.nan]], dtype=np.float32)
+    states = [
+        {"level_substate": 3, "death_flag": 0, "dots_remaining": 100, "lives": 3},
+        {"level_substate": 3, "death_flag": 0, "dots_remaining": 100, "lives": 3},
+    ]
+    part = pretrain.hard_row_weights(scores, np.array([1]), np.array([2]), states)
+    assert part["hard"].tolist() == [True]
+    assert part["weight"][0] == pytest.approx(pretrain.HARD_BOOST)
+
+
+def test_hard_share_sampling_is_deterministic_and_draws_hard_rows():
+    pool = torch.arange(100)
+    hard_pool = torch.arange(1000, 1010)
+    first = pretrain.sample_batch(
+        [pool],
+        [20],
+        hard_pool=hard_pool,
+        hard_share=0.5,
+        generator=torch.Generator().manual_seed(7),
+    )
+    second = pretrain.sample_batch(
+        [pool],
+        [20],
+        hard_pool=hard_pool,
+        hard_share=0.5,
+        generator=torch.Generator().manual_seed(7),
+    )
+    other = pretrain.sample_batch(
+        [pool],
+        [20],
+        hard_pool=hard_pool,
+        hard_share=0.5,
+        generator=torch.Generator().manual_seed(8),
+    )
+    assert torch.equal(first, second)
+    assert not torch.equal(first, other)
+    assert len(first) == 20
+    assert int((first >= 1000).sum()) == 10
+    off = pretrain.sample_batch(
+        [pool],
+        [20],
+        hard_pool=hard_pool,
+        hard_share=0.0,
+        generator=torch.Generator().manual_seed(7),
+    )
+    assert bool((off < 1000).all())
+
+
+def _hard_maze_examples(folder, game):
+    """Maze games with one hard, one doomed and one endgame/near-death row each."""
+    for name in ("a", "b"):
+        (folder / name).mkdir(parents=True)
+        _save_states(
+            folder / name,
+            game,
+            [
+                {"dots_remaining": 100},
+                {"dots_remaining": 100},
+                {"dots_remaining": 100},
+                {"dots_remaining": 50},
+                {"lives": 2, "level_substate": 4, "death_flag": 16},
+            ],
+        )
+        np.save(folder / name / "maze.npy", np.full((4, 6), 0.5, dtype=np.float32))
+        np.save(folder / name / "actions.npy", np.ones(4, dtype=np.int64))
+        scores = np.full((4, 5), np.nan, dtype=np.float32)
+        scores[0] = [10.0, 0.0, 0.0, 0.0, 0.0]
+        scores[1] = [10.0, 8.0, 0.0, 0.0, 0.0]
+        scores[2] = [-120.0, -120.0, -120.0, -120.0, -120.0]
+        scores[3] = [10.0, 0.0, 0.0, 0.0, 0.0]
+        np.save(folder / name / "scores.npy", scores)
+
+
+def test_hard_weighting_drops_doomed_boosts_rows_and_reports_counts(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    _hard_maze_examples(tmp_path / "games", resolve_game("pacman"))
+    extra = ["--hard-share", "0.5", "--near-death-steps", "1"]
+    _pretrain(monkeypatch, tmp_path, None, updates=2, extra=extra)
+    out = capsys.readouterr().out
+    assert "2 games, 3 training steps, 3 test steps" in out
+    assert "hard weighting: hard rows 1" in out
+    assert "doomed rows dropped 1" in out
+    assert "endgame rows 1, near-death rows 1, hard share 0.500" in out
+    first = {
+        k: v.clone() for k, v in load_checkpoint(str(tmp_path / "out.pt"))[0].state_dict().items()
+    }
+    _pretrain(monkeypatch, tmp_path, None, updates=2, extra=extra)
+    second = load_checkpoint(str(tmp_path / "out.pt"))[0].state_dict()
+    for name, weights in first.items():
+        assert torch.equal(weights, second[name])
+
+
+def test_hard_weighting_off_keeps_old_behavior(tmp_path, monkeypatch, capsys):
+    from killscreen.ppo import load_checkpoint
+
+    _hard_maze_examples(tmp_path / "games", resolve_game("pacman"))
+    _pretrain(monkeypatch, tmp_path, None, updates=2)
+    plain = capsys.readouterr().out
+    assert "2 games, 4 training steps, 4 test steps" in plain
+    assert "hard weighting:" not in plain
+    plain_weights = {
+        k: v.clone() for k, v in load_checkpoint(str(tmp_path / "out.pt"))[0].state_dict().items()
+    }
+    _pretrain(monkeypatch, tmp_path, None, updates=2, extra=["--hard-share", "0"])
+    zero = capsys.readouterr().out
+    assert "hard weighting:" not in zero
+    zero_weights = load_checkpoint(str(tmp_path / "out.pt"))[0].state_dict()
+    for name, weights in plain_weights.items():
+        assert torch.equal(weights, zero_weights[name])
+
+
+def test_kl_anchor_needs_the_resumed_checkpoint(tmp_path, monkeypatch):
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    _checkpoint(tmp_path / "start.pt", "area", MAZE)
+    with pytest.raises(SystemExit, match="--kl-coef needs --resume"):
+        _pretrain(monkeypatch, tmp_path, None, updates=1, extra=["--kl-coef", "1.0"])
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=1, extra=["--kl-coef", "1.0"])
+
+
 def test_batches_are_split_by_shares():
     assert pretrain.batch_parts([0.7, 0.3], 1024) == [717, 307]
     assert sum(pretrain.batch_parts([1, 1, 1], 1024)) == 1024
