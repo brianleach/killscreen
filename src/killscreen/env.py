@@ -37,6 +37,13 @@ from killscreen.maze import dot_distance
 from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.pacman_turns import TurnsView, turns_feature_count
 from killscreen.pacman_turns_actions import TurnsActionsView, turns_actions_feature_count
+from killscreen.pacman_turns_actions_history import (
+    HISTORY,
+    ActionStep,
+    TurnsActionsHistoryView,
+    make_step_record,
+    turns_actions_history_feature_count,
+)
 from killscreen.pacman_turns_fake import TurnsFakeView, turns_fake_feature_count
 from killscreen.pacman_turns_plus import TurnsPlusView, turns_plus_feature_count
 from killscreen.reward import compute_reward
@@ -51,6 +58,11 @@ MAZE_VIEWS = {
     "maze_ahead": (AheadView, ahead_feature_count, "mode_timer"),
     "maze_turns": (TurnsView, turns_feature_count, "blinky_sprite"),
     "maze_turns_actions": (TurnsActionsView, turns_actions_feature_count, "blinky_sprite"),
+    "maze_turns_actions_history": (
+        TurnsActionsHistoryView,
+        turns_actions_history_feature_count,
+        "blinky_sprite",
+    ),
     "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
     "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
@@ -60,6 +72,7 @@ MAZE_VIEW_BASES = {
     "maze_ahead": "maze",
     "maze_turns": "maze",
     "maze_turns_actions": "maze_turns",
+    "maze_turns_actions_history": "maze_turns_actions",
     "maze_turns_plus": "maze_turns",
     "maze_turns_fake": "maze_turns_plus",
 }
@@ -266,6 +279,7 @@ class KillscreenEnv(gym.Env):
         self.obs_mode = obs_mode
         self._reads_screen = obs_mode.startswith("pixels") or render_mode is not None
         self._maze_view: MazeView | None = None
+        self._action_history: deque[ActionStep] = deque(maxlen=HISTORY)
         # Two barrel views share one, as the narrower is the start of the wider.
         barrel_modes = [mode for mode in obs_mode.split("+") if mode in BARREL_VIEWS]
         barrel_view = BARREL_VIEWS[barrel_modes[-1]] if barrel_modes else DkongView
@@ -487,7 +501,23 @@ class KillscreenEnv(gym.Env):
             view.last_requested_action = self._last_requested_action
         if hasattr(view, "sticky_override"):
             view.sticky_override = self._last_sticky_override
+        if hasattr(view, "history"):
+            view.history = tuple(self._action_history)
         return view.observe(state, vram)
+
+    def _record_action_history(self, state: dict[str, int]) -> None:
+        if not hasattr(self._maze_view, "history"):
+            return
+        previous = self._action_history[0] if self._action_history else None
+        self._action_history.appendleft(
+            make_step_record(
+                self._last_requested_action,
+                self._last_action,
+                state.get("pacman_desired", self._last_action),
+                self._last_sticky_override,
+                previous,
+            )
+        )
 
     def _bridge_step(
         self, action_str: str, frames: int
@@ -591,6 +621,7 @@ class KillscreenEnv(gym.Env):
         self._last_action = 0
         self._last_requested_action = 0
         self._last_sticky_override = False
+        self._action_history.clear()
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
@@ -648,6 +679,7 @@ class KillscreenEnv(gym.Env):
             assert vram is not None and self._maze_view is not None
             self._last_frame = pixels
             self._maze_obs = self._maze_observe(state, vram)
+            self._record_action_history(state)
         elif self.obs_mode in DKONG_MODES:
             self._last_frame = pixels
             self._dkong_obs = self._see_dkong(state)

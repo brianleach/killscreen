@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: paused after the first pure-RL experiments. The current PPO setup is not competitive; see Results and New plan below.
+Status: planner-guided DAgger passed the first 80/100 selection clear target. Next is reducing lives lost, then full-game chain and MAME validation.
 
 ## Goal
 
@@ -133,6 +133,19 @@ simulator seeds. The final test block 800200-800299 has not been used.
 - **Pure RL v4** (resume from v2 champion into `maze_turns_actions`, conservative v2 reward
   settings, learning rate 1e-4): best checkpoint matched 1 of 20 clears but did not beat the
   v2 champion; later checkpoints had 0 clears.
+- **Planner-guided DAgger (December 29)**: recorded 576 pure early-turn planner games on
+  new training seeds (576/576 cleared) plus 12 DAgger correction rounds with the policy
+  playing 80% of turns while the planner labelled every live step. The 280-value
+  `maze_turns_actions_history` view gave the copy explicit buffered direction, requested and
+  played actions, sticky override, pause, cornering, and a 6-step action history. The best
+  checkpoint, `pac21_guided_history_round12.pt`, cleared 82 of 100 selection seeds with 44
+  zero-death clears, 1.09 lives lost per game, 239.2 dots, 2,615.5 score, and 956 steps.
+  This is a guided learned policy, not planner play at evaluation time. The final test block
+  and live MAME validation are still untouched. Lives lost is still above the 0.50 target.
+- **PPO fine-tune from round 12** (500k steps, game reward only, near-deaths 0.8): best
+  checkpoint `step_0102400.pt` cleared 83 of 100 selection seeds with 1.13 lives lost and 38
+  zero-death clears. Later checkpoints collapsed to 0-7 diagnostics clears. This did not
+  clearly reduce lives lost, so round 12 remains the clean-play champion.
 
 ### Diagnosis
 
@@ -179,8 +192,15 @@ old 150-value view.
   1 to 21 for the full-game chain.
 - Treat turn timing as an explicit state problem. The view now carries the buffered desired
   direction, last requested action, last played action, sticky override flag, pause frames,
-  and cornering state. Add a short action-history window or recurrent memory if the copy
-  still loses timing information.
+  and cornering state. `maze_turns_actions_history` appends a 6-step action-history window
+  (280 values) if the copy still loses timing information.
+- A recurrent memory alternative already exists: `killscreen.ppo_recurrent` and
+  `train_sim_rl.py` provide a GRU recurrent PPO policy, and `eval_sim_learned.py` resets its
+  hidden state per episode. A feedforward history window is preferable for planner-copy and
+  DAgger training because each recorded row is a self-contained observation with a direct
+  action label, so cross-entropy training and prefix widening from `maze_turns_actions`
+  work without sequence batching or hidden-state resets. Keep recurrent memory for
+  longer-horizon RL fine-tuning if the 6-step window is not enough.
 - Keep all real boards, routes, and recorded games under gitignored `data/`.
 
 ### Step 2: copy and correct the teacher
@@ -194,15 +214,16 @@ old 150-value view.
 - Compare every copy on the same 100 selection seeds. First target is at least 50 of 100
   clears, then 80 of 100. Use 20 diagnostics seeds for quick iteration before the full
   selection block.
-- If the feedforward copy still struggles with sticky timing, test explicit memory: a window
-  of recent actions or a recurrent policy trained on the same teacher rows. Keep the old
-  `maze_turns` view frozen so existing checkpoints still load.
+- If the feedforward copy still struggles with sticky timing, try the 6-step history window
+  before a recurrent policy trained on the same teacher rows. Keep the old `maze_turns` and
+  `maze_turns_actions` views frozen so existing checkpoints still load.
 
 ### Step 3: RL fine-tuning and ablation
 
-- Once a guided copy is strong, run PPO fine-tuning from it using game rewards only. Report
-  three separate numbers: pure RL from scratch (1 of 100), planner-guided copy, and guided
-  copy plus RL.
+- Status: Steps 1 and 2 are working. The guided copy has passed 80/100 selection clears.
+- Next, run PPO fine-tuning from the best guided copy using game rewards only and see whether
+  it reduces lives lost toward 0.50 without losing clear rate. Report three separate numbers:
+  pure RL from scratch (1 of 100), planner-guided copy (82 of 100), and guided copy plus RL.
 - Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
   selection at evaluation time.
 - Stop spending compute on from-scratch PPO and on LLM training. The LLM and Fireworks PRs

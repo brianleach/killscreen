@@ -556,8 +556,9 @@ Simulator results before the early-turn buffering change below:
   zero-death boards, far above the learned policy. It relies on a recorded route as a
   candidate, so this is a planner result, not a learned policy. Early-turn buffering below
   lowers this to 0.01 lives lost per board and reaches the kill screen under sticky actions.
-- The best learned policy still clears 35/100 level-21 boards with 2.61 lives lost. A
-  mixed-level checkpoint improves lower levels but regresses level 21.
+- The older learned policy cleared 35/100 level-21 boards with 2.61 lives lost. The
+  planner-guided DAgger copy below now clears 82/100 selection seeds with 1.09 lives lost.
+  A mixed-level checkpoint improves lower levels but regresses level 21.
 - Intermission cutscene actor positions and timers are not frame-exact; live play and level
   transitions match MAME. The simulator stops after a level clear, so training and evaluation
   end an episode at the clear. Continued play on the level-256 kill screen is also not
@@ -623,5 +624,41 @@ action, the last played action, whether sticky actions overrode the request, the
 timer and the cornering source direction. The simulator exposes the first and last two from
 `pacman.desired`, `pacman.pause_frames` and `pacman.corner_from`; the wrapper tracks the
 requested, played and override values. This is for diagnostics and new checkpoints only:
-`maze_turns` and its checkpoints are untouched. Details are in
-[Headless simulator](../simulator.md).
+`maze_turns` and its checkpoints are untouched. `maze_turns_actions_history` appends a
+6-step action-history window (280 total) for turn-timing memory; it is a feedforward
+alternative to the existing recurrent GRU policy in `killscreen.ppo_recurrent` and is
+preferable for planner-copy and DAgger rows because each row stays self-contained.
+Details are in [Headless simulator](../simulator.md).
+
+## December 29, 2026: planner-guided DAgger with action history
+
+The planner is used as a teacher, like a strategy guide or expert video. The learned
+network still acts alone at evaluation time, with no planner rollouts, labels, routes, or
+scripted actions.
+
+We recorded 576 pure early-turn planner games on new training seeds under sticky actions
+0.25 and start delay 0-30. All 576 cleared. Each row used the 280-value
+`maze_turns_actions_history` view, which adds buffered direction, requested and played
+actions, sticky override, pause, cornering, and a 6-step action history to `maze_turns`.
+The copy started from the older `pac21_sticky_best.pt` widened with zero weights for the new
+inputs. Then 12 DAgger correction rounds followed: the policy played 80% of turns while the
+planner labelled every live step, and the copy was retrained on the combined games.
+
+On the reserved selection seeds 800100-800199, greedy, sticky actions 0.25, start delay
+0-30, simulator:
+
+| policy | clears | zero-death clears | lives lost | dots | score | steps |
+|---|---:|---:|---:|---:|---:|---:|
+| older learned baseline `pac21_sticky_best.pt` | 32/100 | 0 | 2.63 | 228.3 | 3,491 | 1,494 |
+| pure RL from scratch | 1/100 | 0 | 3.02 | 190.2 | 4,219 | 2,537 |
+| planner-guided DAgger round 12 | 82/100 | 44 | 1.09 | 239.2 | 2,615.5 | 956 |
+
+A 500k-step PPO fine-tune from round 12 reached 83/100 selection clears at its 100k
+checkpoint with 1.13 lives lost and 38 zero-death clears; later PPO checkpoints collapsed.
+It did not clearly reduce lives lost, so round 12 remains the clean-play checkpoint.
+
+The first clear-rate target, at least 80 of 100 selection boards, is met. Lives lost is
+still above the 0.50 target, the final test seeds 800200-800299 are untouched, and live
+MAME validation has not been run for this checkpoint. The next steps are reducing lives
+lost and extending the guided method to the full-game chain before MAME validation.
+Plain-language definitions are in [Glossary](../glossary.md).

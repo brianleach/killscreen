@@ -407,6 +407,37 @@ def test_train_sim_rl_resume_widens_prefix_view(tmp_path: Path, capsys) -> None:
     torch.testing.assert_close(wide_hidden, old_hidden)
 
 
+def test_train_sim_rl_resume_widens_actions_to_action_history(tmp_path: Path, capsys) -> None:
+    module = _script_module()
+    old_meta = _rl_meta(module, tmp_path, "maze_turns_actions")
+    assert old_meta["obs_shape"] == [172]
+    path = tmp_path / "actions.pt"
+    old_weights = _rl_checkpoint(path, old_meta)
+    new_meta = _rl_meta(module, tmp_path, "maze_turns_actions_history")
+    assert new_meta["obs_shape"] == [280]
+    weights = module.resume_weights(str(path), new_meta, 1.0)
+    out = capsys.readouterr().out
+    assert "widening resume checkpoint" in out
+    assert "maze_turns_actions" in out and "maze_turns_actions_history" in out
+    assert "[172]" in out and "[280]" in out
+    assert weights["encoder.0.weight"].shape == (8, 280)
+    assert torch.equal(weights["encoder.0.weight"][:, :172], old_weights["encoder.0.weight"])
+    assert torch.count_nonzero(weights["encoder.0.weight"][:, 172:]) == 0
+    wide = _rl_model(new_meta)
+    wide.load_state_dict(weights)
+    old = _rl_model(old_meta)
+    old.load_state_dict(old_weights)
+    obs = torch.randn(3, 172)
+    hidden = torch.randn(1, 3, 8)
+    extra = torch.zeros(3, 108)
+    with torch.no_grad():
+        old_logits, old_values, old_hidden = old.step(obs, hidden)
+        wide_logits, wide_values, wide_hidden = wide.step(torch.cat([obs, extra], dim=1), hidden)
+    torch.testing.assert_close(wide_logits, old_logits)
+    torch.testing.assert_close(wide_values, old_values)
+    torch.testing.assert_close(wide_hidden, old_hidden)
+
+
 def test_train_sim_rl_resume_refuses_incompatible_and_non_prefix(tmp_path: Path) -> None:
     module = _script_module()
     actions_meta = _rl_meta(module, tmp_path, "maze_turns_actions")

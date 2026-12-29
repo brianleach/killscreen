@@ -143,6 +143,8 @@ The full list is in [Known limitations](docs/limitations.md).
   simulator training.
 - [Text observation and LLM distillation](docs/distillation.md): teaching a small language model to play
   Pac-Man.
+- [Glossary](docs/glossary.md): plain-language definitions for DAgger, PPO, sticky actions,
+  views, gates, and other terms.
 - [Gate reports](reports/): comparisons of new agents with the champion.
 
 ## License

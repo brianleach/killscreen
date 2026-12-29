@@ -1,15 +1,19 @@
 """Fine-tune a Pac-Man policy on simulator DAgger games with selectable correction rows.
 
 The base checkpoint's actor is copied and trained; its critic is kept as it was.
-Rows come from record_sim_dagger.py folders.  Training can use all live rows, only
-rows where the base policy disagrees with the planner label, only rows where the
-policy played, or rows near a lost life, with optional KL regularization toward
-the base policy.  Checkpoints are compatible with load_checkpoint and eval_sim_policy.
+Rows come from record_sim_dagger.py folders and the observation file is selected by
+--obs-mode (default: infer from the rows, else maze_turns).  Training can use all
+live rows, only rows where the base policy disagrees with the planner label, only
+rows where the policy played, or rows near a lost life, with optional KL
+regularization toward the base policy.  A checkpoint trained on a shorter prefix
+view is widened with zero input weights.  Omit --resume to train from scratch.
+Checkpoints are compatible with load_checkpoint and eval_sim_policy.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 from pathlib import Path
 
@@ -17,16 +21,25 @@ import numpy as np
 import torch
 from torch import nn
 
-from killscreen.env import resolve_game
-from killscreen.ppo import PPOConfig, load_checkpoint, save_checkpoint
+from killscreen.env import MAZE_MODES, maze_view_extends, resolve_game
+from killscreen.ppo import (
+    ActorCritic,
+    PPOConfig,
+    _space_from_meta,
+    load_checkpoint,
+    save_checkpoint,
+    widen_inputs,
+)
 
 
-def load_rows(folders: list[Path], *, death_window: int) -> dict[str, np.ndarray]:
+def load_rows(
+    folders: list[Path], *, obs_mode: str = "maze_turns", death_window: int
+) -> dict[str, np.ndarray]:
     obs, actions, scores, policy_played, near_death, live_list = [], [], [], [], [], []
     for folder in folders:
         for game in sorted(folder.glob("*/actions.npy")):
             directory = game.parent
-            x = np.load(directory / "maze_turns.npy")
+            x = np.load(directory / f"{obs_mode}.npy")
             a = np.load(directory / "actions.npy")
             st = np.load(directory / "states.npy")
             sc = np.load(directory / "scores.npy")
@@ -62,10 +75,86 @@ def load_rows(folders: list[Path], *, death_window: int) -> dict[str, np.ndarray
     }
 
 
+def resolve_obs_mode(requested: str | None, folders: list[Path], resume_meta: dict | None) -> str:
+    if requested is not None:
+        if requested not in MAZE_MODES:
+            raise SystemExit(f"unknown obs mode {requested!r}")
+        return requested
+    present = {
+        path.stem
+        for folder in folders
+        for game in folder.glob("*/actions.npy")
+        for path in game.parent.glob("*.npy")
+        if path.stem in MAZE_MODES
+    }
+    if len(present) == 1:
+        return present.pop()
+    if resume_meta is not None and resume_meta.get("obs_mode") in present:
+        return str(resume_meta["obs_mode"])
+    if not present:
+        return "maze_turns"
+    raise SystemExit(f"examples hold several observation files {sorted(present)}; pass --obs-mode")
+
+
+def default_meta(obs_mode: str, obs_dim: int, n_actions: int) -> dict:
+    return {
+        "game": "pacman",
+        "obs_mode": obs_mode,
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "obs_size": [84, 84],
+        "downscale": "area",
+        "obs_shape": [obs_dim],
+        "ram_dim": 0,
+        "n_actions": n_actions,
+    }
+
+
+def prepare_resume(
+    path: Path, old_model: ActorCritic, old_meta: dict, obs_mode: str, obs_dim: int
+) -> tuple[ActorCritic, dict]:
+    old_mode = old_meta.get("obs_mode")
+    old_shape = old_meta.get("obs_shape")
+    if not (isinstance(old_shape, (list, tuple)) and len(old_shape) == 1):
+        raise SystemExit(f"{path} has obs_shape={old_shape}, not a vector view")
+    old_dim = int(old_shape[0])
+    if old_mode == obs_mode:
+        if old_dim != obs_dim:
+            raise SystemExit(
+                f"{path} plays from {old_mode} with shape {old_shape}, rows are {obs_dim}"
+            )
+        return old_model, old_meta
+    if not (0 < old_dim < obs_dim and maze_view_extends(old_mode, obs_mode)):
+        raise SystemExit(
+            f"{path} plays from {old_mode} with shape {old_shape}, "
+            f"cannot resume on {obs_mode} [{obs_dim}]"
+        )
+    meta = old_meta | {"obs_mode": obs_mode, "obs_shape": [obs_dim]}
+    model = ActorCritic(_space_from_meta(meta), int(meta["n_actions"]))
+    model.load_state_dict(widen_inputs(old_model.state_dict(), obs_dim))
+    print(
+        f"widening resume checkpoint from obs_mode={old_mode} obs_shape={old_shape} "
+        f"to obs_mode={obs_mode} obs_shape={[obs_dim]}",
+        flush=True,
+    )
+    return model, meta
+
+
 def parser() -> argparse.ArgumentParser:
     out = argparse.ArgumentParser(description=__doc__)
     out.add_argument("--examples", type=Path, nargs="+", required=True)
-    out.add_argument("--resume", type=Path, required=True)
+    out.add_argument(
+        "--obs-mode",
+        default=None,
+        help="observation file <obs-mode>.npy to load (default: infer from rows)",
+    )
+    out.add_argument(
+        "--resume",
+        type=Path,
+        default=None,
+        help="checkpoint to start from; omit to train from scratch",
+    )
     out.add_argument("--out", type=Path, required=True, help="final checkpoint path")
     out.add_argument(
         "--checkpoint-every",
@@ -115,11 +204,19 @@ def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    data = load_rows(args.examples, death_window=args.death_window)
-    model, meta = load_checkpoint(str(args.resume), device="cpu")
-    if meta["obs_mode"] != "maze_turns":
-        raise SystemExit(f"{args.resume} plays from {meta['obs_mode']}, not maze_turns")
-    base, _ = load_checkpoint(str(args.resume), device="cpu")
+    old_model = old_meta = None
+    if args.resume is not None:
+        old_model, old_meta = load_checkpoint(str(args.resume), device="cpu")
+    obs_mode = resolve_obs_mode(args.obs_mode, args.examples, old_meta)
+    data = load_rows(args.examples, obs_mode=obs_mode, death_window=args.death_window)
+    obs_dim = int(data["obs"].shape[1])
+    n_actions = len(resolve_game("pacman").actions)
+    if args.resume is not None:
+        model, meta = prepare_resume(args.resume, old_model, old_meta, obs_mode, obs_dim)
+    else:
+        meta = default_meta(obs_mode, obs_dim, n_actions)
+        model = ActorCritic(_space_from_meta(meta), n_actions)
+    base = copy.deepcopy(model)
     base.eval()
     for param in base.parameters():
         param.requires_grad_(False)
@@ -128,9 +225,7 @@ def main(argv: list[str] | None = None) -> None:
     obs = torch.from_numpy(data["obs"])
     actions = torch.from_numpy(data["actions"])
     with torch.no_grad():
-        base_logits = torch.cat(
-            [base.actor(chunk) for chunk in obs.split(8192)]
-        )
+        base_logits = torch.cat([base.actor(chunk) for chunk in obs.split(8192)])
     base_actions = base_logits.argmax(1).numpy()
     disagree = base_actions != data["actions"]
     live_idx = np.flatnonzero(live)
@@ -158,7 +253,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"no rows selected by --mask {args.mask}")
     all_rows = torch.from_numpy(live_idx)
 
-    targets = nn.functional.one_hot(actions, len(resolve_game("pacman").actions)).float()
+    targets = nn.functional.one_hot(actions, n_actions).float()
     if args.score_temperature is not None:
         shared = (scores.where(finite, -torch.inf) / args.score_temperature).softmax(1)
         targets = torch.where(finite.any(1, keepdim=True), shared, targets)
@@ -190,9 +285,13 @@ def main(argv: list[str] | None = None) -> None:
             other = all_rows[torch.randint(len(all_rows), (args.batch,))]
             other_logits = model.actor(obs[other])
             kl = (
-                base_probs[other]
-                * (base_probs[other].clamp_min(1e-8).log() - other_logits.log_softmax(1))
-            ).sum(1).mean()
+                (
+                    base_probs[other]
+                    * (base_probs[other].clamp_min(1e-8).log() - other_logits.log_softmax(1))
+                )
+                .sum(1)
+                .mean()
+            )
             loss = loss + args.kl_coef * kl
         optimizer.zero_grad()
         loss.backward()

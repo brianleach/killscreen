@@ -331,24 +331,24 @@ def test_sim_pacman_lives_ends_episode_on_a_cleared_level(tmp_path: Path) -> Non
         env.close()
 
 
-def _write_policy(path: Path) -> None:
+def _write_policy(path: Path, obs_mode: str = "maze_turns", obs_dim: int = 150):
     from killscreen.ppo import ActorCritic, PPOConfig, _space_from_meta, save_checkpoint
 
     meta = {
         "game": "pacman",
-        "obs_mode": "maze_turns",
+        "obs_mode": obs_mode,
         "frame_skip": 4,
         "until_ready": False,
         "stack_frames": 4,
         "obs_size": [84, 84],
         "downscale": "area",
-        "obs_shape": [150],
+        "obs_shape": [obs_dim],
         "ram_dim": 0,
         "n_actions": 5,
     }
-    save_checkpoint(
-        str(path), ActorCritic(_space_from_meta(meta), 5), PPOConfig(), meta=meta
-    )
+    model = ActorCritic(_space_from_meta(meta), 5)
+    save_checkpoint(str(path), model, PPOConfig(), meta=meta)
+    return model
 
 
 def test_record_sim_dagger_writes_synthetic_examples(board_path: Path, tmp_path: Path) -> None:
@@ -387,6 +387,63 @@ def test_record_sim_dagger_writes_synthetic_examples(board_path: Path, tmp_path:
     ):
         assert np.load(folder / f"{name}.npy").shape == shape
     assert len(np.load(folder / "keys.npy")) == 8
+
+
+def test_record_sim_dagger_maze_turns_actions_and_prefix_policy(
+    board_path: Path, tmp_path: Path
+) -> None:
+    pytest.importorskip("torch")
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    policy = tmp_path / "base.pt"
+    _write_policy(policy)
+    row = module.record(
+        11,
+        board=str(board_path),
+        route_dir=None,
+        out=str(tmp_path / "examples"),
+        policy=str(policy),
+        policy_share=1.0,
+        paths=2,
+        retries=0,
+        tiles=6,
+        steps=4,
+        replan=1,
+        route_candidates=1,
+        danger_weight=0.0,
+        sticky=0.0,
+        delay=0,
+        max_steps=5,
+        obs_mode="maze_turns_actions",
+    )
+    assert row["steps"] == 5
+    folder = tmp_path / "examples" / "11"
+    assert np.load(folder / "maze_turns_actions.npy").shape == (5, 172)
+    assert not (folder / "maze_turns.npy").exists()
+    wrong = tmp_path / "actions.pt"
+    _write_policy(wrong, "maze_turns_actions", 172)
+    with pytest.raises(ValueError, match="not maze_turns"):
+        module.record(
+            12,
+            board=str(board_path),
+            route_dir=None,
+            out=str(tmp_path / "examples"),
+            policy=str(wrong),
+            policy_share=0.0,
+            paths=2,
+            retries=0,
+            tiles=6,
+            steps=4,
+            replan=1,
+            route_candidates=1,
+            danger_weight=0.0,
+            sticky=0.0,
+            delay=0,
+            max_steps=1,
+        )
 
 
 def test_record_sim_dagger_random_directions_plumbing(
@@ -549,6 +606,137 @@ def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:
     before = model.actor[1].weight
     after = trained.actor[1].weight
     assert not torch.equal(before, after)
+
+
+def _write_dagger_rows(
+    folder: Path, obs: np.ndarray, actions: np.ndarray | None = None, obs_mode: str = "maze_turns"
+) -> None:
+    folder.mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    if actions is None:
+        actions = rng.integers(0, 5, size=len(obs), dtype=np.int64)
+    np.save(folder / f"{obs_mode}.npy", obs.astype(np.float32))
+    np.save(folder / "actions.npy", actions.astype(np.int64))
+    np.save(folder / "scores.npy", np.full((len(obs), 5), np.nan, np.float32))
+    states = np.zeros((len(obs) + 1, 8), dtype=np.int64)
+    states[:, 1] = 3
+    states[:, 3] = np.arange(len(obs) + 1)
+    states[:, 4] = 244 - np.arange(len(obs) + 1)
+    states[:, 5] = 3
+    np.save(folder / "states.npy", states)
+    np.save(folder / "policy_played.npy", np.ones(len(obs), dtype=np.int8))
+
+
+def test_train_sim_dagger_widens_prefix_checkpoint_and_trains_from_scratch(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("torch")
+    import torch
+
+    from killscreen.ppo import load_checkpoint
+
+    base_path = tmp_path / "base.pt"
+    base = _write_policy(base_path)
+    rng = np.random.default_rng(1)
+    obs = rng.normal(size=(20, 172)).astype(np.float32)
+    _write_dagger_rows(tmp_path / "examples" / "1", obs, obs_mode="maze_turns_actions")
+    spec = importlib.util.spec_from_file_location(
+        "train_sim_dagger", HERE / "scripts" / "train_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    wide_path = tmp_path / "wide.pt"
+    module.main(
+        [
+            "--examples",
+            str(tmp_path / "examples"),
+            "--obs-mode",
+            "maze_turns_actions",
+            "--resume",
+            str(base_path),
+            "--out",
+            str(wide_path),
+            "--updates",
+            "0",
+        ]
+    )
+    widened, saved_meta = load_checkpoint(str(wide_path))
+    assert saved_meta["obs_mode"] == "maze_turns_actions"
+    assert saved_meta["obs_shape"] == [172]
+    weight = widened.actor[0].fc[0].weight
+    old_weight = base.actor[0].fc[0].weight
+    assert weight.shape == (old_weight.shape[0], 172)
+    assert torch.equal(weight[:, :150], old_weight)
+    assert torch.count_nonzero(weight[:, 150:]) == 0
+    trained_path = tmp_path / "trained.pt"
+    module.main(
+        [
+            "--examples",
+            str(tmp_path / "examples"),
+            "--obs-mode",
+            "maze_turns_actions",
+            "--resume",
+            str(base_path),
+            "--out",
+            str(trained_path),
+            "--updates",
+            "2",
+            "--batch",
+            "8",
+        ]
+    )
+    trained, trained_meta = load_checkpoint(str(trained_path))
+    assert trained_meta["obs_mode"] == "maze_turns_actions"
+    assert trained_meta["obs_shape"] == [172]
+    assert not torch.equal(trained.actor[1].weight, widened.actor[1].weight)
+    scratch_path = tmp_path / "scratch.pt"
+    module.main(
+        [
+            "--examples",
+            str(tmp_path / "examples"),
+            "--obs-mode",
+            "maze_turns_actions",
+            "--out",
+            str(scratch_path),
+            "--updates",
+            "2",
+            "--batch",
+            "8",
+        ]
+    )
+    _, scratch_meta = load_checkpoint(str(scratch_path))
+    assert scratch_meta["obs_mode"] == "maze_turns_actions"
+    assert scratch_meta["obs_shape"] == [172]
+
+
+def test_train_sim_dagger_refuses_incompatible_obs_mode(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    import numpy as _np
+
+    base_path = tmp_path / "base.pt"
+    _write_policy(base_path, "maze_turns_actions", 172)
+    obs = _np.zeros((6, 150), dtype=np.float32)
+    _write_dagger_rows(tmp_path / "examples" / "1", obs, obs_mode="maze_turns")
+    spec = importlib.util.spec_from_file_location(
+        "train_sim_dagger", HERE / "scripts" / "train_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(SystemExit, match="cannot resume on maze_turns"):
+        module.main(
+            [
+                "--examples",
+                str(tmp_path / "examples"),
+                "--obs-mode",
+                "maze_turns",
+                "--resume",
+                str(base_path),
+                "--out",
+                str(tmp_path / "out.pt"),
+                "--updates",
+                "1",
+            ]
+        )
 
 
 def test_mixed_levels_wrapper_switches_displayed_level(board_path: Path) -> None:

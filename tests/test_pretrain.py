@@ -210,6 +210,31 @@ def test_maze_examples_train_a_maze_policy(tmp_path, monkeypatch, capsys, view):
     assert greedy_action(model, np.full(6, -0.5, dtype=np.float32)) == 2
 
 
+def test_maze_turns_actions_examples_are_recognized_and_widen_a_prefix_resume(
+    tmp_path, monkeypatch
+):
+    from killscreen.ppo import load_checkpoint
+
+    _maze_examples(tmp_path / "games", resolve_game("pacman"))
+    for name in ("a", "b"):
+        path = tmp_path / "games" / name / "maze_turns_actions.npy"
+        (tmp_path / "games" / name / "maze.npy").rename(path)
+        np.save(path, np.full((2, 10), 0.5, dtype=np.float32))
+    start = _checkpoint(
+        tmp_path / "start.pt",
+        "area",
+        kind={"obs_mode": "maze_turns", "obs_shape": [6], "ram_dim": 0},
+    )
+    _pretrain(monkeypatch, tmp_path, tmp_path / "start.pt", updates=0)
+    saved, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert (meta["obs_mode"], meta["obs_shape"], meta["ram_dim"]) == (
+        "maze_turns_actions",
+        [10],
+        0,
+    )
+    assert saved.actor[0].fc[0].weight.shape == (start.actor[0].fc[0].weight.shape[0], 10)
+
+
 DKONG = resolve_game("dkong")
 
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,11 @@ import numpy as np
 from gymnasium import spaces
 
 from killscreen.env import MAZE_VIEWS, PRACTICE_SLOTS, resolve_game
+from killscreen.pacman_turns_actions_history import (
+    HISTORY,
+    ActionStep,
+    make_step_record,
+)
 from killscreen.reward import compute_reward
 
 GHOST_NAMES = ("blinky", "pinky", "inky", "clyde")
@@ -171,6 +177,7 @@ class SimPacmanEnv(gym.Env):
         self._last_action = 0
         self._last_requested_action = 0
         self._last_sticky_override = False
+        self._action_history: deque[ActionStep] = deque(maxlen=HISTORY)
         self._steps = 0
         self._prev_state: dict[str, int] = {}
         self._done = False
@@ -330,7 +337,23 @@ class SimPacmanEnv(gym.Env):
             self._view.last_requested_action = self._last_requested_action
         if hasattr(self._view, "sticky_override"):
             self._view.sticky_override = self._last_sticky_override
+        if hasattr(self._view, "history"):
+            self._view.history = tuple(self._action_history)
         return self._view.observe(state, self._vram_bytes(state))
+
+    def _record_action_history(self, state: dict[str, int]) -> None:
+        if not hasattr(self._view, "history"):
+            return
+        previous = self._action_history[0] if self._action_history else None
+        self._action_history.appendleft(
+            make_step_record(
+                self._last_requested_action,
+                self._last_action,
+                state.get("pacman_desired", self._last_action),
+                self._last_sticky_override,
+                previous,
+            )
+        )
 
     def _info(self, state: dict[str, int]) -> dict[str, Any]:
         return {
@@ -361,6 +384,7 @@ class SimPacmanEnv(gym.Env):
         self._last_action = 0
         self._last_requested_action = 0
         self._last_sticky_override = False
+        self._action_history.clear()
         self._steps = 0
         self._done = False
         self._kill_screen_synced = bool(
@@ -450,6 +474,7 @@ class SimPacmanEnv(gym.Env):
         if self.practice_prob > 0 and not self.game.is_done(state):
             self._save_practice_state(state)
         obs = self._observe(state)
+        self._record_action_history(state)
         self._steps += 1
         terminated = state["lives"] == 0 or (
             self.end_on_level_clear and state["level"] > self._base_level

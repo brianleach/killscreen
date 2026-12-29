@@ -1,15 +1,18 @@
-"""Record simulator games with SimRoutePlanner labels for DAgger / correction training.
+"""Record simulator games with planner labels for DAgger / correction training.
 
-A checkpoint policy can play a share of the turns while SimRoutePlanner labels every
-live step.  The saved action is always the planner's label; `scores` holds the
-planner's scores, and `policy_played` marks steps where the policy chose the action
-that was sent to the env.  Board and route paths are runtime arguments; output stays
-under gitignored data/.
+A checkpoint policy can play a share of the turns while the planner labels every live
+step.  The saved action is always the planner's label; `scores` holds the planner's
+scores, and `policy_played` marks steps where the policy chose the action that was
+sent to the env.  Use `--planner rust` for the early-turn planner and `--obs-mode`
+to choose the maze view saved as `<obs_mode>.npy`.  A policy trained on a shorter
+prefix view can play from the first values of a wider view.  Board and route paths
+are runtime arguments; output stays under gitignored data/.
 
 Usage:
   python scripts/record_sim_dagger.py --board data/sim/board_l21.json \
       --route-dir data/plans/routes_frames_plus/L21 \
-      --seeds 734000-734063 --policy checkpoints/pac21_sticky_best.pt \
+      --seeds 734000-734063 --planner rust --obs-mode maze_turns_actions \
+      --policy checkpoints/pac21_sticky_best.pt \
       --policy-share 0.8 --out data/plans/pac21_sim_dagger
 """
 
@@ -42,6 +45,24 @@ def load_random_directions(path: str | Path | None) -> np.ndarray | None:
     return np.asarray(np.load(path)).reshape(-1)
 
 
+def policy_obs_width(path: str | Path, meta: dict, obs_mode: str, obs_dim: int) -> int:
+    """How many values of the env observation the checkpoint reads."""
+    from killscreen.env import maze_view_extends
+
+    mode = meta.get("obs_mode")
+    shape = meta.get("obs_shape")
+    if not (isinstance(shape, (list, tuple)) and len(shape) == 1):
+        raise ValueError(f"{path} plays from obs_shape={shape}, not a vector view")
+    width = int(shape[0])
+    if mode == obs_mode:
+        if width != obs_dim:
+            raise ValueError(f"{path} plays from {mode} with shape {shape}, not {obs_dim}")
+        return width
+    if not (0 < width < obs_dim and maze_view_extends(mode, obs_mode)):
+        raise ValueError(f"{path} plays from {mode} with shape {shape}, not {obs_mode} [{obs_dim}]")
+    return width
+
+
 def record(
     seed: int,
     *,
@@ -61,7 +82,8 @@ def record(
     delay: int,
     max_steps: int,
     random_directions: np.ndarray | list[int] | None = None,
-    planner: str = "python",
+    planner: str = "rust",
+    obs_mode: str = "maze_turns",
 ) -> dict:
     from killscreen.sim_env import SimPacmanEnv
 
@@ -75,9 +97,10 @@ def record(
         level=21,
         sticky_action_prob=sticky,
         start_delay_max_frames=delay,
-        obs_mode="maze_turns",
+        obs_mode=obs_mode,
         random_directions=random_directions,
     )
+    obs_dim = int(env.observation_space.shape[0])
     obs, info = env.reset(seed=seed)
     raw_level = int(info["level"])
     teacher = PlannerClass(
@@ -95,6 +118,7 @@ def record(
         danger_weight=danger_weight,
     )
     model = None
+    policy_width = obs_dim
     if policy is not None:
         import torch
 
@@ -102,8 +126,7 @@ def record(
 
         torch.set_num_threads(1)
         model, meta = load_checkpoint(policy)
-        if meta["obs_mode"] != "maze_turns":
-            raise ValueError(f"{policy} plays from {meta['obs_mode']}, not maze_turns")
+        policy_width = policy_obs_width(policy, meta, obs_mode, obs_dim)
     turns = np.random.default_rng([seed, 1])
     names = env.game.action_names()
     seen, actions, held, scores, states, played = [], [], [], [], [], []
@@ -117,7 +140,11 @@ def record(
             wanted = teacher.choose(int(env._last_action))
             worth = teacher.scores or {}
             use_policy = model is not None and turns.random() < policy_share
-            action = int(greedy_action(model, obs)) if use_policy else int(wanted)
+            if use_policy:
+                policy_obs = obs if policy_width == obs_dim else np.asarray(obs)[:policy_width]
+                action = int(greedy_action(model, policy_obs))
+            else:
+                action = int(wanted)
             played.append(int(use_policy))
             policy_turns += int(use_policy)
         else:
@@ -149,7 +176,7 @@ def record(
         "states": np.array(states, dtype=np.int64),
         "keys": np.array(STATE_KEYS),
         "held": np.array(held, dtype=np.int64),
-        "maze_turns": np.array(seen, dtype=np.float32),
+        obs_mode: np.array(seen, dtype=np.float32),
         "policy_played": np.array(played, dtype=np.int8),
     }
     for name, values in rows.items():
@@ -178,7 +205,12 @@ def main() -> None:
     )
     parser.add_argument("--route-dir", default="data/plans/routes_frames_plus/L21")
     parser.add_argument("--out", required=True)
-    parser.add_argument("--planner", choices=("python", "rust"), default="python")
+    parser.add_argument("--planner", choices=("python", "rust"), default="rust")
+    parser.add_argument(
+        "--obs-mode",
+        default="maze_turns",
+        help="maze view to record and save as <obs-mode>.npy",
+    )
     parser.add_argument("--policy", default=None)
     parser.add_argument("--policy-share", type=float, default=0.8)
     parser.add_argument("--paths", type=int, default=None)
@@ -222,6 +254,7 @@ def main() -> None:
         "max_steps": args.max_steps,
         "random_directions": load_random_directions(args.random_directions),
         "planner": args.planner,
+        "obs_mode": args.obs_mode,
     }
     results = []
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
