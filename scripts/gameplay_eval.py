@@ -1,13 +1,21 @@
-"""Play real Pac-Man with an LLM (base or LoRA adapter) through KillscreenEnv.
+"""Play real Pac-Man with an LLM through KillscreenEnv text mode.
 
 The model sees the text observation from RAM + video RAM and replies with an
 action name; the action is executed in lockstep. Reports score and highest
 level against the random baseline and the PPO teacher on the same seeds.
 
-Usage:
+Usage (local Hugging Face model plus PEFT adapter):
   KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/gameplay_eval.py \
+      --backend local \
       --base-model Qwen/Qwen3-0.6B \
       --adapter data/flywheel/artifacts/pacman/runs/<run>/adapter \
+      --seeds 10000-10004 --max-steps 2000
+
+Usage (Fireworks OpenAI-compatible endpoint, key from FIREWORKS_API_KEY):
+  KILLSCREEN_ROM_PATH=/path/to/roms FIREWORKS_API_KEY=... \
+      uv run python scripts/gameplay_eval.py \
+      --backend fireworks \
+      --model accounts/fireworks/models/<model> \
       --seeds 10000-10004 --max-steps 2000
 """
 
@@ -17,8 +25,6 @@ import argparse
 import json
 from pathlib import Path
 
-import torch
-
 from killscreen.env import KillscreenEnv
 from killscreen.eval import (
     checkpoint_policy,
@@ -27,58 +33,55 @@ from killscreen.eval import (
     random_policy,
     run_episode,
 )
-from killscreen.ppo import load_checkpoint
-from killscreen.text import parse_action
+from killscreen.llm_policy import LLMPolicy, LocalTransformersBackend, create_backend
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_llm(base_model: str, adapter: str | None):
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    tokenizer = AutoTokenizer.from_pretrained(base_model)
-    model = AutoModelForCausalLM.from_pretrained(
-        base_model, torch_dtype=torch.bfloat16, device_map="cuda"
-    )
-    if adapter:
-        model = PeftModel.from_pretrained(model, adapter)
-    model.eval()
-    return model, tokenizer
-
-
-def llm_policy(model, tokenizer, actions: list[str], chat_template_kwargs: dict, stats: dict):
-    def policy(obs_text: str, info: dict) -> int:
-        prompt = tokenizer.apply_chat_template(
-            [{"role": "user", "content": obs_text}],
-            tokenize=False,
-            add_generation_prompt=True,
-            **chat_template_kwargs,
-        )
-        ids = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
-        with torch.no_grad():
-            out = model.generate(
-                **ids,
-                max_new_tokens=8,
-                do_sample=False,
-                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
-            )
-        reply = tokenizer.decode(out[0][ids["input_ids"].shape[1] :], skip_special_tokens=True)
-        action = parse_action(reply.strip(), actions)
-        stats["steps"] += 1
-        if action is None:
-            stats["invalid"] += 1
-            return 0
-        return actions.index(action)
-
-    return policy
+def _chat_template_kwargs(raw: str | None) -> dict | None:
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"--chat-template-kwargs is not valid JSON: {exc}") from None
+    if not isinstance(value, dict):
+        raise SystemExit("--chat-template-kwargs must be a JSON object")
+    return value
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--game", default="pacman")
+    parser.add_argument("--backend", choices=("local", "fireworks", "openai"), default="local")
     parser.add_argument("--base-model", default="Qwen/Qwen3-0.6B")
-    parser.add_argument("--adapter", default=None, help="PEFT adapter directory (omit for base)")
+    parser.add_argument("--adapter", default=None, help="PEFT adapter directory (local backend)")
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Remote model name (default from FIREWORKS_MODEL or OPENAI_MODEL)",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="OpenAI-compatible base URL (default from FIREWORKS_BASE_URL or OPENAI_BASE_URL)",
+    )
+    parser.add_argument(
+        "--api-key-env",
+        default=None,
+        help=(
+            "Environment variable holding the API key (default FIREWORKS_API_KEY or OPENAI_API_KEY)"
+        ),
+    )
+    parser.add_argument(
+        "--chat-template-kwargs",
+        default=None,
+        help='JSON chat template kwargs, default {"enable_thinking": false}',
+    )
+    parser.add_argument("--max-new-tokens", type=int, default=8)
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--device", default="cuda", help="Device for local model and PPO teacher")
     parser.add_argument("--seeds", default="10000-10004")
     parser.add_argument("--max-steps", type=int, default=2000)
     parser.add_argument("--teacher", default=str(ROOT / "checkpoints" / "pacman_champion.pt"))
@@ -87,9 +90,26 @@ def main() -> None:
     args = parser.parse_args()
 
     seeds = parse_seeds(args.seeds)
-    chat_template_kwargs = {"enable_thinking": False}
-    model, tokenizer = load_llm(args.base_model, args.adapter)
-    stats = {"steps": 0, "invalid": 0}
+    chat_backend = create_backend(
+        args.backend,
+        base_model=args.base_model,
+        adapter=args.adapter,
+        model=args.model,
+        base_url=args.base_url,
+        api_key_env=args.api_key_env,
+        chat_template_kwargs=_chat_template_kwargs(args.chat_template_kwargs),
+        max_tokens=args.max_new_tokens,
+        temperature=args.temperature,
+        timeout=args.timeout,
+        device=args.device,
+    )
+    if isinstance(chat_backend, LocalTransformersBackend):
+        label = chat_backend.adapter or chat_backend.base_model
+        endpoint = None
+    else:
+        label = chat_backend.model
+        endpoint = chat_backend.endpoint
+
     env = KillscreenEnv(
         args.game,
         obs_mode="text",
@@ -98,16 +118,20 @@ def main() -> None:
     )
     episodes = []
     try:
-        policy = llm_policy(model, tokenizer, env.game.action_names(), chat_template_kwargs, stats)
+        policy = LLMPolicy(chat_backend.reply, env.game.action_names())
         for seed in seeds:
             episodes.append(run_episode(env, policy, seed, max_steps=args.max_steps))
     finally:
         env.close()
 
     result = {
-        "label": args.adapter or args.base_model,
+        "label": label,
+        "backend": args.backend,
+        "endpoint": endpoint,
         "episodes": episodes,
-        "invalid_actions": stats["invalid"],
+        "steps": policy.steps,
+        "invalid_actions": policy.invalid,
+        "invalid_action_rate": policy.invalid / policy.steps if policy.steps else 0.0,
     }
     result["mean_score"] = sum(e["score"] for e in episodes) / len(episodes)
     result["mean_highest_level"] = sum(e["highest_level"] for e in episodes) / len(episodes)
@@ -127,10 +151,12 @@ def main() -> None:
             max_steps=args.max_steps,
         )
         if Path(args.teacher).exists():
-            teacher_model, meta = load_checkpoint(args.teacher, device="cuda")
+            from killscreen.ppo import load_checkpoint
+
+            teacher_model, meta = load_checkpoint(args.teacher, device=args.device)
             result["ppo_teacher"] = evaluate_policy(
                 meta["game"],
-                lambda seed: checkpoint_policy(teacher_model, device="cuda"),
+                lambda seed: checkpoint_policy(teacher_model, device=args.device),
                 seeds,
                 obs_mode=meta["obs_mode"],
                 frame_skip=meta["frame_skip"],
@@ -142,12 +168,13 @@ def main() -> None:
                 max_steps=args.max_steps,
             )
 
-    print(f"policy: {result['label']}  seeds: {len(seeds)}")
+    print(f"policy: {result['label']}  backend: {args.backend}  seeds: {len(seeds)}")
     print(
         f"LLM            score {result['mean_score']:.1f}  "
         f"level {result['mean_highest_level']:.2f}  "
         f"dots {result['mean_dots_eaten']:.1f}  ghosts {result['mean_ghosts_eaten']:.2f}  "
-        f"steps {result['mean_steps']:.0f}  invalid actions {stats['invalid']}/{stats['steps']}"
+        f"steps {result['mean_steps']:.0f}  "
+        f"invalid actions {policy.invalid}/{policy.steps}"
     )
     for key in ("random", "ppo_teacher"):
         if key in result:
