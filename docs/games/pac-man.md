@@ -616,3 +616,12 @@ The deterministic route result remains the cleaner kill screen (sticky off: 0 de
 4 lives, score 668,800). The sticky-actions run above is the planner, not a learned policy.
 The Pac-Man kill-screen milestone is closed as of December 28, 2026; no further training
 is planned in this repository.
+
+**Action-state observation.** `maze_turns_actions` keeps the 150 `maze_turns` values
+unchanged and appends 22 values for the buffered/desired direction, the last requested
+action, the last played action, whether sticky actions overrode the request, the dot-pause
+timer and the cornering source direction. The simulator exposes the first and last two from
+`pacman.desired`, `pacman.pause_frames` and `pacman.corner_from`; the wrapper tracks the
+requested, played and override values. This is for diagnostics and new checkpoints only:
+`maze_turns` and its checkpoints are untouched. Details are in
+[Headless simulator](../simulator.md).

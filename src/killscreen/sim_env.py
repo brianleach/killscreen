@@ -25,6 +25,7 @@ from killscreen.reward import compute_reward
 
 GHOST_NAMES = ("blinky", "pinky", "inky", "clyde")
 _DIR_INDEX = {"Right": 0, "Down": 1, "Left": 2, "Up": 3}
+_DIR_STATE = {"Up": 1, "Down": 2, "Left": 3, "Right": 4}
 
 
 class _SimBridge:
@@ -168,6 +169,8 @@ class SimPacmanEnv(gym.Env):
         self._view = None
         self._sim = None
         self._last_action = 0
+        self._last_requested_action = 0
+        self._last_sticky_override = False
         self._steps = 0
         self._prev_state: dict[str, int] = {}
         self._done = False
@@ -270,15 +273,14 @@ class SimPacmanEnv(gym.Env):
         return 4 * (32 + 2 * _DIR_INDEX.get(direction, 2))
 
     def _state_dict(self, raw: dict[str, Any]) -> dict[str, int]:
+        pacman = raw["pacman"]
         state: dict[str, int] = {
-            "pacman_x": int(raw["pacman"]["x"]),
-            "pacman_y": int(raw["pacman"]["y"]),
-            "pacman_dir": {
-                "Up": 1,
-                "Down": 2,
-                "Left": 3,
-                "Right": 4,
-            }.get(raw["pacman"].get("dir"), 0),
+            "pacman_x": int(pacman["x"]),
+            "pacman_y": int(pacman["y"]),
+            "pacman_dir": _DIR_STATE.get(pacman.get("dir"), 0),
+            "pacman_desired": _DIR_STATE.get(pacman.get("desired"), 0),
+            "pacman_corner_from": _DIR_STATE.get(pacman.get("corner_from"), 0),
+            "pacman_pause_frames": int(pacman.get("pause_frames", 0)),
             "level": int(raw["level"]),
             "level_substate": int(raw.get("level_substate", 3)),
             "death_flag": int(raw.get("death_flag", 0)),
@@ -324,6 +326,10 @@ class SimPacmanEnv(gym.Env):
         assert self._view is not None
         if hasattr(self._view, "last_action"):
             self._view.last_action = self._last_action
+        if hasattr(self._view, "last_requested_action"):
+            self._view.last_requested_action = self._last_requested_action
+        if hasattr(self._view, "sticky_override"):
+            self._view.sticky_override = self._last_sticky_override
         return self._view.observe(state, self._vram_bytes(state))
 
     def _info(self, state: dict[str, int]) -> dict[str, Any]:
@@ -353,6 +359,8 @@ class SimPacmanEnv(gym.Env):
     def _begin(self) -> tuple[np.ndarray, dict[str, Any]]:
         self._make_view()
         self._last_action = 0
+        self._last_requested_action = 0
+        self._last_sticky_override = False
         self._steps = 0
         self._done = False
         self._kill_screen_synced = bool(
@@ -429,8 +437,11 @@ class SimPacmanEnv(gym.Env):
         action = int(action)
         if not 0 <= action <= 4:
             raise ValueError(f"invalid action {action!r}")
+        requested = action
         if self.np_random.random() < self.sticky_action_prob:
             action = self._last_action
+        self._last_requested_action = requested
+        self._last_sticky_override = action != requested
         self._last_action = action
         self._sim.step(action, self.frame_skip)
         state = self._state_dict(self._sim.state())

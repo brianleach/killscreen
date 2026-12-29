@@ -102,11 +102,30 @@ For level 21 and above, route folders come from the recorded level-21 route
 ## Python environment
 
 `SimPacmanEnv` loads a board JSON at runtime and accepts the same maze
-observations (`maze`, `maze_ahead`, `maze_turns`) and info fields as
-`KillscreenEnv`. It supports sticky actions, the randomized start delay,
-frame skip, practice starts, and the same `save_state` / `load_state` hooks as
-the MAME bridge. Simulator states are JSON files under a session temp directory,
-never in the repository.
+observations (`maze`, `maze_ahead`, `maze_turns`, `maze_turns_actions`) and info
+fields as `KillscreenEnv`. It supports sticky actions, the randomized start
+delay, frame skip, practice starts, and the same `save_state` / `load_state`
+hooks as the MAME bridge. Simulator states are JSON files under a session temp
+directory, never in the repository.
+
+`maze_turns_actions` keeps the 150 `maze_turns` values unchanged and appends 22
+action-state values (172 total):
+
+- 5 for the buffered/desired direction (`0` none, `1` up, `2` down, `3` left,
+  `4` right), read from the simulator state's `pacman.desired`;
+- 5 for the last requested action, one-hot in the same order;
+- 5 for the last played action after sticky actions, one-hot in the same order;
+- 1 for whether the last requested action was overridden by a sticky action;
+- 1 for `pacman.pause_frames / 7` (the pause after a dot or energizer);
+- 5 for `pacman.corner_from`, one-hot in the same order (`0` when not
+  cornering).
+
+The simulator wrapper adds `pacman_desired`, `pacman_corner_from` and
+`pacman_pause_frames` to `last_state`, and resets the requested/played/override
+fields at reset or state load. `maze_turns` and its existing checkpoints are
+unchanged. Training (`train_sim_rl.py`, `train_sim_ppo.py`) and learned-policy
+simulator evaluation (`eval_sim_learned.py`, `sim_eval.py`) accept the new mode
+through `MAZE_VIEWS`.
 
 ```python
 from killscreen.sim_env import SimPacmanEnv
