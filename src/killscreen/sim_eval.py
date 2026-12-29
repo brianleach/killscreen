@@ -504,9 +504,18 @@ class EpisodeTracker:
 def _raw_state(env: Any) -> dict[str, Any]:
     sim = getattr(env, "_sim", None)
     if sim is None:
+        sim = getattr(getattr(env, "unwrapped", env), "_sim", None)
+    if sim is None:
         return {}
     state = sim.state()
     return state if isinstance(state, dict) else {}
+
+
+def _last_action(env: Any) -> int:
+    value = getattr(env, "_last_action", None)
+    if value is None:
+        value = getattr(getattr(env, "unwrapped", env), "_last_action", 0)
+    return int(value)
 
 
 def run_episode(
@@ -556,11 +565,11 @@ def run_episode(
         final_state = env.last_state
         while steps < max_steps:
             before_state = env.last_state
-            previous_played = int(getattr(env, "_last_action", 0))
+            previous_played = _last_action(env)
             requested = int(adapter.act(obs, greedy=(mode == "greedy"), rng=rng))
             obs, _reward, terminated, truncated, info = env.step(requested)
             steps += 1
-            played = int(getattr(env, "_last_action", requested))
+            played = _last_action(env)
             after_state = env.last_state
             final_state = after_state
             tracker.on_step(
@@ -612,6 +621,178 @@ def run_episode(
         return record
     finally:
         env.close()
+
+
+def run_chain_episode(
+    adapter: PolicyAdapter,
+    meta: dict[str, Any],
+    *,
+    board: str | Path | dict[str, Any],
+    start_level: int = 1,
+    stop_level: int | None = None,
+    seed: int,
+    mode: str = "greedy",
+    sticky: float = 0.25,
+    delay: int = 30,
+    max_steps: int = 30000,
+    frame_skip: int | None = None,
+    random_directions: np.ndarray | list[int] | None = None,
+) -> dict[str, Any]:
+    if mode not in ("greedy", "sampled"):
+        raise ValueError(f"unknown mode {mode!r}; expected greedy or sampled")
+    config = env_config_from_meta(meta, frame_skip)
+    from killscreen.sim_chain_env import SimChainEnv
+    from killscreen.sim_env import SimPacmanEnv
+
+    inner = SimPacmanEnv(
+        board,
+        level=int(start_level),
+        sticky_action_prob=sticky,
+        start_delay_max_frames=delay,
+        frame_skip=config["frame_skip"],
+        obs_mode=config["obs_mode"],
+        random_directions=random_directions,
+        end_on_level_clear=False,
+    )
+    env = SimChainEnv(inner, stop_at_level=stop_level)
+    rng = np.random.default_rng(seed)
+    began = time.perf_counter()
+    try:
+        obs, info = env.reset(seed=seed)
+        adapter.reset(seed)
+        start_display = displayed_level(info)
+        start_lives = int(info.get("lives", 3))
+        tracker = EpisodeTracker(start_display)
+        prev_dots = int(info.get("dots_eaten") or 0)
+        prev_ghosts = int(info.get("ghosts_eaten") or 0)
+        dots_total = 0
+        ghosts_total = 0
+        steps = 0
+        terminated = False
+        truncated = False
+        final_state = env.last_state
+        while steps < max_steps:
+            before_state = env.last_state
+            previous_played = _last_action(env)
+            requested = int(adapter.act(obs, greedy=(mode == "greedy"), rng=rng))
+            obs, _reward, terminated, truncated, info = env.step(requested)
+            steps += 1
+            played = _last_action(env)
+            after_state = env.last_state
+            final_state = after_state
+            tracker.on_step(
+                steps,
+                requested_action=requested,
+                played_action=played,
+                previous_played_action=previous_played,
+                before_state=before_state,
+                after_state=after_state,
+                raw_state=_raw_state(env),
+                info=info,
+            )
+            dots = int(info.get("dots_eaten") or 0)
+            dots_total += dots - prev_dots if dots >= prev_dots else dots
+            prev_dots = dots
+            ghosts = int(info.get("ghosts_eaten") or 0)
+            ghosts_total += ghosts - prev_ghosts if ghosts >= prev_ghosts else ghosts
+            prev_ghosts = ghosts
+            if terminated or truncated:
+                break
+        hit_max_steps = steps >= max_steps and not terminated and not truncated
+        truncated = bool(truncated or hit_max_steps)
+        seconds = time.perf_counter() - began
+        lives = int(final_state.get("lives", info.get("lives", start_lives)))
+        highest_level = int(tracker.highest_level)
+        levels_cleared = int(info.get("levels_cleared", max(0, highest_level - start_display)))
+        lives_lost = int(info.get("lives_lost", tracker.lives_lost_total))
+        reached_stop = bool(stop_level is not None and highest_level >= int(stop_level))
+        record = {
+            "seed": int(seed),
+            "start_level": int(start_level),
+            "stop_level": None if stop_level is None else int(stop_level),
+            "highest_level": highest_level,
+            "levels_cleared": levels_cleared,
+            "reached_stop": reached_stop,
+            "lives_start": start_lives,
+            "lives": lives,
+            "lives_lost": lives_lost,
+            "steps": steps,
+            "score": int(final_state.get("score", info.get("score") or 0)),
+            "dots_eaten": int(dots_total),
+            "dots_remaining": int(final_state.get("dots_remaining", 0)),
+            "ghosts_eaten": int(ghosts_total),
+            "terminated": bool(terminated),
+            "truncated": bool(truncated),
+            "seconds": round(seconds, 3),
+            "seconds_per_step": round(seconds / max(1, steps), 5),
+        }
+        record.update(tracker.record())
+        return record
+    finally:
+        env.close()
+
+
+def summarize_chain_episodes(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    games = len(rows)
+    if not games:
+        return {
+            "games": 0,
+            "mean_highest_level": 0.0,
+            "median_highest_level": 0.0,
+            "max_highest_level": 0,
+            "min_highest_level": 0,
+            "mean_levels_cleared": 0.0,
+            "total_levels_cleared": 0,
+            "reached_stop": 0,
+            "total_lives_lost": 0,
+            "mean_lives_lost": 0.0,
+            "mean_score": 0.0,
+            "mean_steps": 0.0,
+            "median_steps": 0.0,
+            "mean_dots_eaten": 0.0,
+            "mean_ghosts_eaten": 0.0,
+            "mean_seconds": 0.0,
+            "total_seconds": 0.0,
+            "deaths": 0,
+            "sticky_overrides": 0,
+            "mean_sticky_overrides": 0.0,
+            "sticky_override_rate": 0.0,
+            "missed_turn_candidates": 0,
+            "mean_missed_turn_candidates": 0.0,
+        }
+    highest = [int(row.get("highest_level", 0)) for row in rows]
+    total_steps = sum(int(row.get("steps", 0)) for row in rows)
+    total_sticky = sum(int(row.get("sticky_overrides", 0)) for row in rows)
+    total_missed = sum(int(row.get("missed_turn_candidates", 0)) for row in rows)
+
+    def mean(key: str) -> float:
+        return float(np.mean([row.get(key, 0) for row in rows]))
+
+    return {
+        "games": games,
+        "mean_highest_level": float(np.mean(highest)),
+        "median_highest_level": float(np.median(highest)),
+        "max_highest_level": int(max(highest)),
+        "min_highest_level": int(min(highest)),
+        "mean_levels_cleared": mean("levels_cleared"),
+        "total_levels_cleared": int(sum(int(row.get("levels_cleared", 0)) for row in rows)),
+        "reached_stop": int(sum(1 for row in rows if row.get("reached_stop"))),
+        "total_lives_lost": int(sum(int(row.get("lives_lost", 0)) for row in rows)),
+        "mean_lives_lost": mean("lives_lost"),
+        "mean_score": mean("score"),
+        "mean_steps": mean("steps"),
+        "median_steps": float(np.median([row.get("steps", 0) for row in rows])),
+        "mean_dots_eaten": mean("dots_eaten"),
+        "mean_ghosts_eaten": mean("ghosts_eaten"),
+        "mean_seconds": mean("seconds"),
+        "total_seconds": float(sum(row.get("seconds", 0.0) for row in rows)),
+        "deaths": int(sum(len(row.get("death_events", [])) for row in rows)),
+        "sticky_overrides": total_sticky,
+        "mean_sticky_overrides": total_sticky / games,
+        "sticky_override_rate": total_sticky / max(1, total_steps),
+        "missed_turn_candidates": total_missed,
+        "mean_missed_turn_candidates": total_missed / games,
+    }
 
 
 def summarize_episodes(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -684,6 +865,21 @@ def _evaluate_task(job: dict[str, Any]) -> dict[str, Any]:
 
     torch.set_num_threads(1)
     adapter, meta = _cached_adapter(job["policy"])
+    if job.get("chain"):
+        return run_chain_episode(
+            adapter,
+            meta,
+            board=job["board"],
+            start_level=job["start_level"],
+            stop_level=job["stop_level"],
+            seed=job["seed"],
+            mode=job["mode"],
+            sticky=job["sticky"],
+            delay=job["delay"],
+            max_steps=job["max_steps"],
+            frame_skip=job["frame_skip"],
+            random_directions=job["random_directions"],
+        )
     return run_episode(
         adapter,
         meta,
@@ -699,6 +895,98 @@ def _evaluate_task(job: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def evaluate_chain(
+    policy: str | Path,
+    board: str | Path | dict[str, Any],
+    seeds: list[int] | None = None,
+    *,
+    start_level: int | None = None,
+    stop_level: int | None = None,
+    mode: str = "greedy",
+    sticky: float = 0.25,
+    delay: int = 30,
+    max_steps: int = 30000,
+    workers: int = 1,
+    random_directions: np.ndarray | list[int] | None = None,
+    frame_skip: int | None = None,
+) -> dict[str, Any]:
+    adapter, meta = load_policy_adapter(policy)
+    config = env_config_from_meta(meta, frame_skip)
+    if start_level is None:
+        start_level = int(meta.get("chain_start_level") or meta.get("start_level") or 1)
+    start_level = int(start_level)
+    if not 1 <= start_level <= 256:
+        raise ValueError("start_level must be in 1..256")
+    if stop_level is None:
+        meta_stop = meta.get("chain_stop_level")
+        stop_level = None if meta_stop is None else int(meta_stop)
+    else:
+        stop_level = int(stop_level)
+    if stop_level is not None and stop_level <= start_level:
+        raise ValueError("stop_level must be greater than start_level")
+    seeds = list(seeds or [])
+    if not seeds:
+        raise ValueError("at least one seed is required")
+    jobs = [
+        {
+            "policy": str(policy),
+            "chain": True,
+            "board": board,
+            "start_level": start_level,
+            "stop_level": stop_level,
+            "seed": int(seed),
+            "mode": mode,
+            "sticky": float(sticky),
+            "delay": int(delay),
+            "max_steps": int(max_steps),
+            "frame_skip": config["frame_skip"],
+            "random_directions": random_directions,
+        }
+        for seed in seeds
+    ]
+    began = time.perf_counter()
+    rows: list[dict[str, Any]] = []
+    if workers <= 1:
+        for job in jobs:
+            rows.append(
+                run_chain_episode(
+                    adapter,
+                    meta,
+                    board=job["board"],
+                    start_level=job["start_level"],
+                    stop_level=job["stop_level"],
+                    seed=job["seed"],
+                    mode=job["mode"],
+                    sticky=job["sticky"],
+                    delay=job["delay"],
+                    max_steps=job["max_steps"],
+                    frame_skip=job["frame_skip"],
+                    random_directions=job["random_directions"],
+                )
+            )
+    else:
+        with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+            rows = list(pool.map(_evaluate_task, jobs))
+    return {
+        "policy": str(policy),
+        "policy_meta": meta,
+        "chain": True,
+        "mode": mode,
+        "board": board if isinstance(board, dict) else str(board),
+        "sticky": float(sticky),
+        "start_delay_max_frames": int(delay),
+        "frame_skip": config["frame_skip"],
+        "max_steps": int(max_steps),
+        "seeds": seeds,
+        "start_level": start_level,
+        "stop_level": stop_level,
+        "summary": summarize_chain_episodes(rows),
+        "episodes": rows,
+        "seconds": round(time.perf_counter() - began, 3),
+        "workers": int(workers),
+    }
+
+
 def evaluate(
     policy: str | Path,
     board: str | Path | dict[str, Any],
@@ -712,7 +1000,25 @@ def evaluate(
     workers: int = 1,
     random_directions: np.ndarray | list[int] | None = None,
     frame_skip: int | None = None,
+    chain: bool = False,
+    chain_start_level: int | None = None,
+    chain_stop_level: int | None = None,
 ) -> dict[str, Any]:
+    if chain:
+        return evaluate_chain(
+            policy,
+            board,
+            seeds,
+            start_level=chain_start_level,
+            stop_level=chain_stop_level,
+            mode=mode,
+            sticky=sticky,
+            delay=delay,
+            max_steps=max_steps,
+            workers=workers,
+            random_directions=random_directions,
+            frame_skip=frame_skip,
+        )
     adapter, meta = load_policy_adapter(policy)
     config = env_config_from_meta(meta, frame_skip)
     if levels is None:

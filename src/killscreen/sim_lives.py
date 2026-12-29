@@ -55,7 +55,7 @@ class SimPacmanLives(NearDeathStarts):
 
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict]:
         env, before = self.env, self.env.last_state
-        self._save(wanted=not self.practice)
+        self._save(wanted=not self.practice and self.start_prob > 0)
         obs, _, over, truncated, info = env.step(action)
         state = env.last_state
         eaten = before["dots_remaining"] - state["dots_remaining"]

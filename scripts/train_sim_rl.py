@@ -39,6 +39,7 @@ from killscreen.ppo_recurrent import (
     save_checkpoint,
     train_recurrent,
 )
+from killscreen.sim_chain_env import SimChainEnv
 from killscreen.sim_env import SimPacmanEnv
 from killscreen.sim_gate import DEFAULT_CHAMPION, DEFAULT_REPORT_DIR, run_gate
 from killscreen.sim_lives import SimPacmanLives
@@ -131,14 +132,26 @@ class RewardShaper(gym.Wrapper):
 
     def _shaped(self, prev: dict[str, int], cur: dict[str, int]) -> float:
         reward = 0.0
-        same_level = prev.get("level") == cur.get("level")
-        if same_level:
+        level_delta = max(0, int(cur.get("level", 0)) - int(prev.get("level", 0)))
+        if level_delta == 0:
             eaten = max(0, int(prev.get("dots_remaining", 0)) - int(cur.get("dots_remaining", 0)))
             reward += self.dot_reward * eaten
             ghosts_prev = int(prev.get("ghosts_eaten", 0))
             ghosts_cur = int(cur.get("ghosts_eaten", 0))
             ghost_delta = ghosts_cur - ghosts_prev if ghosts_cur >= ghosts_prev else ghosts_cur
             reward += self.ghost_reward * max(0, ghost_delta)
+        else:
+            # The chain wrapper waits through clear and intermission, so the next
+            # state is the fresh board with all its dots left. Any dots left on
+            # the old board were eaten to clear it.
+            prev_remaining = max(0, int(prev.get("dots_remaining", 0)))
+            cur_remaining = max(0, int(cur.get("dots_remaining", 0)))
+            if (
+                prev_remaining
+                and int(cur.get("dots_eaten", 0)) == 0
+                and cur_remaining > prev_remaining
+            ):
+                reward += self.dot_reward * prev_remaining
         if self.score_weight:
             score_prev = int(prev.get("score", 0))
             score_cur = int(cur.get("score", 0))
@@ -146,8 +159,7 @@ class RewardShaper(gym.Wrapper):
             reward += self.score_weight * max(0, delta)
         lives_lost = max(0, int(prev.get("lives", 0)) - int(cur.get("lives", 0)))
         reward += self.death_penalty * lives_lost
-        cleared = max(0, int(cur.get("level", 0)) - int(prev.get("level", 0)))
-        reward += self.clear_bonus * cleared
+        reward += self.clear_bonus * level_delta
         return reward
 
     def step(self, action: int) -> tuple[Any, float, bool, bool, dict[str, Any]]:
@@ -183,6 +195,8 @@ def make_env(
     clear_bonus: float = 50.0,
     score_weight: float = 0.0,
     step_cost: float = -0.01,
+    chain: bool = False,
+    chain_stop_level: int | None = None,
 ) -> gym.Env:
     env: gym.Env = SimPacmanEnv(
         board,
@@ -194,9 +208,15 @@ def make_env(
         max_episode_steps=max_episode_steps,
         practice_prob=practice_prob,
         random_directions=random_directions,
-        end_on_level_clear=True,
+        end_on_level_clear=not chain,
     )
-    if near_deaths is not None:
+    if chain:
+        env = SimChainEnv(
+            env,
+            start_prob=0.0 if near_deaths is None else near_deaths,
+            stop_at_level=chain_stop_level,
+        )
+    elif near_deaths is not None:
         env = SimPacmanLives(env, start_prob=near_deaths)
     env = RewardShaper(
         env,
@@ -217,10 +237,20 @@ def make_env(
     )
 
 
+def chain_enabled(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "chain", False))
+
+
+def resolved_level(args: argparse.Namespace) -> int:
+    if chain_enabled(args) and getattr(args, "chain_start_level", None) is not None:
+        return int(args.chain_start_level)
+    return int(args.level)
+
+
 def env_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "board": args.board,
-        "level": args.level,
+        "level": resolved_level(args),
         "obs_mode": args.obs_mode,
         "frame_skip": args.frame_skip,
         "sticky_start": args.sticky_start,
@@ -238,6 +268,8 @@ def env_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "clear_bonus": args.clear_bonus,
         "score_weight": args.score_weight,
         "step_cost": args.step_cost,
+        "chain": chain_enabled(args),
+        "chain_stop_level": args.chain_stop_level if chain_enabled(args) else None,
     }
 
 
@@ -258,7 +290,8 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
     game = resolve_game("pacman")
     if args.obs_mode not in MAZE_VIEWS:
         raise SystemExit(f"sim training supports maze views, not {args.obs_mode!r}")
-    return {
+    start_level = resolved_level(args)
+    meta = {
         "game": "pacman",
         "obs_mode": args.obs_mode,
         "frame_skip": args.frame_skip,
@@ -269,12 +302,17 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
         "obs_shape": [MAZE_VIEWS[args.obs_mode][1](game)],
         "ram_dim": 0,
         "n_actions": len(game.actions),
-        "start_level": args.level,
+        "start_level": start_level,
         "recurrent": True,
         "policy_arch": "recurrent",
         "hidden_size": args.hidden_size,
         "num_layers": args.num_layers,
     }
+    if chain_enabled(args):
+        meta["chain"] = True
+        meta["chain_start_level"] = start_level
+        meta["chain_stop_level"] = args.chain_stop_level
+    return meta
 
 
 def resume_weights(path: str, meta: dict[str, Any], logit_scale: float) -> dict[str, Any]:
@@ -317,6 +355,23 @@ def parser() -> argparse.ArgumentParser:
         help="runtime frightened-ghost direction table (.npy); never committed",
     )
     out.add_argument("--level", type=int, default=21)
+    out.add_argument(
+        "--chain",
+        action="store_true",
+        help="train whole-game chain episodes across cleared levels with SimChainEnv",
+    )
+    out.add_argument(
+        "--chain-start-level",
+        type=int,
+        default=None,
+        help="displayed level where chain episodes start (overrides --level; needs --chain)",
+    )
+    out.add_argument(
+        "--chain-stop-level",
+        type=int,
+        default=None,
+        help="stop a chain episode when this displayed level is reached (needs --chain)",
+    )
     out.add_argument("--obs-mode", default="maze_turns")
     out.add_argument("--frame-skip", type=int, default=4)
     out.add_argument("--max-episode-steps", type=int, default=None)
@@ -455,10 +510,18 @@ def save_and_gate_checkpoint(
 
 def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
+    if (args.chain_start_level is not None or args.chain_stop_level is not None) and not args.chain:
+        parser().error("--chain-start-level and --chain-stop-level require --chain")
     if not 0.0 <= args.sticky_start <= 1.0 or not 0.0 <= args.sticky_end <= 1.0:
         parser().error("sticky probabilities must be in [0, 1]")
     if args.start_delay_start < 0 or args.start_delay_end < 0:
         parser().error("start delay values must be nonnegative")
+    if args.chain:
+        start_level = resolved_level(args)
+        if not 1 <= start_level <= 256:
+            parser().error("chain start level must be in 1..256")
+        if args.chain_stop_level is not None and args.chain_stop_level <= start_level:
+            parser().error("--chain-stop-level must be greater than the chain start level")
     args.random_directions_data = load_random_directions(args.random_directions)
     import torch
 
@@ -544,13 +607,19 @@ def main(argv: list[str] | None = None) -> None:
         return False
 
     began = time.perf_counter()
+    chain_note = (
+        f" chain_start={resolved_level(args)} chain_stop={args.chain_stop_level}"
+        if args.chain
+        else ""
+    )
     print(
         f"sim recurrent rl board={args.board} envs={args.num_envs} "
-        f"steps={args.total_timesteps} level={args.level} obs={args.obs_mode} "
+        f"steps={args.total_timesteps} level={resolved_level(args)} obs={args.obs_mode} "
         f"sticky={args.sticky_start}->{args.sticky_end} "
         f"delay={args.start_delay_start}->{args.start_delay_end} "
         f"reward={args.reward_mode} near_deaths={args.near_deaths} "
         f"random_directions={args.random_directions}"
+        + chain_note
         + (f" resume={args.resume}" if args.resume else ""),
         flush=True,
     )
