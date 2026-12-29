@@ -217,6 +217,52 @@ def _load_actor_critic(path: str, device: str, meta: dict[str, Any]) -> PolicyAd
 register_policy_arch("actor_critic", _load_actor_critic)
 
 
+class RecurrentPolicyAdapter(PolicyAdapter):
+    """Adapter for recurrent PPO checkpoints, with hidden state reset per episode."""
+
+    def __init__(
+        self, model: Any, config: Any, meta: dict[str, Any], device: str = "cpu"
+    ) -> None:
+        super().__init__(meta)
+        self.model = model
+        self.config = config
+        self.device = device
+        self.hidden: Any = None
+
+    def reset(self, seed: int | None = None) -> None:
+        del seed
+        self.hidden = self.model.initial_hidden(1, device=self.device)
+
+    def act(self, obs: Any, *, greedy: bool, rng: np.random.Generator) -> int:
+        import torch
+
+        if self.hidden is None:
+            self.reset()
+        tensor = torch.as_tensor(np.asarray(obs, dtype=np.float32), device=self.device)
+        if tensor.ndim == 1:
+            tensor = tensor.unsqueeze(0)
+        with torch.no_grad():
+            logits, _, hidden = self.model.step(tensor, self.hidden)
+            self.hidden = hidden
+            logits = logits.squeeze(0)
+            if greedy:
+                return int(logits.argmax(dim=-1).item())
+            probs = torch.softmax(logits, dim=-1).cpu().numpy().astype(np.float64)
+        probs = probs / probs.sum()
+        return int(rng.choice(len(probs), p=probs))
+
+
+def _load_recurrent(path: str, device: str, meta: dict[str, Any]) -> PolicyAdapter:
+    del meta
+    from killscreen.ppo_recurrent import load_checkpoint
+
+    model, config, loaded_meta = load_checkpoint(path, device=device)
+    return RecurrentPolicyAdapter(model, config, loaded_meta, device=device)
+
+
+register_policy_arch("recurrent", _load_recurrent)
+
+
 def load_policy_adapter(
     path: str | Path, device: str = "cpu"
 ) -> tuple[PolicyAdapter, dict[str, Any]]:
@@ -224,7 +270,7 @@ def load_policy_adapter(
 
     checkpoint = torch.load(str(path), map_location=device, weights_only=True)
     meta = checkpoint.get("meta", {})
-    arch = meta.get("policy_arch", "actor_critic")
+    arch = meta.get("policy_arch", "recurrent" if meta.get("recurrent") else "actor_critic")
     loader = POLICY_LOADERS.get(arch)
     if loader is None:
         names = ", ".join(sorted(POLICY_LOADERS))

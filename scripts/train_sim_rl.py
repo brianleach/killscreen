@@ -265,6 +265,7 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
         "n_actions": len(game.actions),
         "start_level": args.level,
         "recurrent": True,
+        "policy_arch": "recurrent",
         "hidden_size": args.hidden_size,
         "num_layers": args.num_layers,
     }
