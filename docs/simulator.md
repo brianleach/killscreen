@@ -221,16 +221,35 @@ outputs go under gitignored `runs/` or `data/`.
   future recurrent checkpoints can register a loader with
   `register_policy_arch`. Output JSON must stay under gitignored `runs/` or
   `data/` or outside the repository.
-- `scripts/eval_mame_levels.py`: the same evaluation in MAME, used for per-seed
-  comparison.
+- `scripts/eval_mame_levels.py`: older MAME level evaluation for non-recurrent
+  checkpoints loaded through `killscreen.ppo`; kept unchanged for existing runs.
+- `scripts/eval_mame_learned.py`: MAME level evaluation for learned Pac-Man
+  checkpoints, including recurrent PPO checkpoints from `train_sim_rl.py`.
+  Loads checkpoints through `killscreen.sim_eval.load_policy_adapter`, resets
+  recurrent hidden state once per episode, plays through `KillscreenEnv` with
+  the checkpoint's `obs_mode` and `frame_skip`, and uses `PacmanStart` with
+  sticky actions and start delay. Supports levels, explicit seeds or seed
+  blocks, `--confirm-final-test`, spent-seed rejection, and per-level JSON
+  under gitignored `runs/` or `data/` or outside the repository. Episode rows
+  carry `seed`, `levels_cleared`, `lives_lost_total`, `steps` and `level`, so
+  files compare directly with `compare_sim_mame.py`.
 - `scripts/compare_sim_mame.py`: compare simulator and MAME evaluation JSON files
   per seed on cleared, steps and lives lost.
 
 Reserved seed blocks live in `sim/seed_blocks.json`: `diagnostics`
 (800000-800099), `selection` (800100-800199) and `final_test` (800200-800299).
-`eval_sim_learned.py` uses `diagnostics` by default, rejects spent ranges and
-requires `--confirm-final-test` for the final-test block. Add new blocks to the
-manifest instead of reusing spent ranges.
+`eval_sim_learned.py` and `eval_mame_learned.py` use `diagnostics` by default,
+reject spent ranges and require `--confirm-final-test` for the final-test block.
+Add new blocks to the manifest instead of reusing spent ranges.
+
+Example live MAME evaluation of a recurrent checkpoint:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/eval_mame_learned.py \
+  --policy checkpoints/pacman_sim_rl_champion.pt --levels 21 \
+  --seed-block selection --seed-count 20 --sticky 0.25 --delay 30 \
+  --workers 3 --out-dir runs/mame_learned
+```
 
 Example mixed-level PPO run:
 
