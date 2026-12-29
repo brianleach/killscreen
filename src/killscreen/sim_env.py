@@ -48,20 +48,45 @@ class _SimBridge:
     def _state_path(self, name: str) -> Path:
         return self._root() / "state" / f"{name}.sta"
 
+    @staticmethod
+    def _sidecar_path(path: Path) -> Path:
+        return Path(str(path) + ".board.json")
+
     def save_state(self, name: str) -> None:
         if self._env._sim is None:
             raise RuntimeError("call reset() before save_state()")
-        self._state_path(name).write_text(self._env._sim.state_json())
+        path = self._state_path(name)
+        path.write_text(self._env._sim.state_json())
+        # The board can change at the level-256 kill screen, so a saved state
+        # carries the board JSON it was taken with.
+        self._sidecar_path(path).write_text(self._env._current_board_json)
 
     def load_state(self, name: str) -> None:
-        text = self._state_path(name).read_text()
-        self._env._sim = self._env._sim_class.from_json(self._env.board_json, text)
+        path = self._state_path(name)
+        text = path.read_text()
+        sidecar = self._sidecar_path(path)
+        board_json = sidecar.read_text() if sidecar.exists() else self._env.board_json
+        self._env._load_sim(board_json, text)
 
     def add_state(self, name: str, path: Path) -> None:
-        shutil.copyfile(path, self._state_path(name))
+        target = self._state_path(name)
+        shutil.copyfile(path, target)
+        target_sidecar = self._sidecar_path(target)
+        source_sidecar = self._sidecar_path(path)
+        if source_sidecar.exists():
+            shutil.copyfile(source_sidecar, target_sidecar)
+        else:
+            target_sidecar.unlink(missing_ok=True)
 
     def keep_state(self, name: str, path: Path) -> None:
-        shutil.copyfile(self._state_path(name), path)
+        source = self._state_path(name)
+        shutil.copyfile(source, path)
+        target_sidecar = self._sidecar_path(path)
+        source_sidecar = self._sidecar_path(source)
+        if source_sidecar.exists():
+            shutil.copyfile(source_sidecar, target_sidecar)
+        else:
+            target_sidecar.unlink(missing_ok=True)
 
     def close(self) -> None:
         if self._tmp is not None:
@@ -107,6 +132,9 @@ class SimPacmanEnv(gym.Env):
             data["random_directions"] = [int(v) & 3 for v in flat.tolist()]
         self.board = data
         self.board_json = json.dumps(data)
+        self._current_board_json = self.board_json
+        self._current_tiles: list[str] = []
+        self._kill_screen_synced = False
         self.level = int(level)
         self.sticky_action_prob = float(sticky_action_prob)
         self.start_delay_max_frames = int(start_delay_max_frames)
@@ -119,7 +147,7 @@ class SimPacmanEnv(gym.Env):
         self._practice_saves = 0
         self._practice_counts: dict[str, dict[str, int]] = {}
         self._practice_start = False
-        self._build_board()
+        self._apply_board(data)
 
         import killscreen_sim
 
@@ -144,27 +172,87 @@ class SimPacmanEnv(gym.Env):
         self._prev_state: dict[str, int] = {}
         self._done = False
 
-    def _build_board(self) -> None:
-        width = int(self.board["width"])
-        height = int(self.board["height"])
+    def _apply_board(self, data: dict[str, Any]) -> None:
+        tiles = list(data["tiles"])
+        if tiles == self._current_tiles:
+            return
+        width = int(data["width"])
+        height = int(data["height"])
         stride = 32
-        self._vram = bytearray(stride * width)
-        self._food: list[tuple[int, int]] = []
-        tiles = self.board["tiles"]
+        vram = bytearray(stride * width)
+        food: list[tuple[int, int]] = []
         for row in range(height):
             for col in range(width):
                 tile = tiles[row * width + col]
                 at = col * stride + row + 1
                 if tile == "dot":
-                    self._vram[at] = 0x10
-                    self._food.append((row * width + col, at))
+                    vram[at] = 0x10
+                    food.append((row * width + col, at))
                 elif tile == "energizer":
-                    self._vram[at] = 0x14
-                    self._food.append((row * width + col, at))
+                    vram[at] = 0x14
+                    food.append((row * width + col, at))
                 elif tile == "floor":
-                    self._vram[at] = 0x40
+                    vram[at] = 0x40
                 else:
-                    self._vram[at] = 0x00
+                    vram[at] = 0x00
+        self._current_tiles = tiles
+        self._vram = vram
+        self._food = food
+
+    def _load_sim(self, board_json: str, state_json: str) -> None:
+        data = json.loads(board_json)
+        sim = self._sim_class.from_json(board_json, state_json)
+        self._sim = sim
+        self._current_board_json = board_json
+        self._apply_board(data)
+
+    def _new_sim(self, level: int) -> Any:
+        level = int(level)
+        if not 1 <= level <= 256:
+            raise ValueError("level must be in 1..256")
+        if level <= 255:
+            return self._sim_class(self.board_json, level)
+        # PySim::new takes the display level as a u8, so level 256 is built
+        # from a level-255 state with the raw level byte advanced to 255.
+        base = self._sim_class(self.board_json, 255)
+        raw = json.loads(base.state_json())
+        raw["level"] = 255
+        board_json = self.board_json
+        data = self.board
+        if "kill_screen_tiles" in data:
+            data = dict(data)
+            data["tiles"] = list(data["kill_screen_tiles"])
+            raw["dots_eaten"] = 0
+            raw["dots_remaining"] = sum(
+                tile in ("dot", "energizer") for tile in data["tiles"]
+            )
+            raw["eaten_mask"] = []
+            board_json = json.dumps(data)
+            self._current_board_json = board_json
+            self._apply_board(data)
+        return self._sim_class.from_json(board_json, json.dumps(raw))
+
+    def _sync_kill_screen_board(self, state: dict[str, int]) -> None:
+        """Mirror the engine's level-256 tile swap into the Python VRAM."""
+        if "kill_screen_tiles" not in self.board or self._kill_screen_synced:
+            return
+        if state.get("level") != 255:
+            return
+        prev = self._prev_state
+        if not (
+            prev.get("level") != 255
+            or state.get("level_clear_age", 0) > prev.get("level_clear_age", 0)
+            or state.get("level_substate") in (35, 36)
+        ):
+            return
+        board_json = self._sim.board_json()
+        data = json.loads(board_json)
+        if data["tiles"] == self._current_tiles:
+            return
+        self._current_board_json = board_json
+        self._apply_board(data)
+        self._kill_screen_synced = True
+        self._make_view()
 
     def _vram_bytes(self, state: dict[str, int]) -> bytes:
         mask = state.get("_eaten_mask", ())
@@ -202,6 +290,14 @@ class SimPacmanEnv(gym.Env):
             "mode_timer": int(raw.get("mode_timer", 0)),
             "energizer_timer": int(raw.get("energizer_timer", 0)),
             "game_state": int(raw.get("game_state", 3)),
+            "frame": int(raw.get("frame", 0)),
+            "fruit_active": int(bool(raw.get("fruit_active", False))),
+            "fruit_timer": int(raw.get("fruit_timer", 0)),
+            "fruit_value": int(raw.get("fruit_value", 0)),
+            "fruit_spawned": int(raw.get("fruit_spawned", 0)),
+            "level_clear_age": int(raw.get("level_clear_age", 0)),
+            "level_clear_intermission": int(raw.get("level_clear_intermission", 0)),
+            "extra_life_awarded": int(bool(raw.get("extra_life_awarded", False))),
             "_eaten_mask": raw.get("eaten_mask", ()),
         }
         for name, ghost in zip(GHOST_NAMES, raw["ghosts"], strict=True):
@@ -241,6 +337,10 @@ class SimPacmanEnv(gym.Env):
             "ghosts_eaten": state.get("ghosts_eaten"),
             "game_state": state.get("game_state"),
             "level_substate": state.get("level_substate"),
+            "frame": state.get("frame"),
+            "fruit_active": state.get("fruit_active"),
+            "fruit_value": state.get("fruit_value"),
+            "level_clear_age": state.get("level_clear_age"),
             "practice_start": int(self._practice_start),
         }
 
@@ -255,6 +355,10 @@ class SimPacmanEnv(gym.Env):
         self._last_action = 0
         self._steps = 0
         self._done = False
+        self._kill_screen_synced = bool(
+            "kill_screen_tiles" in self.board
+            and self._current_tiles == list(self.board["kill_screen_tiles"])
+        )
         state = self._state_dict(self._sim.state())
         self._base_level = state["level"]
         obs = self._observe(state)
@@ -302,7 +406,9 @@ class SimPacmanEnv(gym.Env):
             delay = int(self.np_random.integers(0, self.start_delay_max_frames + 1))
         else:
             delay = 0
-        self._sim = self._sim_class(self.board_json, self.level)
+        self._current_board_json = self.board_json
+        self._apply_board(self.board)
+        self._sim = self._new_sim(self.level)
         if delay:
             self._sim.step(0, delay)
         return self._begin()
@@ -328,6 +434,7 @@ class SimPacmanEnv(gym.Env):
         self._last_action = action
         self._sim.step(action, self.frame_skip)
         state = self._state_dict(self._sim.state())
+        self._sync_kill_screen_board(state)
         reward = compute_reward(self._prev_state, state, self.game.reward)
         if self.practice_prob > 0 and not self.game.is_done(state):
             self._save_practice_state(state)

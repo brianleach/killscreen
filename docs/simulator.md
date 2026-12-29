@@ -36,6 +36,7 @@ milestone is closed; no further training is planned in this repository.
 | `sim/validation/` | Python harness that compares the engine against MAME, plus trace and route generators |
 | `src/killscreen/sim_env.py` | `SimPacmanEnv`, a Gymnasium env with the same maze observations and info fields as `KillscreenEnv` |
 | `src/killscreen/sim_lives.py` | `SimPacmanLives`, the near-death reward wrapper for the simulator |
+| `src/killscreen/sim_chain_env.py` | `SimChainEnv`, the full-game reward wrapper that continues across cleared levels |
 | `src/killscreen/sim_planner.py` | `SimRoutePlanner`, a route-guided recovery planner in Python |
 | `src/killscreen/sim_planner_rust.py` | `RustRoutePlanner`, the same planner with candidates scored by the Rust rollout engine |
 | `src/killscreen/sim_fullgame.py` | Multi-level planner harness, including level chains |
@@ -121,10 +122,41 @@ env = SimPacmanEnv(
 obs, info = env.reset(seed=720000)
 ```
 
-The simulator stops after a level clear celebration instead of starting the
-next board. `SimPacmanLives` therefore ends an episode when the level clears;
-`killscreen.sim_fullgame` switches route folders and levels to play chains of
-boards.
+`SimPacmanEnv` continues through the level-clear celebration, intermission
+timing, death and respawn, and the next board (levels 2 to 256). By default a
+single-level episode ends only at game over; `end_on_level_clear=True` keeps
+the older stop-at-clear behavior. `SimPacmanLives` also still ends at a cleared
+level by default for the existing single-level scripts; pass
+`end_on_clear=False` or wrap the env in `SimChainEnv` for full-game episodes.
+`SimChainEnv` pays the same DOTS, CLEARED and LOST reward but keeps playing
+after a clear, waits through the intermission, and adds flat `levels_cleared`
+and `lives_lost` info fields. Both wrappers expose the same maze observations,
+sticky actions, start delay, frame skip, practice starts and save/load hooks as
+`SimPacmanEnv`.
+
+```python
+from killscreen.sim_env import SimPacmanEnv
+from killscreen.sim_chain_env import SimChainEnv
+
+env = SimChainEnv(
+    SimPacmanEnv(
+        "data/sim/board_l21.json",
+        level=1,
+        sticky_action_prob=0.25,
+        start_delay_max_frames=30,
+        obs_mode="maze_turns",
+        random_directions="/tmp/rng_cand.npy",
+    ),
+    stop_at_level=256,  # optional: end on reaching the level-256 kill screen
+)
+obs, info = env.reset(seed=760201)
+```
+
+The level-256 tile swap is mirrored into the Python VRAM when the board JSON
+contains runtime `kill_screen_tiles`, and saved states carry the board they
+were taken with so loading a kill-screen state keeps the same tilemap.
+`killscreen.sim_fullgame` remains the route-planner harness that switches
+route folders and levels to play chains of boards.
 
 ## Planners
 
@@ -257,6 +289,5 @@ frame-exact (live play and level transitions match); continued play on the
 level-256 kill screen diverges from MAME after its first 30 states, likely
 because the runtime tilemap maps garbled tile codes to wall/floor without the
 game's full passability rules; MAME continues attract-mode animation after game
-over while the simulator stops at the final game state; exact frightened turns
-need the runtime candidate table; and the simulator stops after a level clear
-instead of starting the next board.
+over while the simulator stops at the final game state; and exact frightened
+turns need the runtime candidate table.

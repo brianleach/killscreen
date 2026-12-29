@@ -43,10 +43,14 @@ The env is a Gymnasium environment with the same save/load hooks as `KillscreenE
 directory, `reset(options={"state": name, "frames": n})` restores a state and advances it,
 and practice starts follow the game file's `[practice]` section. `NearDeathStarts` and
 `PacmanLives` can wrap it directly; `killscreen.sim_lives.SimPacmanLives` uses the same
-DOTS/CLEARED/LOST reward and LIMIT logic and ends an episode when the level clears, since
-the simulator stops after the clear celebration. `scripts/train_sim_ppo.py` trains PPO with
-`AsyncVectorEnv` against the simulator and writes checkpoints compatible with
-`load_checkpoint` and `eval_sim_policy`.
+DOTS/CLEARED/LOST reward and LIMIT logic and ends an episode when the level clears by
+default for the single-level scripts (`end_on_clear=False` continues). The simulator itself
+continues through level clear, intermission, death and respawn to the next board.
+`killscreen.sim_chain_env.SimChainEnv` wraps a `SimPacmanEnv` for full-game episodes across
+levels 2 to 256 with the same reward, flat `levels_cleared` and `lives_lost` info fields,
+and an optional `stop_at_level`. `scripts/train_sim_ppo.py` trains PPO with `AsyncVectorEnv`
+against the simulator and writes checkpoints compatible with `load_checkpoint` and
+`eval_sim_policy`.
 
 `sim/validation/generate_sim_routes.py` replays the runtime per-frame routes L1..L20 and writes
 per-level `states.npy`, `keys.npy` and `actions.npy` folders under gitignored

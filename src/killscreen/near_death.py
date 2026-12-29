@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from collections import deque
+from pathlib import Path
 
 import gymnasium as gym
 
@@ -43,7 +44,12 @@ class NearDeathStarts(gym.Wrapper):
         if slots:
             path = self.env._bridge._state_path
             slot = slots[self.env.np_random.integers(len(slots))]
-            shutil.copyfile(path(f"ring{slot}"), path(f"own{self.own % self.KEPT}"))
+            source = path(f"ring{slot}")
+            target = path(f"own{self.own % self.KEPT}")
+            shutil.copyfile(source, target)
+            source_board = Path(str(source) + ".board.json")
+            if source_board.exists():
+                shutil.copyfile(source_board, Path(str(target) + ".board.json"))
             self.own += 1
 
     def _own_start(self) -> str:
