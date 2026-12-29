@@ -142,6 +142,10 @@ simulator seeds. The final test block 800200-800299 has not been used.
   zero-death clears, 1.09 lives lost per game, 239.2 dots, 2,615.5 score, and 956 steps.
   This is a guided learned policy, not planner play at evaluation time. The final test block
   and live MAME validation are still untouched. Lives lost is still above the 0.50 target.
+- **PPO fine-tune from round 12** (500k steps, game reward only, near-deaths 0.8): best
+  checkpoint `step_0102400.pt` cleared 83 of 100 selection seeds with 1.13 lives lost and 38
+  zero-death clears. Later checkpoints collapsed to 0-7 diagnostics clears. This did not
+  clearly reduce lives lost, so round 12 remains the clean-play champion.
 
 ### Diagnosis
 
