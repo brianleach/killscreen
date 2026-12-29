@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "note": "Reserved and spent seed blocks for Pac-Man simulator evaluation. Add new blocks instead of reusing spent ranges. Final test seeds require explicit confirmation in the evaluation script.",
+  "blocks": {
+    "diagnostics": {
+      "start": 800000,
+      "end": 800099,
+      "status": "reserved",
+      "purpose": "training diagnostics, death and missed-turn inspection"
+    },
+    "selection": {
+      "start": 800100,
+      "end": 800199,
+      "status": "reserved",
+      "purpose": "checkpoint selection"
+    },
+    "final_test": {
+      "start": 800200,
+      "end": 800299,
+      "status": "reserved_final",
+      "purpose": "held-out final test, run once",
+      "requires_confirmation": true
+    }
+  },
+  "spent": [
+    {"start": 700000, "end": 700019, "note": "eval_sim_levels default block"},
+    {"start": 720000, "end": 720004, "note": "live MAME level-21 validation"},
+    {"start": 736100, "end": 736115, "note": "Rust-planner DAgger round"},
+    {"start": 736200, "end": 736231, "note": "Rust-planner DAgger round"},
+    {"start": 737000, "end": 737079, "note": "simulator PPO comparison"},
+    {"start": 738010, "end": 738029, "note": "live MAME PPO comparison"},
+    {"start": 760000, "end": 760099, "note": "early-turn planner evaluation"},
+    {"start": 760200, "end": 760203, "note": "full-game chain validation"}
+  ]
+}

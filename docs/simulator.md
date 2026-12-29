@@ -179,10 +179,26 @@ outputs go under gitignored `runs/` or `data/`.
   `--kl-coef` regularizes toward the base policy.
 - `scripts/eval_sim_levels.py`: evaluate a checkpoint on one or more levels in
   the simulator, reporting clear rate and lives lost.
+- `scripts/eval_sim_learned.py`: evaluate a learned checkpoint through
+  `SimPacmanEnv` only, with no planner routes or planner actions. Supports
+  greedy or sampled play, sticky actions and start delay, per-seed and aggregate
+  clears, lives lost, steps, score and dots, plus death, lives-lost,
+  level-clear, sticky-override and missed-turn diagnostics. Checkpoints are
+  loaded through `killscreen.sim_eval` adapters keyed by `meta["policy_arch"]`;
+  existing `ActorCritic` checkpoints use the default `actor_critic` adapter, and
+  future recurrent checkpoints can register a loader with
+  `register_policy_arch`. Output JSON must stay under gitignored `runs/` or
+  `data/` or outside the repository.
 - `scripts/eval_mame_levels.py`: the same evaluation in MAME, used for per-seed
   comparison.
 - `scripts/compare_sim_mame.py`: compare simulator and MAME evaluation JSON files
   per seed on cleared, steps and lives lost.
+
+Reserved seed blocks live in `sim/seed_blocks.json`: `diagnostics`
+(800000-800099), `selection` (800100-800199) and `final_test` (800200-800299).
+`eval_sim_learned.py` uses `diagnostics` by default, rejects spent ranges and
+requires `--confirm-final-test` for the final-test block. Add new blocks to the
+manifest instead of reusing spent ranges.
 
 Example mixed-level PPO run:
 
