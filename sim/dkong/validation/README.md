@@ -83,11 +83,38 @@ set; none are committed.
 - Throughput on the local machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s
   against 807 MAME env steps/s.
 
+## Full playthrough
+
+With a runtime barrel scene under gitignored `data/` or `/tmp`, run the multi-screen driver
+from the repository root:
+
+```bash
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src \
+  .venv/bin/python sim/dkong/validation/extract_scene.py \
+  --out data/sim/dkong/barrel_level1.json
+
+PYTHONPATH=src .venv/bin/python - <<'PY'
+import json
+from killscreen.dkong_sim_play import run_playthrough
+
+print(json.dumps(run_playthrough("data/sim/dkong/barrel_level1.json"), indent=2))
+PY
+```
+
+The driver builds the other screens' runtime scenes from the validation modules and keeps
+all runtime scene data out of the repository. One verified run reached level 22 and game over
+after 254,150 frames and 116 screen transitions, score 722,300: one death on level 12 rivets
+and three level-22 bonus-timeout deaths at frames 251808, 252832 and 253856. The controllers
+are scripted Python rule/lookahead planners, not a learned policy, and this is a simulator
+playthrough, not a live MAME playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed,
+and the driver forces its parity to odd at level 22 or above; with an even byte the barrel
+throw window closes at half bonus and the level-22 kill screen would never make its fourth
+throw or time out. The real game's idle-loop count changes from frame to frame.
+
 ## Known gaps
 
 Fireball state and hammer pickup/use on the barrel screen are not modeled or compared yet.
 On the rivet screen, difficulty 3-5 fireball update masks and frozen fireballs at the top of
-ladders are not validated (the recorded traces only reach difficulty 2). The simulator ends
-the episode at the screen-clear celebration rather than transitioning to the next screen. A
-recorded trace can start at row 0 only; starting mid-trace would need walk-animation and
-throw-timer state restored from the trace.
+ladders are not validated (the recorded traces only reach difficulty 2). A recorded trace can
+start at row 0 only; starting mid-trace would need walk-animation and throw-timer state
+restored from the trace.

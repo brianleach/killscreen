@@ -115,5 +115,17 @@ death and respawn loop. The transition replay harness matches 5 recorded transit
 (barrel level 1 to rivets, barrel level 3 to conveyors, conveyor level 3 to elevators,
 elevator level 2 to rivets, rivet level 1 to level 2 barrels) on all progression fields every
 frame and on the next screen's objects from step 11 onward. A 900-frame level-22 timeout trace
-matches all barrel fields. Still to do for a full playthrough: a multi-screen driver/planner
-that actually clears levels 1 to 21 and reaches the kill screen in play.
+matches all barrel fields.
+
+Milestone 5 also includes the full-game playthrough driver in
+`killscreen.dkong_sim_play`: `Playthrough` drives `PySim` through Donkey Kong's screen
+sequence, swapping in the runtime scene for each (screen, level, position), with plain Python
+rule/lookahead controllers for the barrel, conveyor, elevator and rivet screens.
+`run_playthrough` plays from level 1 screen 1 until game over. One verified run reached level 22
+and game over after 254,150 frames and 116 screen transitions, score 722,300: one death on
+level 12 rivets and three level-22 bonus-timeout deaths at frames 251808, 252832 and 253856.
+This is a rules-engine playthrough by scripted controllers, not a learned-agent result or a
+live MAME playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver
+forces its parity to odd at level 22 or above; with an even byte the barrel throw window closes
+at half bonus and the level-22 kill screen would never make its fourth throw or time out. The
+real game's idle-loop count changes from frame to frame.
