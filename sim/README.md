@@ -4,6 +4,9 @@ Headless Rust rules engine for research on Pac-Man, with PyO3 bindings and a CLI
 `CLEAN_ROOM.md` first: this crate is an independent clean-room reimplementation, ships no ROM
 code or assets, and loads real boards only at runtime from the user's own ROM.
 
+The separate Donkey Kong clean-room simulator lives under `sim/dkong/` with its own workspace,
+`CLEAN_ROOM.md` and build instructions.
+
 ## Layout
 
 - `core/`: board data, state, Pac-Man and ghost rules, level parameters, `Sim`.

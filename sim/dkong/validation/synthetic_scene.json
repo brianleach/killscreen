@@ -1,0 +1,29 @@
+{
+  "name": "synthetic",
+  "screen": "synthetic",
+  "level": 1,
+  "screen_position": 0,
+  "initial_lives": 3,
+  "bonus_start_hundreds": 50,
+  "world_left": 16,
+  "world_right": 232,
+  "world_top": 0,
+  "world_bottom": 224,
+  "spawn": {"x": 40, "y": 100},
+  "platforms": [
+    {"x0": 16, "y0": 100, "x1": 232, "y1": 100},
+    {"x0": 80, "y0": 60, "x1": 120, "y1": 60}
+  ],
+  "ladders": [
+    {"x": 100, "bottom_y": 100, "top_y": 60, "broken": false}
+  ],
+  "items": [
+    {"id": 1, "x": 70, "y": 95, "w": 10, "h": 10, "kind": "collectible", "points": 100},
+    {"id": 2, "x": 150, "y": 95, "w": 10, "h": 10, "kind": "hazard", "points": 0},
+    {"id": 3, "x": 110, "y": 55, "w": 8, "h": 8, "kind": "goal", "points": 0}
+  ],
+  "difficulty": 1,
+  "fall_death_px": 15,
+  "extra_life_score": 7000,
+  "rng": {"random": 0, "frame_clock": 0, "idle_loops": 0}
+}

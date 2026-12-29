@@ -650,6 +650,20 @@ to `checkpoints/dkong_champion.pt`. A joined checkpoint cannot be joined again, 
 
 The state files hold parts of the ROM. Keep them, like the recorded games, out of the repository.
 
+## Headless simulator full playthrough
+
+The clean-room Rust simulator (`sim/dkong/`) can play a full game from level 1 through the
+kill screen with scripted Python controllers, not a learned agent. `killscreen.dkong_sim_play`
+drives `PySim` across screens, swapping in the runtime scene for each screen, level and
+position. One verified run reached level 22 and game over after 254,150 frames and 116 screen
+transitions, score 722,300: one death on level 12 rivets and three level-22 bonus-timeout
+deaths at frames 251808, 252832 and 253856. This is a simulator playthrough, not a live MAME
+playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver forces its
+parity to odd at level 22 or above; with an even byte the barrel throw window closes at half
+bonus and the level-22 kill screen would never make its fourth throw or time out. The real
+game's idle-loop count changes from frame to frame. Runtime scene data stays under gitignored
+`data/` or `/tmp`; the command is in `sim/dkong/validation/README.md`.
+
 ## Adding the game
 
 `games/dkong.toml` was added using only the add-a-game guide, with the
