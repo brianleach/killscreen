@@ -1,5 +1,9 @@
 # Text observation and LLM distillation (Flywheel)
 
+Status: side experiment. The LLM path is documented here for completeness; see
+`docs/pacman-learned-plan.md` for the current Pac-Man RL results and plan. It is not
+the main route to a strong Pac-Man agent.
+
 `KillscreenEnv(obs_mode="text")` returns a ~1.2 KB prompt rendered from RAM and
 video RAM: a 28x31 maze grid (walls, dots, energizers, Pac-Man, ghosts with
 frightened/eyes glyphs) plus a status line with tile positions, ghost states,
