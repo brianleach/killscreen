@@ -32,12 +32,13 @@ from typing import Any
 import gymnasium as gym
 import numpy as np
 
-from killscreen.env import MAZE_VIEWS, resolve_game
+from killscreen.env import MAZE_VIEWS, maze_view_extends, resolve_game
 from killscreen.ppo_recurrent import (
     RecurrentPPOConfig,
     load_checkpoint,
     save_checkpoint,
     train_recurrent,
+    widen_inputs,
 )
 from killscreen.sim_chain_env import SimChainEnv
 from killscreen.sim_env import SimPacmanEnv
@@ -352,10 +353,33 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
     return meta
 
 
+def _strict_prefix_shape(old_shape: Any, new_shape: Any) -> bool:
+    if not (
+        isinstance(old_shape, (list, tuple))
+        and isinstance(new_shape, (list, tuple))
+        and len(old_shape) == 1
+        and len(new_shape) == 1
+    ):
+        return False
+    old_dim, new_dim = old_shape[0], new_shape[0]
+    return (
+        isinstance(old_dim, int)
+        and isinstance(new_dim, int)
+        and not isinstance(old_dim, bool)
+        and not isinstance(new_dim, bool)
+        and 0 < old_dim < new_dim
+    )
+
+
 def resume_weights(path: str, meta: dict[str, Any], logit_scale: float) -> dict[str, Any]:
     model, _, old_meta = load_checkpoint(path, device="cpu")
     if not old_meta.get("recurrent", False):
         raise SystemExit("--resume needs a recurrent PPO checkpoint")
+    widening = (
+        old_meta.get("obs_shape") != meta["obs_shape"]
+        and _strict_prefix_shape(old_meta.get("obs_shape"), meta["obs_shape"])
+        and maze_view_extends(old_meta.get("obs_mode"), meta["obs_mode"])
+    )
     for key in (
         "obs_mode",
         "frame_skip",
@@ -366,6 +390,8 @@ def resume_weights(path: str, meta: dict[str, Any], logit_scale: float) -> dict[
         "obs_shape",
         "n_actions",
     ):
+        if widening and key in ("obs_mode", "obs_shape"):
+            continue
         if old_meta.get(key) != meta[key]:
             raise SystemExit(
                 f"--resume checkpoint has {key}={old_meta.get(key)!r}, args give {meta[key]!r}"
@@ -376,6 +402,14 @@ def resume_weights(path: str, meta: dict[str, Any], logit_scale: float) -> dict[
                 f"--resume checkpoint has {key}={old_meta.get(key)!r}, args give {meta[key]!r}"
             )
     weights = model.state_dict()
+    if widening:
+        weights = widen_inputs(weights, int(meta["obs_shape"][0]))
+        print(
+            f"widening resume checkpoint from obs_mode={old_meta['obs_mode']} "
+            f"obs_shape={old_meta['obs_shape']} to obs_mode={meta['obs_mode']} "
+            f"obs_shape={meta['obs_shape']}",
+            flush=True,
+        )
     if logit_scale != 1.0:
         for name in ("actor.weight", "actor.bias"):
             weights[name] = weights[name] * logit_scale

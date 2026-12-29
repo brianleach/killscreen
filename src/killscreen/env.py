@@ -55,6 +55,28 @@ MAZE_VIEWS = {
     "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
 MAZE_MODES = tuple(MAZE_VIEWS)
+# Each maze view here starts with all the values of the view named before it, in order.
+MAZE_VIEW_BASES = {
+    "maze_ahead": "maze",
+    "maze_turns": "maze",
+    "maze_turns_actions": "maze_turns",
+    "maze_turns_plus": "maze_turns",
+    "maze_turns_fake": "maze_turns_plus",
+}
+
+
+def maze_view_extends(old_mode: str, new_mode: str) -> bool:
+    """Whether every value of `old_mode` is the first value of `new_mode`, in the same order."""
+    if not isinstance(old_mode, str) or not isinstance(new_mode, str):
+        return False
+    while new_mode != old_mode:
+        base = MAZE_VIEW_BASES.get(new_mode)
+        if base is None:
+            return False
+        new_mode = base
+    return True
+
+
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
     f"{barrels}+{others}{later}"

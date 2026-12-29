@@ -19,6 +19,7 @@ from killscreen.ppo_recurrent import (  # noqa: E402
     load_checkpoint,
     save_checkpoint,
     train_recurrent,
+    widen_inputs,
 )
 
 HERE = Path(__file__).resolve().parents[1]
@@ -114,6 +115,32 @@ def test_checkpoint_load_requires_recurrent_metadata(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="recurrent"):
         load_checkpoint(str(path))
+
+
+def test_widen_inputs_preserves_old_weights_and_play_with_zero_extra() -> None:
+    torch.manual_seed(0)
+    old = _model(obs_dim=5, n_actions=4, hidden_size=8, num_layers=2)
+    old_weights = old.state_dict()
+    wide_weights = widen_inputs(old_weights, 8)
+    assert wide_weights["encoder.0.weight"].shape == (8, 8)
+    assert torch.equal(wide_weights["encoder.0.weight"][:, :5], old_weights["encoder.0.weight"])
+    assert torch.count_nonzero(wide_weights["encoder.0.weight"][:, 5:]) == 0
+    for name, value in old_weights.items():
+        if name != "encoder.0.weight":
+            assert torch.equal(wide_weights[name], value)
+    wide = _model(obs_dim=8, n_actions=4, hidden_size=8, num_layers=2)
+    wide.load_state_dict(wide_weights)
+    obs = torch.randn(3, 5)
+    hidden = torch.randn(2, 3, 8)
+    extra = torch.zeros(3, 3)
+    with torch.no_grad():
+        old_logits, old_values, old_hidden = old.step(obs, hidden)
+        wide_logits, wide_values, wide_hidden = wide.step(torch.cat([obs, extra], dim=1), hidden)
+    torch.testing.assert_close(wide_logits, old_logits)
+    torch.testing.assert_close(wide_values, old_values)
+    torch.testing.assert_close(wide_hidden, old_hidden)
+    with pytest.raises(ValueError, match="narrow"):
+        widen_inputs(old_weights, 4)
 
 
 def test_config_requires_sequence_length_to_divide_num_steps() -> None:
@@ -299,6 +326,183 @@ def _script_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _rl_meta(module, tmp_path: Path, obs_mode: str, **extra: str) -> dict:
+    argv = [
+        "--obs-mode",
+        obs_mode,
+        "--hidden-size",
+        "8",
+        "--num-layers",
+        "1",
+        "--out-dir",
+        str(tmp_path),
+    ]
+    for key, value in extra.items():
+        argv.extend([f"--{key.replace('_', '-')}", value])
+    return module.run_meta(module.parser().parse_args(argv))
+
+
+def _rl_config() -> RecurrentPPOConfig:
+    return RecurrentPPOConfig(
+        total_timesteps=32,
+        num_steps=8,
+        sequence_length=4,
+        hidden_size=8,
+        num_layers=1,
+    )
+
+
+def _rl_model(meta: dict) -> RecurrentActorCritic:
+    obs_space = gym.spaces.Box(
+        -np.inf, np.inf, shape=tuple(meta["obs_shape"]), dtype=np.float32
+    )
+    return RecurrentActorCritic(
+        obs_space,
+        int(meta["n_actions"]),
+        hidden_size=int(meta["hidden_size"]),
+        num_layers=int(meta["num_layers"]),
+    )
+
+
+def _rl_checkpoint(path: Path, meta: dict) -> dict:
+    torch.manual_seed(2)
+    model = _rl_model(meta)
+    save_checkpoint(str(path), model, _rl_config(), meta=meta)
+    return model.state_dict()
+
+
+def test_train_sim_rl_resume_widens_prefix_view(tmp_path: Path, capsys) -> None:
+    module = _script_module()
+    old_meta = _rl_meta(module, tmp_path, "maze_turns")
+    assert old_meta["obs_shape"] == [150]
+    path = tmp_path / "old.pt"
+    old_weights = _rl_checkpoint(path, old_meta)
+    new_meta = _rl_meta(module, tmp_path, "maze_turns_actions")
+    assert new_meta["obs_shape"] == [172]
+    weights = module.resume_weights(str(path), new_meta, 1.0)
+    out = capsys.readouterr().out
+    assert "widening resume checkpoint" in out
+    assert "maze_turns" in out and "maze_turns_actions" in out
+    assert "[150]" in out and "[172]" in out
+    assert weights["encoder.0.weight"].shape == (8, 172)
+    assert torch.equal(weights["encoder.0.weight"][:, :150], old_weights["encoder.0.weight"])
+    assert torch.count_nonzero(weights["encoder.0.weight"][:, 150:]) == 0
+    for name, value in old_weights.items():
+        if name != "encoder.0.weight":
+            assert torch.equal(weights[name], value)
+    wide = _rl_model(new_meta)
+    wide.load_state_dict(weights)
+    old = _rl_model(old_meta)
+    old.load_state_dict(old_weights)
+    obs = torch.randn(3, 150)
+    hidden = torch.randn(1, 3, 8)
+    extra = torch.zeros(3, 22)
+    with torch.no_grad():
+        old_logits, old_values, old_hidden = old.step(obs, hidden)
+        wide_logits, wide_values, wide_hidden = wide.step(torch.cat([obs, extra], dim=1), hidden)
+    torch.testing.assert_close(wide_logits, old_logits)
+    torch.testing.assert_close(wide_values, old_values)
+    torch.testing.assert_close(wide_hidden, old_hidden)
+
+
+def test_train_sim_rl_resume_refuses_incompatible_and_non_prefix(tmp_path: Path) -> None:
+    module = _script_module()
+    actions_meta = _rl_meta(module, tmp_path, "maze_turns_actions")
+    actions_path = tmp_path / "actions.pt"
+    _rl_checkpoint(actions_path, actions_meta)
+    plus_meta = _rl_meta(module, tmp_path, "maze_turns_plus")
+    assert plus_meta["obs_shape"] == [194]
+    with pytest.raises(SystemExit, match="obs_mode='maze_turns_actions'"):
+        module.resume_weights(str(actions_path), plus_meta, 1.0)
+
+    turns_meta = _rl_meta(module, tmp_path, "maze_turns")
+    turns_path = tmp_path / "turns.pt"
+    _rl_checkpoint(turns_path, turns_meta)
+    narrow_meta = _rl_meta(module, tmp_path, "maze")
+    assert narrow_meta["obs_shape"] == [108]
+    with pytest.raises(SystemExit, match="obs_mode='maze_turns', args give 'maze'"):
+        module.resume_weights(str(turns_path), narrow_meta, 1.0)
+
+    same_shape_meta = dict(turns_meta)
+    same_shape_meta["obs_mode"] = "maze_turns_actions"
+    with pytest.raises(SystemExit, match="obs_mode='maze_turns'"):
+        module.resume_weights(str(turns_path), same_shape_meta, 1.0)
+
+    odd_meta = _rl_meta(module, tmp_path, "maze_turns_actions")
+    odd_meta["obs_shape"] = [173]
+    odd_path = tmp_path / "odd.pt"
+    _rl_checkpoint(odd_path, odd_meta)
+    with pytest.raises(SystemExit, match=r"obs_shape=\[173\], args give \[172\]"):
+        module.resume_weights(str(odd_path), actions_meta, 1.0)
+
+
+def test_train_sim_rl_main_records_widened_obs_shape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    module = _script_module()
+    old_meta = _rl_meta(module, tmp_path, "maze_turns")
+    old_path = tmp_path / "old.pt"
+    _rl_checkpoint(old_path, old_meta)
+    out_dir = tmp_path / "run"
+    seen = {}
+
+    def fake_train(env_fn, config, **kwargs):
+        model = RecurrentActorCritic(
+            gym.spaces.Box(-np.inf, np.inf, shape=(172,), dtype=np.float32),
+            5,
+            hidden_size=config.hidden_size,
+            num_layers=config.num_layers,
+        )
+        model.load_state_dict(kwargs["init_state_dict"])
+        seen["weights"] = kwargs["init_state_dict"]
+        kwargs["on_update"](
+            16,
+            {
+                "sps": 1,
+                "mean_return": 0.0,
+                "mean_score": 0.0,
+                "mean_highest_level": 21.0,
+                "mean_dots_eaten": 0.0,
+                "mean_levels_cleared": 0.0,
+            },
+        )
+        kwargs["on_checkpoint"](16, model, config)
+        return model
+
+    monkeypatch.setattr(module, "train_recurrent", fake_train)
+    module.main(
+        [
+            "--obs-mode",
+            "maze_turns_actions",
+            "--hidden-size",
+            "8",
+            "--num-layers",
+            "1",
+            "--total-timesteps",
+            "16",
+            "--num-steps",
+            "8",
+            "--num-envs",
+            "1",
+            "--sequence-length",
+            "4",
+            "--device",
+            "cpu",
+            "--no-gate",
+            "--resume",
+            str(old_path),
+            "--out-dir",
+            str(out_dir),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert "widening resume checkpoint" in out
+    assert seen["weights"]["encoder.0.weight"].shape == (8, 172)
+    _, _, meta = load_checkpoint(str(out_dir / "step_0000016.pt"))
+    assert meta["obs_mode"] == "maze_turns_actions"
+    assert meta["obs_shape"] == [172]
 
 
 def test_curriculum_wrapper_ramps_sticky_and_start_delay() -> None:

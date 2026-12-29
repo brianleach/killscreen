@@ -683,6 +683,25 @@ def load_checkpoint(
     return model, config, meta
 
 
+def widen_inputs(state_dict: dict[str, Any], size: int) -> dict[str, Any]:
+    """Weights of a recurrent model for a wider vector view whose new values are at the end.
+
+    The extra input columns of the first encoder layer start at zero, so the model plays
+    the same until they are trained.
+    """
+    wide = dict(state_dict)
+    name = "encoder.0.weight"
+    weight = wide[name]
+    old_size = int(weight.shape[1])
+    if size < old_size:
+        raise ValueError(f"cannot narrow recurrent inputs from {old_size} to {size}")
+    if size == old_size:
+        return wide
+    added = weight.new_zeros(weight.shape[0], size - old_size)
+    wide[name] = torch.cat([weight, added], dim=1)
+    return wide
+
+
 def greedy_action(
     model: RecurrentActorCritic,
     obs: Any,
