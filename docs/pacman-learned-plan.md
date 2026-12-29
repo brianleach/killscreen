@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: planning only. Pac-Man training stays paused until the Donkey Kong work is finished.
+Status: paused after the first pure-RL experiments. The current PPO setup is not competitive; see Results and New plan below.
 
 ## Goal
 
@@ -109,3 +109,73 @@ simulator or MAME.
 - Avoid training/eval seed leakage and avoid using planner routes as evaluation fallbacks.
 - Do not resume Pac-Man training until the Donkey Kong milestone is closed and the DK branch
   is in a clean state.
+
+## Results so far (December 28-29, 2026)
+
+All numbers below are greedy play at level 21, sticky actions 0.25, start delay 0-30, on
+simulator seeds. The final test block 800200-800299 has not been used.
+
+- **Old learned baseline** (`checkpoints/pac21_sticky_best.pt`): 32 of 100 selection seeds
+  cleared, 2.63 lives lost per game, 228.3 dots, 3,491 score, 1,494 steps. This checkpoint
+  started from planner/DAgger-derived weights, so it is not a pure-RL baseline.
+- **Pure RL v1** (2M steps, recurrent PPO, `maze_turns`): 0 of 20 selection seeds cleared.
+  Diagnosis found two shaped-reward bugs: terminal deaths often paid no death penalty, and
+  single-level clears never paid the clear bonus. Both are fixed.
+- **Pure RL v2** (4M steps, corrected reward, near-deaths 0.75, curriculum warmup 0.25):
+  best checkpoint `step_1523712.pt` cleared 1 of 20 gate seeds and 1 of 100 selection seeds,
+  with 3.02 lives lost, 190.2 dots, 4,219 score, and 2,537 steps. Later checkpoints regressed
+  to 0 clears.
+- **Pure RL v3** (resume from v2 champion into the 172-value `maze_turns_actions` view,
+  fixed sticky 0.25 and delay 30, near-deaths 0.3, gamma 0.999, reward clip 20, step cost
+  -0.05): every checkpoint had 0 of 20 selection clears.
+- **Pure RL v4** (resume from v2 champion into `maze_turns_actions`, conservative v2 reward
+  settings, learning rate 1e-4): best checkpoint matched 1 of 20 clears but did not beat the
+  v2 champion; later checkpoints had 0 clears.
+
+### Diagnosis
+
+- Pure RL does learn to survive longer and eat more dots, but it is still far below the old
+  warm-started baseline and the 80 of 100 success bar.
+- The policy oscillates and buffers blocked directions much more than the old baseline:
+  5-6 reversals per 100 steps versus about 1.1, and wall-direction requests on 10-17% of
+  steps versus 0%. Many deaths enter doomed corridors even though the view already predicts
+  low survival.
+- Recurrence is doing real work; resetting the GRU hidden state every step lowers dots.
+- The new action-state observation and the reward/discount changes did not close the gap in
+  2M to 3M steps. More blind PPO tuning is not justified.
+
+### LLM and Fireworks side track
+
+- Local Qwen3-0.6B LoRA imitation reached 0.668 action agreement with a PPO teacher and
+  played with no invalid actions, but scored about 41% of the teacher and did not clear
+  level 1. It is imitation, not an RL player.
+- Fireworks free-tier SFT completed and promoted a smoke adapter, but it was only a pipeline
+  check. Free-tier RL sampling was too slow for practical iterative training: a tiny smoke
+  run took 20 minutes for 4 short episodes and produced zero optimizer steps after the
+  reward-variance filter.
+- The LLM path is not the main route to a strong Pac-Man agent. It stays documented as a side
+  experiment.
+
+## New plan
+
+1. **Freeze the current pure-RL result.** Keep `step_1523712.pt` and the 100-seed comparison
+   as the honest baseline. Do not run more identical PPO jobs.
+2. **Fix the learning problem before spending compute.** Run small, bounded experiments on
+   the 20 diagnostics seeds first, with a 2M-step cap each:
+   - legal-action masking during training, not only at evaluation, to test whether wall
+     buffering is an action-space artifact;
+   - a feedforward actor-critic from scratch with the old 256/512 separate heads, to test
+     whether the shared GRU architecture is underfitting;
+   - a mixed-level curriculum (levels 1-21) to test whether level-21-only exploration is the
+     bottleneck;
+   - self-imitation from the policy's own high-dot trajectories, with no planner labels.
+3. **Stop rule.** Promote a new direction only if it beats 1 of 20 diagnostics clears clearly
+   and then improves the 100-seed selection clear rate. Otherwise record the negative result
+   and stop.
+4. **Separate warm-start benchmark.** If we use planner-derived weights for a stronger
+   learned baseline, label it explicitly as warm-started and report it separately from the
+   pure-RL ablation.
+5. **Final test and MAME.** Do not touch seeds 800200-800299 or claim a live MAME result
+   until a candidate clears at least 50 of 100 selection seeds.
+6. **Archive LLM work.** Keep the local LLM policy adapter and Fireworks harness as isolated
+   optional PRs. Do not spend more free-tier or paid training compute on them now.
