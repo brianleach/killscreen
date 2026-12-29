@@ -140,7 +140,8 @@ def test_text_wrapper_renders_deterministic_maze_observation(board_path: Path) -
         assert isinstance(reward, float)
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
-        assert info2["frame"] >= info["frame"]
+        assert info2["level_display"] == info["level_display"]
+        assert isinstance(info2["dots_eaten"], int)
 
         env.reset(seed=0)
         obs_again, _ = env.reset(seed=0)

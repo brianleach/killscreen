@@ -254,6 +254,20 @@ For the exact state text, use `killscreen.pacman_text.SimPacmanTextEnv` or
 The promoted model can also be removed with `client.models.delete(...)` if it
 is no longer needed.
 
+## Live free-tier smoke results (December 28, 2026)
+
+- SFT smoke: 400 rows, 25 steps, batch size 16, LoRA rank 16 on Inkling 2 Small. It
+  completed in 49 minutes, final loss 0.277, and the inference LoRA checkpoint was promoted
+  as `accounts/bleach/models/pacman-sft-inkling-smoke`. This was an imitation pipeline
+  check on teacher-labelled rows, not a gameplay evaluation.
+- RL smoke: 2 rows, 2 completions per prompt, 8 episode steps, 1 epoch. Rollout sampling
+  took 20 minutes for 4 short episodes and produced zero optimizer steps because both
+  groups were filtered for no reward variance. The training session was deleted.
+- Free-tier sampling is too slow for iterative RL at this scale. Post-training serving is
+  billed, and adapter download requires interactive `firectl signin`.
+
+The Fireworks runner remains a documented side experiment, not the main Pac-Man learner.
+
 ## What remains unverified
 
 No Fireworks training session was launched while building this runner. The
