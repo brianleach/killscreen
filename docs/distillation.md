@@ -1,5 +1,9 @@
 # Text observation and LLM distillation (Flywheel)
 
+Status: side experiment. The LLM path is documented here for completeness; see
+`docs/pacman-learned-plan.md` for the current Pac-Man RL results and plan. It is not
+the main route to a strong Pac-Man agent.
+
 `KillscreenEnv(obs_mode="text")` returns a ~1.2 KB prompt rendered from RAM and
 video RAM: a 28x31 maze grid (walls, dots, energizers, Pac-Man, ghosts with
 frightened/eyes glyphs) plus a status line with tile positions, ghost states,
@@ -12,9 +16,30 @@ dots remaining, level, lives and score. The layout and glyphs live in the
 - `flywheel/pacman.yaml` is a Flywheel config (started from `flywheel init`)
   for Qwen/Qwen3-0.6B LoRA with `eval.metric: command` and
   `scripts/flywheel_scorer.py`, which scores action agreement with the teacher.
-- `scripts/gameplay_eval.py` loads the base model plus adapter and plays real
-  Pac-Man through `KillscreenEnv` in lockstep, reporting score and highest
-  level against random and the PPO teacher.
+- `scripts/gameplay_eval.py` plays real Pac-Man through `KillscreenEnv` in
+  lockstep with either a local Hugging Face model plus PEFT adapter
+  (`--backend local`) or an OpenAI-compatible chat completions endpoint such as
+  Fireworks (`--backend fireworks`), reporting score, highest level and invalid
+  actions against random and the PPO teacher. The reusable policy layer is
+  `killscreen.llm_policy`.
+
+  Local adapter:
+
+  ```
+  KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/gameplay_eval.py \
+      --backend local --base-model Qwen/Qwen3-0.6B \
+      --adapter data/flywheel/artifacts/pacman/runs/<run>/adapter \
+      --seeds 10000-10004 --max-steps 2000
+  ```
+
+  Fireworks endpoint (key from `FIREWORKS_API_KEY`, never printed):
+
+  ```
+  KILLSCREEN_ROM_PATH=/path/to/roms FIREWORKS_API_KEY=... \
+      uv run python scripts/gameplay_eval.py \
+      --backend fireworks --model accounts/fireworks/models/<model> \
+      --seeds 10000-10004 --max-steps 2000
+  ```
 
 See `docs/flywheel-integration.md` for the design and
 `docs/flywheel-proposal.md` for changes that would help Flywheel support
