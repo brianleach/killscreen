@@ -201,6 +201,42 @@ def test_sim_env_maze_turns_actions_view_and_action_state(board_path: Path) -> N
         base_env.close()
 
 
+def test_sim_env_maze_turns_actions_history_buffer_view(board_path: Path) -> None:
+    from killscreen.pacman_turns_actions_history import turns_actions_history_feature_count
+    from killscreen.pacman_turns_buffer import turns_actions_history_buffer_feature_count
+
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze_turns_actions_history_buffer",
+    )
+    base_env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze_turns_actions_history",
+    )
+    try:
+        size = turns_actions_history_buffer_feature_count(env.game)
+        base_size = turns_actions_history_feature_count(env.game)
+        assert env.observation_space.shape == (size,)
+        obs, _ = env.reset(seed=1)
+        base, _ = base_env.reset(seed=1)
+        assert env.observation_space.contains(obs)
+        assert obs.shape == (size,)
+        assert np.array_equal(obs[:base_size], base)
+        obs, *_ = env.step(3)
+        base, *_ = base_env.step(3)
+        assert np.array_equal(obs[:base_size], base)
+        assert np.isfinite(obs).all()
+    finally:
+        env.close()
+        base_env.close()
+
+
 def test_train_sim_rl_meta_for_maze_turns_actions(tmp_path: Path) -> None:
     pytest.importorskip("torch")
     spec = importlib.util.spec_from_file_location(

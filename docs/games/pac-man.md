@@ -628,7 +628,14 @@ requested, played and override values. This is for diagnostics and new checkpoin
 6-step action-history window (280 total) for turn-timing memory; it is a feedforward
 alternative to the existing recurrent GRU policy in `killscreen.ppo_recurrent` and is
 preferable for planner-copy and DAgger rows because each row stays self-contained.
-Details are in [Headless simulator](../simulator.md).
+`maze_turns_actions_history_buffer` appends 20 more values (300 total): for up, down,
+left and right, whether the way is blocked at Pac-Man's tile, how many tiles ahead along
+his heading it next opens (divided by 32), whether an opening was found within 32 tiles,
+whether he reaches it alive, and the chance to live through turning into it there and the
+next 24 tiles from that tile. This gives the policy a value for the early-turn buffer
+requests that `maze_turns` reports as zeros. Existing views are frozen, and existing
+saved rows must be re-recorded because they do not keep the state needed to recompute the
+forecast. Details are in [Headless simulator](../simulator.md).
 
 ## December 29, 2026: planner-guided DAgger with action history
 

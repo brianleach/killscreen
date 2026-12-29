@@ -657,6 +657,7 @@ def main() -> None:
     kinds = (
         "maze_turns_fake",
         "maze_turns_plus",
+        "maze_turns_actions_history_buffer",
         "maze_turns_actions_history",
         "maze_turns_actions",
         "maze_turns",

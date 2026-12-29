@@ -44,6 +44,10 @@ from killscreen.pacman_turns_actions_history import (
     make_step_record,
     turns_actions_history_feature_count,
 )
+from killscreen.pacman_turns_buffer import (
+    TurnsActionsHistoryBufferView,
+    turns_actions_history_buffer_feature_count,
+)
 from killscreen.pacman_turns_fake import TurnsFakeView, turns_fake_feature_count
 from killscreen.pacman_turns_plus import TurnsPlusView, turns_plus_feature_count
 from killscreen.reward import compute_reward
@@ -63,6 +67,11 @@ MAZE_VIEWS = {
         turns_actions_history_feature_count,
         "blinky_sprite",
     ),
+    "maze_turns_actions_history_buffer": (
+        TurnsActionsHistoryBufferView,
+        turns_actions_history_buffer_feature_count,
+        "blinky_sprite",
+    ),
     "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
     "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
@@ -73,6 +82,7 @@ MAZE_VIEW_BASES = {
     "maze_turns": "maze",
     "maze_turns_actions": "maze_turns",
     "maze_turns_actions_history": "maze_turns_actions",
+    "maze_turns_actions_history_buffer": "maze_turns_actions_history",
     "maze_turns_plus": "maze_turns",
     "maze_turns_fake": "maze_turns_plus",
 }
