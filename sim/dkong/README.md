@@ -103,3 +103,17 @@ death/respawn timeline. The replay harness matches 17 conveyor traces (10 frame 
 4 full death/respawn traces, 2 level-4/5 noop probes, 1 clear trace) and 19 elevator traces
 (16 random frame traces, 2 full death/respawn traces, 1 clear trace) on every compared field
 at every frame.
+
+Milestone 5 adds multi-screen progression and the level-22 kill screen. Screen clears now run
+the measured clear-celebration stages, add the remaining bonus to the score (including the
+7000-point extra life), advance the level/screen pointer and height, and run the measured
+step-8/10/11 screen-load and ready timings before starting the next screen's objects at the
+spawn point. `Sim::set_scene` swaps the next screen's geometry when the game changes screens.
+The bonus timer reload is derived from the starting bonus (`220 - 2 * bonus`, so level 22 is
+212), and a barrel-screen bonus timeout counts down 256 frames before the level-22 kill-screen
+death and respawn loop. The transition replay harness matches 5 recorded transitions
+(barrel level 1 to rivets, barrel level 3 to conveyors, conveyor level 3 to elevators,
+elevator level 2 to rivets, rivet level 1 to level 2 barrels) on all progression fields every
+frame and on the next screen's objects from step 11 onward. A 900-frame level-22 timeout trace
+matches all barrel fields. Still to do for a full playthrough: a multi-screen driver/planner
+that actually clears levels 1 to 21 and reaches the kill screen in play.

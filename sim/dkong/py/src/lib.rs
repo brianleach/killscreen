@@ -79,6 +79,11 @@ impl PySim {
         self.inner.scene.to_json().map_err(value_error)
     }
 
+    fn set_scene_json(&mut self, scene_json: &str) -> PyResult<()> {
+        let scene = Scene::from_json(scene_json).map_err(value_error)?;
+        self.inner.set_scene(scene).map_err(value_error)
+    }
+
     fn state_json(&self) -> PyResult<String> {
         self.inner.to_state_json().map_err(value_error)
     }

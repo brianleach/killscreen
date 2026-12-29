@@ -11,10 +11,11 @@ pub mod rng;
 pub mod rules;
 pub mod scene;
 pub mod state;
+pub mod transition_rules;
 
 pub use barrel::{BarrelGirder, BarrelScene, BarrelState};
 pub use conveyor::{PieState, SideLadderState};
-pub use level::{bonus_start_hundreds, screen_order};
+pub use level::{bonus_start_hundreds, bonus_timer_reload, screen_order, screen_pointer};
 pub use rivet::{FireballState, HammerState};
 pub use rng::RngState;
 pub use rules::Sim;

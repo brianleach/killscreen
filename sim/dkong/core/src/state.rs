@@ -238,6 +238,28 @@ pub struct State {
     pub spring_slot: u8,
     #[serde(default)]
     pub elevator_fall_pending: bool,
+    /// Step code while `Phase::ScreenClear`: 22 clear celebration, 8 next screen,
+    /// 10 loading, 11 ready.
+    #[serde(default)]
+    pub transition_step: u8,
+    #[serde(default)]
+    pub clear_stage: u8,
+    #[serde(default)]
+    pub clear_timer: u8,
+    #[serde(default)]
+    pub clear_countdown: u16,
+    #[serde(default)]
+    pub transition_reset: u8,
+    #[serde(default)]
+    pub screen_pointer: u16,
+    #[serde(default)]
+    pub height: u8,
+    #[serde(default)]
+    pub bonus_timeout_active: u8,
+    #[serde(default)]
+    pub bonus_timeout_timer: u8,
+    #[serde(default)]
+    pub timeout_death: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

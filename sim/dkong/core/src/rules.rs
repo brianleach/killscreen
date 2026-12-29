@@ -1,6 +1,7 @@
 use crate::barrel::BarrelState;
 use crate::conveyor::{conveyor_floor_at, SideLadderState, SIDE_LADDER_X};
-use crate::elevator::{elevator_bonus_reload, LiftState, SpringState, LIFT_TOP};
+use crate::elevator::{LiftState, SpringState, LIFT_TOP};
+use crate::level::{bonus_start_hundreds, bonus_timer_reload, screen_pointer};
 use crate::rivet::{FireballState, HammerState, HAMMER_POS};
 use crate::rng::RngState;
 use crate::scene::{ItemKind, Scene, ScreenKind};
@@ -107,13 +108,7 @@ impl Sim {
             },
             rivets_left: if rivets { 8 } else { 0 },
             rivet_present: if rivets { vec![true; 8] } else { Vec::new() },
-            bonus_timer: if scene.screen == ScreenKind::Conveyors {
-                80
-            } else if elevators {
-                elevator_bonus_reload(scene.level)
-            } else {
-                120
-            },
+            bonus_timer: bonus_timer_reload(scene.level),
             fire_counter: 0,
             difficulty_counter: 1,
             spawn_pending: false,
@@ -182,8 +177,26 @@ impl Sim {
             spring_flag: 0,
             spring_slot: 0,
             elevator_fall_pending: false,
+            transition_step: 0,
+            clear_stage: 0,
+            clear_timer: 0,
+            clear_countdown: 0,
+            transition_reset: 0,
+            screen_pointer: screen_pointer(scene.level, scene.screen_position),
+            height: scene.screen_position.min(5),
+            bonus_timeout_active: 0,
+            bonus_timeout_timer: 0,
+            timeout_death: false,
         };
         Ok(Self { scene, state })
+    }
+
+    /// Replace the screen geometry while keeping the running state. Used when a screen
+    /// clear moves to the next screen.
+    pub fn set_scene(&mut self, scene: Scene) -> Result<(), String> {
+        scene.validate()?;
+        self.scene = scene;
+        Ok(())
     }
 
     pub fn state(&self) -> &State {
@@ -261,7 +274,8 @@ impl Sim {
         match self.state.phase {
             Phase::Playing => self.update_playing(active, jump_pressed, &mut events),
             Phase::Dying => self.update_dying(&mut events),
-            Phase::ScreenClear | Phase::GameOver => {}
+            Phase::ScreenClear => self.update_screen_clear(&mut events),
+            Phase::GameOver => {}
         }
         let skip_death_tick = self.state.phase == Phase::Dying
             && match self.state.screen {
@@ -275,7 +289,10 @@ impl Sim {
                 }
                 _ => false,
             };
-        if !skip_death_tick {
+        let skip_transition_tick = self.state.phase == Phase::ScreenClear
+            && self.state.transition_step == 10
+            && (self.state.clear_countdown == 0 || self.state.transition_reset != 0);
+        if !skip_death_tick && !skip_transition_tick {
             self.tick_rivet_counters();
         }
         StepResult {
@@ -287,7 +304,10 @@ impl Sim {
     fn tick_rivet_counters(&mut self) {
         if !matches!(
             self.state.screen,
-            ScreenKind::Rivets | ScreenKind::Conveyors | ScreenKind::Elevators
+            ScreenKind::Barrels
+                | ScreenKind::Rivets
+                | ScreenKind::Conveyors
+                | ScreenKind::Elevators
         ) {
             return;
         }
@@ -361,9 +381,7 @@ impl Sim {
             return;
         }
         if fx_to_px(self.state.mario.y) <= barrel.goal_y as i32 {
-            self.state.phase = Phase::ScreenClear;
-            self.state.done = true;
-            events.push(Event::ScreenCleared);
+            self.start_screen_clear(events);
         }
     }
 
@@ -794,9 +812,7 @@ impl Sim {
                     self.add_score(id, points, events);
                 }
                 ItemKind::Goal => {
-                    self.state.phase = Phase::ScreenClear;
-                    self.state.done = true;
-                    events.push(Event::ScreenCleared);
+                    self.start_screen_clear(events);
                     return;
                 }
             }
@@ -821,6 +837,17 @@ impl Sim {
             return;
         }
         self.state.mario.alive = false;
+        self.state.timeout_death = false;
+        self.state.phase = Phase::Dying;
+        self.state.death_timer = 0;
+        events.push(Event::LifeLost);
+    }
+
+    pub(crate) fn die_timeout(&mut self, events: &mut Vec<Event>) {
+        if !self.state.mario.alive && self.state.phase == Phase::Dying {
+            return;
+        }
+        self.state.timeout_death = true;
         self.state.phase = Phase::Dying;
         self.state.death_timer = 0;
         events.push(Event::LifeLost);
@@ -848,6 +875,10 @@ impl Sim {
             self.state.mario.landing = 0;
             self.state.mario.past_apex = false;
             self.state.mario.fell = false;
+            if self.state.timeout_death {
+                self.state.mario.alive = false;
+                self.state.timeout_death = false;
+            }
             self.state.bonus_start = 0;
             self.state.bonus_left = 0;
             self.state.blue_bonus = 0;
@@ -876,18 +907,28 @@ impl Sim {
             }
         }
         if self.state.death_timer == DEATH_BONUS_FRAME {
-            if self.state.screen == ScreenKind::Conveyors {
+            if matches!(self.state.screen, ScreenKind::Conveyors | ScreenKind::Barrels) {
                 self.state.difficulty = self.state.level.clamp(1, 5);
                 self.state.fire_counter = 0;
                 self.state.difficulty_counter = 0;
+                if self.state.screen == ScreenKind::Barrels {
+                    let start = bonus_start_hundreds(self.state.level);
+                    self.state.bonus_start = start;
+                    self.state.bonus_left = start;
+                    self.state.blue_bonus = start.min(255) as u8;
+                    self.state.bonus_timer = bonus_timer_reload(self.state.level);
+                }
             } else if self.state.screen == ScreenKind::Elevators {
                 self.elevator_start_life();
             } else if self.state.screen != ScreenKind::Rivets {
-                self.state.bonus_start = self.scene.bonus_start_hundreds;
-                self.state.bonus_left = self.scene.bonus_start_hundreds;
-                self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
-                self.state.bonus_timer = 120;
+                let start = bonus_start_hundreds(self.state.level);
+                self.state.bonus_start = start;
+                self.state.bonus_left = start;
+                self.state.blue_bonus = start.min(255) as u8;
+                self.state.bonus_timer = bonus_timer_reload(self.state.level);
             }
+            self.state.bonus_timeout_active = 0;
+            self.state.bonus_timeout_timer = 0;
         }
         let respawn_frame = if self.state.screen == ScreenKind::Rivets {
             DEATH_RESPAWN_FRAME_RIVETS

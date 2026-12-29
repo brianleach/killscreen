@@ -498,9 +498,7 @@ impl Sim {
     fn conveyor_check_clear(&mut self, events: &mut Vec<Event>) {
         let y = fx_to_px(self.state.mario.y);
         if y <= 80 {
-            self.state.phase = Phase::ScreenClear;
-            self.state.done = true;
-            events.push(Event::ScreenCleared);
+            self.start_screen_clear(events);
         }
     }
 

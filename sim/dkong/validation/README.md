@@ -73,6 +73,13 @@ set; none are committed.
 - Elevator screen: 16 random frame traces (201 to 1,041 frames), 2 full death/respawn traces
   (1,399 frames each, levels 2 and 4) and 1 clear trace (120 frames) match on every compared
   field at every frame. `replay_elevator.py --trace <path>` runs one.
+- Screen transitions: 5 recorded clear-to-next-screen traces (barrel level 1 to rivets,
+  barrel level 3 to conveyors, conveyor level 3 to elevators, elevator level 2 to rivets,
+  rivet level 1 to level 2 barrels) match every progression field at every frame and the next
+  screen's object fields from step 11 onward. `replay_transition.py --trace <path>` runs one.
+- Kill screen: a 900-frame level-22 bonus-timeout trace matches every barrel field, including
+  the 256-frame timeout countdown, the timeout death with the alive flag kept until the clear
+  frame, the life loss and the respawn.
 - Throughput on the local machine, `frame_skip=4`, noop actions: 4,364 simulator steps/s
   against 807 MAME env steps/s.
 

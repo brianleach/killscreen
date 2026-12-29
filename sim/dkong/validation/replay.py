@@ -267,6 +267,12 @@ def initial_state(scene: dict, trace_ram: np.ndarray, start_row: int = 0) -> dic
     base["bonus_start"] = ram[0x2B0]
     base["bonus_left"] = ram[0x2B1]
     base["difficulty"] = max(1, ram[0x380])
+    base["difficulty_counter"] = ram[0x381]
+    base["fire_counter"] = ram[0x384]
+    base["bonus_timeout_active"] = ram[0x386]
+    base["bonus_timeout_timer"] = ram[0x387]
+    base["screen_pointer"] = ram[0x22A] + 256 * ram[0x22B]
+    base["height"] = ram[0x22E]
     base["rng"] = {
         "random": ram[0x18],
         "frame_clock": ram[0x1A],

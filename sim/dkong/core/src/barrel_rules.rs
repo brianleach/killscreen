@@ -44,6 +44,11 @@ impl Sim {
         let Some(scene) = self.scene.barrel.clone() else {
             return;
         };
+        let timeout_due = self.state.bonus_timeout_active == 3;
+        self.update_barrel_timeout(events);
+        if self.state.phase != crate::state::Phase::Playing {
+            return;
+        }
         let released_slot = self.update_throws(&scene, action, events);
         let count = self.state.barrels.len();
         for index in 0..count {
@@ -68,6 +73,19 @@ impl Sim {
         }
         self.check_barrel_scores();
         self.check_barrel_hits(events);
+        if timeout_due && self.state.phase == crate::state::Phase::Playing {
+            self.die_timeout(events);
+        }
+    }
+
+    fn update_barrel_timeout(&mut self, _events: &mut Vec<Event>) {
+        if self.state.bonus_timeout_active == 2 {
+            self.state.bonus_timeout_timer =
+                self.state.bonus_timeout_timer.wrapping_sub(1);
+            if self.state.bonus_timeout_timer == 0 {
+                self.state.bonus_timeout_active = 3;
+            }
+        }
     }
 
     fn free_barrel_slot(&self) -> Option<usize> {
@@ -94,7 +112,12 @@ impl Sim {
                         PLAIN_THROW_FRAMES
                     };
                     self.state.throwing = true;
+                    let before = self.state.bonus_left;
                     self.state.bonus_left = self.state.bonus_left.saturating_sub(1);
+                    if before > 0 && self.state.bonus_left == 0 {
+                        self.state.bonus_timeout_active = 2;
+                        self.state.bonus_timeout_timer = 0;
+                    }
                     started = true;
                 }
             } else {
@@ -111,7 +134,10 @@ impl Sim {
                         self.state.next_barrel = if blue { 0x81 } else { 1 };
                     }
                     self.state.throw_wanted = true;
-                } else if self.free_barrel_slot().is_some() && self.throw_window() {
+                } else if self.state.bonus_left > 0
+                    && self.free_barrel_slot().is_some()
+                    && self.throw_window()
+                {
                     let blue = self.state.bonus_left == self.state.blue_bonus as u16;
                     if blue {
                         self.state.blue_bonus = self.state.blue_bonus.wrapping_sub(8);

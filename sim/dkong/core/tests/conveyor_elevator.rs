@@ -393,7 +393,9 @@ fn elevator_clear_ends_before_the_bonus_timer_ticks() {
     sim.state.latched_action = Action::Noop;
     let result = sim.step_frame(Action::Noop);
     assert_eq!(sim.state.phase, Phase::ScreenClear);
-    assert!(sim.state.done);
-    assert!(result.done);
+    assert!(!sim.state.done);
+    assert!(!result.done);
+    assert_eq!(sim.state.transition_step, 22);
+    assert_eq!(sim.state.clear_stage, 0);
     assert_eq!(sim.state.bonus_timer, 23);
 }

@@ -105,12 +105,13 @@ impl Sim {
     }
 
     fn rivet_tick_bonus(&mut self, events: &mut Vec<Event>) {
+        let reload = crate::level::bonus_timer_reload(self.state.level);
         if self.state.bonus_timer == 0 {
-            self.state.bonus_timer = 120;
+            self.state.bonus_timer = reload;
         }
         self.state.bonus_timer -= 1;
         if self.state.bonus_timer == 0 {
-            self.state.bonus_timer = 120;
+            self.state.bonus_timer = reload;
             self.state.bonus_left = self.state.bonus_left.saturating_sub(1);
             if self.state.bonus_left == 0 {
                 self.die(events);
@@ -166,9 +167,7 @@ impl Sim {
         self.rivet_check_jump_scores(action);
         self.rivet_check_hits(events);
         if self.state.rivets_left == 0 && self.state.phase == Phase::Playing {
-            self.state.phase = Phase::ScreenClear;
-            self.state.done = true;
-            events.push(Event::ScreenCleared);
+            self.start_screen_clear(events);
         }
     }
 
@@ -486,7 +485,7 @@ impl Sim {
         self.state.bonus_start = self.scene.bonus_start_hundreds;
         self.state.bonus_left = self.scene.bonus_start_hundreds;
         self.state.blue_bonus = self.scene.bonus_start_hundreds.min(255) as u8;
-        self.state.bonus_timer = 120;
+        self.state.bonus_timer = crate::level::bonus_timer_reload(self.state.level);
     }
 }
 
