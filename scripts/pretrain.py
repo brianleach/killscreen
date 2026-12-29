@@ -41,7 +41,7 @@ from killscreen.dkong_rivet_route import MOVES, on_rivets, rivet_reward
 from killscreen.dkong_rivet_view import RivetView
 from killscreen.dkong_route import playing, screen_reward
 from killscreen.dkongjr_views import JR_SCREENS
-from killscreen.env import resolve_game, view_timing
+from killscreen.env import maze_view_extends, resolve_game, view_timing
 from killscreen.features import (
     BARREL_VIEWS,
     QBERT_HOPS,
@@ -418,6 +418,8 @@ def main() -> None:
     kinds = (
         "maze_turns_fake",
         "maze_turns_plus",
+        "maze_turns_actions_history",
+        "maze_turns_actions",
         "maze_turns",
         "maze_ahead",
         "maze",
@@ -482,9 +484,20 @@ def main() -> None:
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
         weights = start.state_dict()
-        if widens_to(start_meta, meta["obs_mode"]) or (
-            start_meta["obs_mode"] == meta["obs_mode"] == "elevators"
-            and start_meta["obs_shape"][0] in elevator_feature_counts()
+        prefix_widen = (
+            start_meta.get("obs_mode") != meta["obs_mode"]
+            and maze_view_extends(start_meta.get("obs_mode"), meta["obs_mode"])
+            and isinstance(start_meta.get("obs_shape"), (list, tuple))
+            and len(start_meta["obs_shape"]) == len(meta["obs_shape"]) == 1
+            and 0 < int(start_meta["obs_shape"][0]) < int(meta["obs_shape"][0])
+        )
+        if (
+            widens_to(start_meta, meta["obs_mode"])
+            or prefix_widen
+            or (
+                start_meta["obs_mode"] == meta["obs_mode"] == "elevators"
+                and start_meta["obs_shape"][0] in elevator_feature_counts()
+            )
         ):
             weights = widen_inputs(weights, meta["obs_shape"][0])
             start_meta |= {key: meta[key] for key in ("obs_mode", "obs_shape")}

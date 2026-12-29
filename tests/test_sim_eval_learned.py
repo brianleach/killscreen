@@ -359,6 +359,35 @@ def test_evaluate_maze_turns_actions_checkpoint(tmp_path: Path) -> None:
     assert summary["episodes"][0]["steps"] == 4
 
 
+def test_evaluate_maze_turns_actions_history_checkpoint(tmp_path: Path) -> None:
+    pytest.importorskip("killscreen_sim")
+    pytest.importorskip("torch")
+    from killscreen.env import resolve_game
+    from killscreen.pacman_turns_actions_history import turns_actions_history_feature_count
+
+    board = tmp_path / "board.json"
+    board.write_text(json.dumps(_corridor_board()))
+    size = turns_actions_history_feature_count(resolve_game("pacman"))
+    policy = _write_policy(
+        tmp_path / "actions_history.pt",
+        {"obs_mode": "maze_turns_actions_history", "obs_shape": [size]},
+    )
+    summary = evaluate(
+        policy,
+        board,
+        levels=[1],
+        seeds=[1],
+        mode="greedy",
+        sticky=0.0,
+        delay=0,
+        max_steps=4,
+        workers=1,
+    )
+    assert summary["policy_meta"]["obs_mode"] == "maze_turns_actions_history"
+    assert summary["policy_meta"]["obs_shape"] == [280]
+    assert summary["episodes"][0]["steps"] == 4
+
+
 def test_eval_sim_learned_script_blocks_and_output(tmp_path: Path) -> None:
     pytest.importorskip("killscreen_sim")
     pytest.importorskip("torch")

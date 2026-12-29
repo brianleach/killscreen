@@ -102,11 +102,11 @@ For level 21 and above, route folders come from the recorded level-21 route
 ## Python environment
 
 `SimPacmanEnv` loads a board JSON at runtime and accepts the same maze
-observations (`maze`, `maze_ahead`, `maze_turns`, `maze_turns_actions`) and info
-fields as `KillscreenEnv`. It supports sticky actions, the randomized start
-delay, frame skip, practice starts, and the same `save_state` / `load_state`
-hooks as the MAME bridge. Simulator states are JSON files under a session temp
-directory, never in the repository.
+observations (`maze`, `maze_ahead`, `maze_turns`, `maze_turns_actions`,
+`maze_turns_actions_history`) and info fields as `KillscreenEnv`. It supports
+sticky actions, the randomized start delay, frame skip, practice starts, and the
+same `save_state` / `load_state` hooks as the MAME bridge. Simulator states are
+JSON files under a session temp directory, never in the repository.
 
 `maze_turns_actions` keeps the 150 `maze_turns` values unchanged and appends 22
 action-state values (172 total):
@@ -126,6 +126,31 @@ fields at reset or state load. `maze_turns` and its existing checkpoints are
 unchanged. Training (`train_sim_rl.py`, `train_sim_ppo.py`) and learned-policy
 simulator evaluation (`eval_sim_learned.py`, `sim_eval.py`) accept the new mode
 through `MAZE_VIEWS`.
+
+`maze_turns_actions_history` keeps the 172 `maze_turns_actions` values unchanged
+and appends a fixed window of the 6 previous steps, newest first (280 total).
+Each step block has 18 values: 5 one-hot requested actions, 5 one-hot played
+actions, 5 one-hot desired directions, 1 sticky-override flag, 1 flag for whether
+the requested action changed from the step before it, and 1 flag for whether the
+played action changed from the step before it. Missing history slots are zeros,
+and the changed flags use noop (0) as the value before the first step. The
+simulator resets the history on reset, `load_state`, saved-state resets and
+practice starts, matching the existing action-state reset. The mode extends the
+view prefix chain, so recurrent checkpoints trained on `maze_turns` or
+`maze_turns_actions` can resume into it with zero weights for the new columns.
+`record_sim_dagger.py --obs-mode` selects the view saved in the row array, and
+`train_sim_dagger.py` and `eval_sim_learned.py` take it from checkpoint metadata.
+
+A recurrent memory alternative already exists: `killscreen.ppo_recurrent` and
+`scripts/train_sim_rl.py` provide a GRU recurrent PPO policy with hidden state
+reset at episode boundaries, and `eval_sim_learned.py` resets that hidden state
+once per episode through `RecurrentPolicyAdapter`. For planner-copy and DAgger
+training a feedforward history window is preferable: each recorded row is a
+self-contained Markov observation with a direct action label, so ordinary
+actor-critic cross-entropy training and prefix widening from earlier views work
+without sequence batching, truncated backpropagation or hidden-state resets
+across shuffled rows. Recurrent memory remains the option for longer-horizon RL
+fine-tuning if the 6-step window is not enough.
 
 ```python
 from killscreen.sim_env import SimPacmanEnv
@@ -223,11 +248,14 @@ outputs go under gitignored `runs/` or `data/`.
   Supports `--levels` with optional `--level-weights` for mixed-level training.
 - `scripts/record_sim_dagger.py`: record simulator games with planner labels for
   DAgger or correction training. `--policy-share` sets the share of turns played
-  by a policy, `--planner rust` selects the Rust planner, and saved actions are
-  always the planner's labels.
+  by a policy, `--planner rust` selects the Rust planner, `--obs-mode` selects
+  the maze observation saved in the row array, and saved actions are always the
+  planner's labels.
 - `scripts/train_sim_dagger.py`: fine-tune a policy on recorded DAgger folders.
   `--mask` selects rows by agreement, policy play, or proximity to a lost life;
-  `--kl-coef` regularizes toward the base policy.
+  `--kl-coef` regularizes toward the base policy. It loads the observation array
+  matching the resume checkpoint's `obs_mode` and checks its width against
+  `obs_shape`.
 - `scripts/eval_sim_levels.py`: evaluate a checkpoint on one or more levels in
   the simulator, reporting clear rate and lives lost.
 - `scripts/eval_sim_learned.py`: evaluate a learned checkpoint through
