@@ -1,0 +1,4 @@
+killscreen-dkong-sim is an independent clean-room research reimplementation of Donkey Kong
+game rules. It contains no Nintendo code, ROM data, artwork, audio, or other assets, and is
+not affiliated with or endorsed by Nintendo. Real screen data and states are supplied at
+runtime from the user's own ROM. MIT licensed.
