@@ -347,6 +347,10 @@ class SimPacmanEnv(gym.Env):
     def last_state(self) -> dict[str, int]:
         return dict(self._prev_state)
 
+    def current_vram(self, state: dict[str, int] | None = None) -> bytes:
+        """Video RAM bytes for the current state, matching the game [text] layout."""
+        return self._vram_bytes(self._prev_state if state is None else state)
+
     def close(self) -> None:
         self._bridge.close()
         self._sim = None
