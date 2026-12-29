@@ -36,6 +36,7 @@ from killscreen.mame import MameBridge
 from killscreen.maze import dot_distance
 from killscreen.pacman_ahead import AheadView, ahead_feature_count
 from killscreen.pacman_turns import TurnsView, turns_feature_count
+from killscreen.pacman_turns_actions import TurnsActionsView, turns_actions_feature_count
 from killscreen.pacman_turns_fake import TurnsFakeView, turns_fake_feature_count
 from killscreen.pacman_turns_plus import TurnsPlusView, turns_plus_feature_count
 from killscreen.reward import compute_reward
@@ -49,10 +50,33 @@ MAZE_VIEWS = {
     "maze": (MazeView, feature_count, None),
     "maze_ahead": (AheadView, ahead_feature_count, "mode_timer"),
     "maze_turns": (TurnsView, turns_feature_count, "blinky_sprite"),
+    "maze_turns_actions": (TurnsActionsView, turns_actions_feature_count, "blinky_sprite"),
     "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
     "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
 MAZE_MODES = tuple(MAZE_VIEWS)
+# Each maze view here starts with all the values of the view named before it, in order.
+MAZE_VIEW_BASES = {
+    "maze_ahead": "maze",
+    "maze_turns": "maze",
+    "maze_turns_actions": "maze_turns",
+    "maze_turns_plus": "maze_turns",
+    "maze_turns_fake": "maze_turns_plus",
+}
+
+
+def maze_view_extends(old_mode: str, new_mode: str) -> bool:
+    """Whether every value of `old_mode` is the first value of `new_mode`, in the same order."""
+    if not isinstance(old_mode, str) or not isinstance(new_mode, str):
+        return False
+    while new_mode != old_mode:
+        base = MAZE_VIEW_BASES.get(new_mode)
+        if base is None:
+            return False
+        new_mode = base
+    return True
+
+
 _BARREL_SETS = (*BARREL_VIEWS, *map("+".join, combinations(BARREL_VIEWS, 2)))
 DKONG_JOINED = tuple(
     f"{barrels}+{others}{later}"
@@ -459,6 +483,10 @@ class KillscreenEnv(gym.Env):
         view = self._maze_view
         if hasattr(view, "last_action"):
             view.last_action = self._last_action
+        if hasattr(view, "last_requested_action"):
+            view.last_requested_action = self._last_requested_action
+        if hasattr(view, "sticky_override"):
+            view.sticky_override = self._last_sticky_override
         return view.observe(state, vram)
 
     def _bridge_step(
@@ -561,6 +589,8 @@ class KillscreenEnv(gym.Env):
         self._steps = 0
         self.step_states = []
         self._last_action = 0
+        self._last_requested_action = 0
+        self._last_sticky_override = False
         if self.obs_mode == "text":
             assert vram is not None
             self._text_obs = action_prompt(self.game, state, vram)
@@ -632,8 +662,11 @@ class KillscreenEnv(gym.Env):
     def _advance(self, action: int) -> tuple[float, np.ndarray | None, bytes | None] | None:
         """Hold one action, or the last one when it sticks, for `frame_skip` frames. None
         when a [[broken]] condition holds after it."""
+        requested = action
         if self.np_random.random() < self.sticky_action_prob:
             action = self._last_action
+        self._last_requested_action = requested
+        self._last_sticky_override = action != requested
         self._last_action = action
         action_str = self.game.action_input_string(self.game.actions[action].name)
         values, pixels, vram = self._bridge_step(action_str, self.frame_skip)

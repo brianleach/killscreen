@@ -36,6 +36,7 @@ milestone is closed; no further training is planned in this repository.
 | `sim/validation/` | Python harness that compares the engine against MAME, plus trace and route generators |
 | `src/killscreen/sim_env.py` | `SimPacmanEnv`, a Gymnasium env with the same maze observations and info fields as `KillscreenEnv` |
 | `src/killscreen/sim_lives.py` | `SimPacmanLives`, the near-death reward wrapper for the simulator |
+| `src/killscreen/sim_chain_env.py` | `SimChainEnv`, the full-game reward wrapper that continues across cleared levels |
 | `src/killscreen/sim_planner.py` | `SimRoutePlanner`, a route-guided recovery planner in Python |
 | `src/killscreen/sim_planner_rust.py` | `RustRoutePlanner`, the same planner with candidates scored by the Rust rollout engine |
 | `src/killscreen/sim_fullgame.py` | Multi-level planner harness, including level chains |
@@ -101,11 +102,30 @@ For level 21 and above, route folders come from the recorded level-21 route
 ## Python environment
 
 `SimPacmanEnv` loads a board JSON at runtime and accepts the same maze
-observations (`maze`, `maze_ahead`, `maze_turns`) and info fields as
-`KillscreenEnv`. It supports sticky actions, the randomized start delay,
-frame skip, practice starts, and the same `save_state` / `load_state` hooks as
-the MAME bridge. Simulator states are JSON files under a session temp directory,
-never in the repository.
+observations (`maze`, `maze_ahead`, `maze_turns`, `maze_turns_actions`) and info
+fields as `KillscreenEnv`. It supports sticky actions, the randomized start
+delay, frame skip, practice starts, and the same `save_state` / `load_state`
+hooks as the MAME bridge. Simulator states are JSON files under a session temp
+directory, never in the repository.
+
+`maze_turns_actions` keeps the 150 `maze_turns` values unchanged and appends 22
+action-state values (172 total):
+
+- 5 for the buffered/desired direction (`0` none, `1` up, `2` down, `3` left,
+  `4` right), read from the simulator state's `pacman.desired`;
+- 5 for the last requested action, one-hot in the same order;
+- 5 for the last played action after sticky actions, one-hot in the same order;
+- 1 for whether the last requested action was overridden by a sticky action;
+- 1 for `pacman.pause_frames / 7` (the pause after a dot or energizer);
+- 5 for `pacman.corner_from`, one-hot in the same order (`0` when not
+  cornering).
+
+The simulator wrapper adds `pacman_desired`, `pacman_corner_from` and
+`pacman_pause_frames` to `last_state`, and resets the requested/played/override
+fields at reset or state load. `maze_turns` and its existing checkpoints are
+unchanged. Training (`train_sim_rl.py`, `train_sim_ppo.py`) and learned-policy
+simulator evaluation (`eval_sim_learned.py`, `sim_eval.py`) accept the new mode
+through `MAZE_VIEWS`.
 
 ```python
 from killscreen.sim_env import SimPacmanEnv
@@ -121,10 +141,41 @@ env = SimPacmanEnv(
 obs, info = env.reset(seed=720000)
 ```
 
-The simulator stops after a level clear celebration instead of starting the
-next board. `SimPacmanLives` therefore ends an episode when the level clears;
-`killscreen.sim_fullgame` switches route folders and levels to play chains of
-boards.
+`SimPacmanEnv` continues through the level-clear celebration, intermission
+timing, death and respawn, and the next board (levels 2 to 256). By default a
+single-level episode ends only at game over; `end_on_level_clear=True` keeps
+the older stop-at-clear behavior. `SimPacmanLives` also still ends at a cleared
+level by default for the existing single-level scripts; pass
+`end_on_clear=False` or wrap the env in `SimChainEnv` for full-game episodes.
+`SimChainEnv` pays the same DOTS, CLEARED and LOST reward but keeps playing
+after a clear, waits through the intermission, and adds flat `levels_cleared`
+and `lives_lost` info fields. Both wrappers expose the same maze observations,
+sticky actions, start delay, frame skip, practice starts and save/load hooks as
+`SimPacmanEnv`.
+
+```python
+from killscreen.sim_env import SimPacmanEnv
+from killscreen.sim_chain_env import SimChainEnv
+
+env = SimChainEnv(
+    SimPacmanEnv(
+        "data/sim/board_l21.json",
+        level=1,
+        sticky_action_prob=0.25,
+        start_delay_max_frames=30,
+        obs_mode="maze_turns",
+        random_directions="/tmp/rng_cand.npy",
+    ),
+    stop_at_level=256,  # optional: end on reaching the level-256 kill screen
+)
+obs, info = env.reset(seed=760201)
+```
+
+The level-256 tile swap is mirrored into the Python VRAM when the board JSON
+contains runtime `kill_screen_tiles`, and saved states carry the board they
+were taken with so loading a kill-screen state keeps the same tilemap.
+`killscreen.sim_fullgame` remains the route-planner harness that switches
+route folders and levels to play chains of boards.
 
 ## Planners
 
@@ -179,10 +230,45 @@ outputs go under gitignored `runs/` or `data/`.
   `--kl-coef` regularizes toward the base policy.
 - `scripts/eval_sim_levels.py`: evaluate a checkpoint on one or more levels in
   the simulator, reporting clear rate and lives lost.
-- `scripts/eval_mame_levels.py`: the same evaluation in MAME, used for per-seed
-  comparison.
+- `scripts/eval_sim_learned.py`: evaluate a learned checkpoint through
+  `SimPacmanEnv` only, with no planner routes or planner actions. Supports
+  greedy or sampled play, sticky actions and start delay, per-seed and aggregate
+  clears, lives lost, steps, score and dots, plus death, lives-lost,
+  level-clear, sticky-override and missed-turn diagnostics. Checkpoints are
+  loaded through `killscreen.sim_eval` adapters keyed by `meta["policy_arch"]`;
+  existing `ActorCritic` checkpoints use the default `actor_critic` adapter, and
+  future recurrent checkpoints can register a loader with
+  `register_policy_arch`. Output JSON must stay under gitignored `runs/` or
+  `data/` or outside the repository.
+- `scripts/eval_mame_levels.py`: older MAME level evaluation for non-recurrent
+  checkpoints loaded through `killscreen.ppo`; kept unchanged for existing runs.
+- `scripts/eval_mame_learned.py`: MAME level evaluation for learned Pac-Man
+  checkpoints, including recurrent PPO checkpoints from `train_sim_rl.py`.
+  Loads checkpoints through `killscreen.sim_eval.load_policy_adapter`, resets
+  recurrent hidden state once per episode, plays through `KillscreenEnv` with
+  the checkpoint's `obs_mode` and `frame_skip`, and uses `PacmanStart` with
+  sticky actions and start delay. Supports levels, explicit seeds or seed
+  blocks, `--confirm-final-test`, spent-seed rejection, and per-level JSON
+  under gitignored `runs/` or `data/` or outside the repository. Episode rows
+  carry `seed`, `levels_cleared`, `lives_lost_total`, `steps` and `level`, so
+  files compare directly with `compare_sim_mame.py`.
 - `scripts/compare_sim_mame.py`: compare simulator and MAME evaluation JSON files
   per seed on cleared, steps and lives lost.
+
+Reserved seed blocks live in `sim/seed_blocks.json`: `diagnostics`
+(800000-800099), `selection` (800100-800199) and `final_test` (800200-800299).
+`eval_sim_learned.py` and `eval_mame_learned.py` use `diagnostics` by default,
+reject spent ranges and require `--confirm-final-test` for the final-test block.
+Add new blocks to the manifest instead of reusing spent ranges.
+
+Example live MAME evaluation of a recurrent checkpoint:
+
+```sh
+PYTHONPATH=src .venv/bin/python scripts/eval_mame_learned.py \
+  --policy checkpoints/pacman_sim_rl_champion.pt --levels 21 \
+  --seed-block selection --seed-count 20 --sticky 0.25 --delay 30 \
+  --workers 3 --out-dir runs/mame_learned
+```
 
 Example mixed-level PPO run:
 
@@ -241,6 +327,5 @@ frame-exact (live play and level transitions match); continued play on the
 level-256 kill screen diverges from MAME after its first 30 states, likely
 because the runtime tilemap maps garbled tile codes to wall/floor without the
 game's full passability rules; MAME continues attract-mode animation after game
-over while the simulator stops at the final game state; exact frightened turns
-need the runtime candidate table; and the simulator stops after a level clear
-instead of starting the next board.
+over while the simulator stops at the final game state; and exact frightened
+turns need the runtime candidate table.

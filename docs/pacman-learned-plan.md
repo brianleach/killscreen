@@ -1,0 +1,224 @@
+# Returning to Pac-Man: learned-agent plan
+
+Status: paused after the first pure-RL experiments. The current PPO setup is not competitive; see Results and New plan below.
+
+## Goal
+
+Produce a genuinely learned Pac-Man policy that reaches the level-256 kill screen in live
+MAME under the same sticky-action conditions as the planner milestone. At evaluation time the
+agent must act only through its learned network on observations; no planner rollouts, scripted
+routes, recorded route files, or hand-written action selection. The existing Rust rollout
+planner and route library remain benchmarks and data generators only.
+
+## Why the previous result does not settle the question
+
+- The level-256 kill screen was reached by a model-based search planner on a hand-built rules
+  engine, not by a learned policy.
+- The best learned policy cleared about 35 of 100 level-21 boards with 2.61 lives lost per
+  board at sticky 0.25, and full games never passed level 8.
+- Most earlier learned policies copied planner labels or planner routes. That is legitimate
+  guided learning, the same way a human learns from a strategy guide or an expert video, as
+  long as the learned network acts alone at evaluation time. Report guided and pure-RL
+  results separately so the contribution of each is clear.
+
+## Success criteria
+
+Use held-out seeds that are never used for training or checkpoint selection. Report all
+numbers with seeds, sticky probability, start-delay range, and whether evaluation is in the
+simulator or MAME.
+
+1. Level 21, sticky actions 0.25, start delay 0-30, simulator: at least 80 of 100 boards
+   cleared with at most 0.50 lives lost per board; stretch goal 95 of 100.
+2. Full-game simulator chain from level 1 through level 256: at least one clean seed reaches
+   level 256 and several seeds reach it without planner help.
+3. Live MAME confirmation on reserved seeds: the same policy clears level 21 and reaches the
+   level-256 kill screen with matched per-seed outcomes against the simulator.
+4. Ablation: policy performance without planner-labelled warm start (or clearly separated
+   warm-start and RL-only results) so the contribution of learning is measurable.
+
+## Phases
+
+### Phase 0: freeze baselines and seeds
+
+- Record the existing planner and learned-policy numbers as fixed baselines.
+- Reserve fresh seed blocks for training diagnostics, checkpoint selection, and final test.
+- Add an evaluation script that records per-board clears, deaths, missed-turn causes, and
+  steps for a learned checkpoint without loading planner routes.
+- Keep the MAME planner route harness intact for validation, but exclude it from policy
+  evaluation paths.
+
+### Phase 1: make the simulator a full-game RL environment
+
+- Extend `SimPacmanEnv` to continue through level clear, intermission, death/respawn, fruit,
+  extra lives, and level 2-256 instead of ending an episode at a board clear.
+- Reuse the existing `sim_fullgame` state transitions and validate multi-level chains against
+  MAME; intermissions only need to advance timing/score, not frame-exact cutscene actors.
+- Add sticky-action and start-delay handling that is consistent across train/eval/MAME, plus
+  deterministic seed streams per worker.
+- Add an observation adapter for the chosen learned view and a compact action mask for legal
+  turns. Keep full RAM ghost clocks available only if the view explicitly includes them.
+
+### Phase 2: learn level 21 with RL, not routes
+
+- Start from a randomly initialized recurrent policy (GRU or small transformer memory) over
+  maze/turn features plus recent actions, with PPO and parallel simulator envs. Use a separate
+  value network and GAE; include sticky-action noise during rollouts.
+- Reward: dots and energizers, ghost-eaten bonuses, fruit, level clear bonus, death penalty,
+  and small step cost. Use reward normalization and no planner action labels in the pure-RL
+  track.
+- Curriculum: begin with lower sticky probability and simpler ghost configurations, then
+  raise sticky to 0.25 and randomize start delay. Generate near-death practice starts from
+  the policy's own games (not planner rollouts).
+- Use vectorized Rust envs and keep training on the local ROCm gfx1151 setup; measure env
+  throughput before scaling and keep checkpoints/evals on disjoint seeds.
+- Diagnose failures by category: missed turns from sticky input, cornering/turn timing,
+  frightened-ghost hunting, ghost-house release timing, and endgame dot cleanup. Add
+  observation features only when a failure is caused by missing information, not by
+  hand-coded actions.
+
+### Phase 3: beat the planner baseline without a planner
+
+- Evaluate every checkpoint on the selection seed block; promote only on clears and lives
+  lost, with steps as a tie-breaker.
+- Compare against the planner and the previous imitation policy on identical seeds.
+- Run an ablation without any planner imitation. If warm start is used, label it clearly and
+  show how much pure PPO/RL improves it.
+- Stop and reassess if the learned policy plateaus below 50 of 100 level-21 clears; inspect
+  whether the view, action timing, or reward is the bottleneck before adding more compute.
+
+### Phase 4: full-game chain and kill screen
+
+- Train with a level curriculum from 1 to 21, weighting later boards while checking that
+  early boards do not regress.
+- Chain levels in the simulator from level 1 through 255/256; handle the level-256 kill-screen
+  tilemap and score wrap using the existing validation data.
+- Run live MAME closed-loop evaluation on reserved seeds, then confirm the kill screen in
+  MAME. Save no runtime boards, traces, states, or route data in git.
+
+### Phase 5: report and site
+
+- Update `docs/pacman.html`, `docs/games/pac-man.md`, the README results table, and the
+  results site only with measured, seed-labelled numbers.
+- State plainly what is learned, what is search, what is feature engineering, and what was
+  validated in MAME. Do not describe a planner result as a learned-agent result.
+
+## Risks and guardrails
+
+- Sticky actions make exact turn timing hard; the policy needs memory or explicit action
+  timing features, and training must match evaluation sticky settings.
+- The simulator's level-256 kill-screen continuation is validated only to the known mismatch
+  point; keep final MAME confirmation mandatory.
+- Avoid training/eval seed leakage and avoid using planner routes as evaluation fallbacks.
+- Do not resume Pac-Man training until the Donkey Kong milestone is closed and the DK branch
+  is in a clean state.
+
+## Results so far (December 28-29, 2026)
+
+All numbers below are greedy play at level 21, sticky actions 0.25, start delay 0-30, on
+simulator seeds. The final test block 800200-800299 has not been used.
+
+- **Old learned baseline** (`checkpoints/pac21_sticky_best.pt`): 32 of 100 selection seeds
+  cleared, 2.63 lives lost per game, 228.3 dots, 3,491 score, 1,494 steps. This checkpoint
+  started from planner/DAgger-derived weights, so it is not a pure-RL baseline.
+- **Pure RL v1** (2M steps, recurrent PPO, `maze_turns`): 0 of 20 selection seeds cleared.
+  Diagnosis found two shaped-reward bugs: terminal deaths often paid no death penalty, and
+  single-level clears never paid the clear bonus. Both are fixed.
+- **Pure RL v2** (4M steps, corrected reward, near-deaths 0.75, curriculum warmup 0.25):
+  best checkpoint `step_1523712.pt` cleared 1 of 20 gate seeds and 1 of 100 selection seeds,
+  with 3.02 lives lost, 190.2 dots, 4,219 score, and 2,537 steps. Later checkpoints regressed
+  to 0 clears.
+- **Pure RL v3** (resume from v2 champion into the 172-value `maze_turns_actions` view,
+  fixed sticky 0.25 and delay 30, near-deaths 0.3, gamma 0.999, reward clip 20, step cost
+  -0.05): every checkpoint had 0 of 20 selection clears.
+- **Pure RL v4** (resume from v2 champion into `maze_turns_actions`, conservative v2 reward
+  settings, learning rate 1e-4): best checkpoint matched 1 of 20 clears but did not beat the
+  v2 champion; later checkpoints had 0 clears.
+
+### Diagnosis
+
+- Pure RL does learn to survive longer and eat more dots, but it is still far below the old
+  warm-started baseline and the 80 of 100 success bar.
+- The policy oscillates and buffers blocked directions much more than the old baseline:
+  5-6 reversals per 100 steps versus about 1.1, and wall-direction requests on 10-17% of
+  steps versus 0%. Many deaths enter doomed corridors even though the view already predicts
+  low survival.
+- Recurrence is doing real work; resetting the GRU hidden state every step lowers dots.
+- The new action-state observation and the reward/discount changes did not close the gap in
+  2M to 3M steps. More blind PPO tuning is not justified.
+
+### LLM and Fireworks side track
+
+- Local Qwen3-0.6B LoRA imitation reached 0.668 action agreement with a PPO teacher and
+  played with no invalid actions, but scored about 41% of the teacher and did not clear
+  level 1. It is imitation, not an RL player.
+- Fireworks free-tier SFT completed and promoted a smoke adapter, but it was only a pipeline
+  check. Free-tier RL sampling was too slow for practical iterative training: a tiny smoke
+  run took 20 minutes for 4 short episodes and produced zero optimizer steps after the
+  reward-variance filter.
+- The LLM path is not fast enough for live Pac-Man and is not competitive as the main learner.
+  It stays documented as an archived side experiment.
+
+## Revised plan: planner as teacher, better state tracking, and memory
+
+The planner is not contamination. It is the strongest Pac-Man player in the repo, and using
+its games as training material is like a human reading a how-to-play book or watching an
+expert video. At evaluation time the learned network still acts alone: no planner rollouts,
+labels, routes, or scripted actions. Planner demonstrations are training data only.
+
+The pure-RL runs remain a useful ablation, but they should not be the only route. The old
+learned baseline (`pac21_sticky_best.pt`, 32 of 100 selection clears) already showed that
+planner-guided learning works. It was trained before the early-turn buffering fix and on the
+old 150-value view.
+
+### Step 1: record teacher demonstrations on the better state view
+
+- Use the current planner with early-turn buffering under sticky actions 0.25 and start delay
+  0-30 as the teacher. It clears 100 of 100 level-21 boards under these conditions.
+- Record fresh planner games on training seeds only, with the 172-value
+  `maze_turns_actions` view and the planner's action scores. Start with level 21, then levels
+  1 to 21 for the full-game chain.
+- Treat turn timing as an explicit state problem. The view now carries the buffered desired
+  direction, last requested action, last played action, sticky override flag, pause frames,
+  and cornering state. Add a short action-history window or recurrent memory if the copy
+  still loses timing information.
+- Keep all real boards, routes, and recorded games under gitignored `data/`.
+
+### Step 2: copy and correct the teacher
+
+- Train a feedforward actor-critic copy on the new view, using hard planner labels and
+  planner scores as soft targets. Measure whether the copy learns turn timing better than the
+  old 32 of 100 baseline.
+- Run DAgger/correction rounds: the policy plays about 80% of turns while the planner labels
+  every live step. Train on all live rows, disagreement rows, and near-death rows, with a KL
+  anchor to the previous copy and a champion gate.
+- Compare every copy on the same 100 selection seeds. First target is at least 50 of 100
+  clears, then 80 of 100. Use 20 diagnostics seeds for quick iteration before the full
+  selection block.
+- If the feedforward copy still struggles with sticky timing, test explicit memory: a window
+  of recent actions or a recurrent policy trained on the same teacher rows. Keep the old
+  `maze_turns` view frozen so existing checkpoints still load.
+
+### Step 3: RL fine-tuning and ablation
+
+- Once a guided copy is strong, run PPO fine-tuning from it using game rewards only. Report
+  three separate numbers: pure RL from scratch (1 of 100), planner-guided copy, and guided
+  copy plus RL.
+- Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
+  selection at evaluation time.
+- Stop spending compute on from-scratch PPO and on LLM training. The LLM and Fireworks PRs
+  remain archived references.
+
+### Step 4: full-game chain and kill screen
+
+- After level 21 is strong, collect planner demonstrations across the full-game chain and
+  train the learned policy through levels 1 to 21 and beyond.
+- Target the level-256 kill screen in the simulator, then confirm on live MAME.
+- Do not touch final-test seeds 800200-800299 until a candidate clears at least 50 of 100
+  selection seeds. Do not claim a MAME result before live confirmation.
+
+### Stop rules
+
+- One bounded experiment per hypothesis, with a 2M-step or 2-round cap before checking the
+  diagnostics seeds.
+- Promote only when a change clearly improves the 100-seed selection clear rate.
+- Record negative results and keep the best checkpoint as champion.

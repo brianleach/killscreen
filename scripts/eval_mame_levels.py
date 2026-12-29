@@ -2,6 +2,9 @@
 
 Uses the same play_games path as scripts/eval_policy.py and writes raw episodes
 plus simple per-level aggregates.  Board/ROM paths come from KILLSCREEN_ROM_PATH.
+Loads checkpoints through killscreen.ppo, so this path is for non-recurrent
+checkpoints; use scripts/eval_mame_learned.py for learned and recurrent PPO
+checkpoints with seed-block guards.
 """
 
 from __future__ import annotations

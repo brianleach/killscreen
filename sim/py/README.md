@@ -8,12 +8,11 @@ small synthetic boards only (see `../CLEAN_ROOM.md`).
 
 ```bash
 cd sim/py
-/Users/brian.leach/code/killscreen/.venv/bin/maturin develop
+.venv/bin/maturin develop
 ```
 
 `maturin develop` installs the module into the active virtualenv (use the main
-`/Users/brian.leach/code/killscreen/.venv`). `maturin build` produces a wheel without
-installing it.
+`.venv` at the repository root). `maturin build` produces a wheel without installing it.
 
 ## API
 
@@ -67,7 +66,7 @@ sim = killscreen_sim.PySim(board_json, level)
 With the module built into the main venv:
 
 ```bash
-/Users/brian.leach/code/killscreen/.venv/bin/python -m pytest sim/py/tests
+.venv/bin/python -m pytest sim/py/tests
 ```
 
 The tests build a tiny synthetic board in code and check construction, JSON round-trips,
