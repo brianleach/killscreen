@@ -11,7 +11,6 @@ from pathlib import Path
 
 import killscreen_dkong_sim
 import numpy as np
-
 from replay_conveyor import conveyor_scene
 from replay_elevator import elevator_scene
 from replay_rivet import rivet_scene
@@ -122,7 +121,6 @@ def initial_state(scene: dict, ram: bytes) -> dict:
     base["rng"] = {
         "random": ram[0x18],
         "frame_clock": ram[0x1A],
-        "idle_loops": ram[0x19],
         "idle_loops": ram[0x19],
     }
     step = int(ram[0x0A])
@@ -294,7 +292,8 @@ def sim_objects(state: dict) -> dict[str, int]:
         out[f"barrel_{index}_status"] = int(barrel["status"])
         out[f"barrel_{index}_x"] = int(barrel["x"])
         out[f"barrel_{index}_y"] = int(barrel["y"])
-    for index, fire in enumerate(state.get("fireballs", []) if state["screen"] != "barrels" else []):
+    fireballs = state.get("fireballs", []) if state["screen"] != "barrels" else []
+    for index, fire in enumerate(fireballs):
         out[f"fire_{index}_status"] = int(fire["status"])
         out[f"fire_{index}_x"] = int(fire["x"])
         out[f"fire_{index}_y"] = int(fire["y"])

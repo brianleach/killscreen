@@ -335,7 +335,11 @@ def initial_state(scene: dict, ram: bytes) -> dict:
 def replay_frame_trace(trace_path: Path, max_frames: int | None = None) -> dict:
     trace = np.load(trace_path)
     ram_rows = trace["ram"]
-    actions = trace["actions"] if "actions" in trace.files else np.zeros(len(ram_rows) - 1, np.uint8)
+    actions = (
+        trace["actions"]
+        if "actions" in trace.files
+        else np.zeros(len(ram_rows) - 1, np.uint8)
+    )
     level = int(ram_rows[0][0x229])
     scene = elevator_scene(level)
     scene_json = json.dumps(scene)
