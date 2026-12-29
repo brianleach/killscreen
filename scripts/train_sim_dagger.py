@@ -32,10 +32,32 @@ from killscreen.ppo import (
 )
 
 
+def parse_levels(spec: str) -> list[int]:
+    levels: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            first, last = part.split("-", 1)
+            levels.extend(range(int(first), int(last) + 1))
+        else:
+            levels.append(int(part))
+    return levels
+
+
 def load_rows(
     folders: list[Path], *, obs_mode: str = "maze_turns", death_window: int
 ) -> dict[str, np.ndarray]:
-    obs, actions, scores, policy_played, near_death, live_list = [], [], [], [], [], []
+    obs, actions, scores, policy_played, near_death, live_list, level_list = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
     for folder in folders:
         for game in sorted(folder.glob("*/actions.npy")):
             directory = game.parent
@@ -48,12 +70,38 @@ def load_rows(
                 if (directory / "policy_played.npy").exists()
                 else np.zeros(len(a), dtype=np.int8)
             )
+            keys_path = directory / "keys.npy"
+            keys = (
+                [str(key) for key in np.load(keys_path, allow_pickle=True).tolist()]
+                if keys_path.exists()
+                else []
+            )
+
+            def column(name: str, default: int, names: list[str] = keys) -> int:
+                return names.index(name) if name in names else default
+
+            substate_col = column("level_substate", 1)
+            death_col = column("death_flag", 2)
+            lives_col = column("lives", 6)
+            level_col = column("level", 0)
             n = len(a)
-            live = (st[:-1, 1] == 3) & (st[:-1, 2] == 0)
+            live_path = directory / "live.npy"
+            if live_path.exists():
+                live = np.load(live_path).astype(bool)
+            else:
+                live = (st[:-1, substate_col] == 3) & (st[:-1, death_col] == 0)
+            levels_path = directory / "levels.npy"
+            if levels_path.exists():
+                levels = np.load(levels_path).astype(np.int64)
+            else:
+                levels = st[:-1, level_col].astype(np.int64)
             near = np.zeros(n, dtype=bool)
             since = death_window + 1
             for i in range(n - 1, -1, -1):
-                if st[i + 1, 2] != 0 or st[i + 1, 5] < st[i, 5]:
+                if (
+                    st[i + 1, death_col] != 0
+                    or st[i + 1, lives_col] < st[i, lives_col]
+                ):
                     since = 0
                 elif since <= death_window:
                     since += 1
@@ -65,6 +113,7 @@ def load_rows(
             policy_played.append(pp)
             near_death.append(near)
             live_list.append(live)
+            level_list.append(levels)
     return {
         "obs": np.concatenate(obs).astype(np.float32),
         "actions": np.concatenate(actions).astype(np.int64),
@@ -72,6 +121,7 @@ def load_rows(
         "policy_played": np.concatenate(policy_played).astype(bool),
         "near_death": np.concatenate(near_death),
         "live": np.concatenate(live_list),
+        "levels": np.concatenate(level_list),
     }
 
 
@@ -181,6 +231,11 @@ def parser() -> argparse.ArgumentParser:
         ),
         default="all",
     )
+    out.add_argument(
+        "--levels",
+        default=None,
+        help="only train on rows from these displayed levels (comma list or ranges)",
+    )
     out.add_argument("--death-window", type=int, default=60)
     out.add_argument("--min-score", type=float, default=None)
     out.add_argument("--min-margin", type=float, default=None)
@@ -209,8 +264,15 @@ def main(argv: list[str] | None = None) -> None:
         old_model, old_meta = load_checkpoint(str(args.resume), device="cpu")
     obs_mode = resolve_obs_mode(args.obs_mode, args.examples, old_meta)
     data = load_rows(args.examples, obs_mode=obs_mode, death_window=args.death_window)
+    game = resolve_game("pacman")
+    if args.levels is not None:
+        wanted = parse_levels(args.levels)
+        keep = np.isin(data["levels"] + game.level_offset, wanted)
+        data = {key: value[keep] for key, value in data.items()}
+        if not len(data["actions"]):
+            raise SystemExit(f"no rows from levels {wanted}")
     obs_dim = int(data["obs"].shape[1])
-    n_actions = len(resolve_game("pacman").actions)
+    n_actions = len(game.actions)
     if args.resume is not None:
         model, meta = prepare_resume(args.resume, old_model, old_meta, obs_mode, obs_dim)
     else:

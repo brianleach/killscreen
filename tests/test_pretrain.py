@@ -91,6 +91,28 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
     assert rows["level"].tolist() == [0, 0, 0, 0, 0, 1]
 
 
+def test_explicit_live_and_level_masks_override_state_columns(tmp_path):
+    game = resolve_game("pacman")
+    folder = tmp_path / "g"
+    folder.mkdir()
+    _save_states(folder, game, [{}, {"score": 10}])
+    np.save(folder / "live.npy", np.array([False]))
+    np.save(folder / "levels.npy", np.array([7]))
+    rows = pretrain.load_game_rows(
+        folder,
+        game,
+        gamma=0.5,
+        rivet_screen=False,
+        elevator_screen=False,
+        conveyor_screen=False,
+        jr_screen=None,
+        barrel_view="dkong",
+        frogger_view="frogger",
+    )
+    assert rows["live"].tolist() == [False]
+    assert rows["level"].tolist() == [7]
+
+
 def test_stack_repeats_a_game_first_frame_and_never_reaches_the_game_before():
     first = torch.tensor([0, 0, 0, 0, 0, 5, 5, 5, 5, 5])
     stack = pretrain.stack_index(torch.tensor([0, 2, 4, 5, 6, 9]), first)

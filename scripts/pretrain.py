@@ -229,7 +229,11 @@ def load_game_rows(
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
-    level = np.array([s["level"] for s in states[:-1]])
+    level = (
+        np.asarray(rows["levels"], dtype=np.int64)
+        if "levels" in rows
+        else np.array([s["level"] for s in states[:-1]])
+    )
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
     rows["whole"] = np.full(len(level), "learn" not in rows)
     rows.setdefault("learn", np.ones(len(level), dtype=bool))
@@ -268,7 +272,9 @@ def load_game_rows(
     if "qbert_row" in keys and "frames" not in rows:
         view_rows = qbert_view_rows(states, rows["scores"])
         return {**rows, **view_rows, "returns": returns, "level": level}
-    if "level_substate" in states[0]:
+    if "live" in rows:
+        live = np.asarray(rows["live"], dtype=bool)
+    elif "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     elif "mode" in states[0] and "step" in states[0]:
         live = np.array(
