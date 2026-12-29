@@ -41,6 +41,7 @@ def _summary(**overrides):
 
 
 def _script_module():
+    pytest.importorskip("torch")
     spec = importlib.util.spec_from_file_location(
         "train_sim_rl", HERE / "scripts" / "train_sim_rl.py"
     )

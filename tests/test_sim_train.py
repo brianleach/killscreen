@@ -163,6 +163,7 @@ def test_sim_env_maze_turns_actions_view_and_action_state(board_path: Path) -> N
 
 
 def test_train_sim_rl_meta_for_maze_turns_actions(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
     spec = importlib.util.spec_from_file_location(
         "train_sim_rl", HERE / "scripts" / "train_sim_rl.py"
     )
