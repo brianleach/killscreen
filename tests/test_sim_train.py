@@ -728,3 +728,47 @@ def test_train_sim_ppo_smoke_and_resume(board_path: Path, tmp_path: Path) -> Non
     )
     assert resumed.returncode == 0, resumed.stderr
     assert (tmp_path / "resumed" / "step_0000016.pt").exists()
+
+
+def test_train_sim_rl_smoke_without_gate(board_path: Path, tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    script = HERE / "scripts" / "train_sim_rl.py"
+    out_dir = tmp_path / "rl_run"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(HERE / "src") + os.pathsep + env.get("PYTHONPATH", "")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--board",
+            str(board_path),
+            "--num-envs",
+            "2",
+            "--num-steps",
+            "8",
+            "--sequence-length",
+            "4",
+            "--total-timesteps",
+            "16",
+            "--checkpoint-every",
+            "16",
+            "--update-epochs",
+            "1",
+            "--num-minibatches",
+            "2",
+            "--max-episode-steps",
+            "30",
+            "--device",
+            "cpu",
+            "--no-gate",
+            "--out-dir",
+            str(out_dir),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (out_dir / "step_0000016.pt").exists()
+    assert not (out_dir / "gate.jsonl").exists()

@@ -7,12 +7,17 @@ ramp over training through --sticky-start/--sticky-end and
 --start-delay-start/--start-delay-end. Use equal start and end values for a
 constant setting.
 
+Checkpoints are gated by default on held-out selection seeds, with a report
+under reports/<run>_gate_step<N>.md, a JSONL log in the run directory and
+promotion to checkpoints/pacman_sim_rl_champion.pt on a gate win. Pass
+--no-gate to skip evaluation, for example in smoke tests.
+
 Example smoke run:
   PYTHONPATH=src python scripts/train_sim_rl.py \
       --board data/sim/board_l21.json \
       --random-directions /path/to/runtime_rng_cand.npy \
       --num-envs 2 --num-steps 16 --sequence-length 8 \
-      --total-timesteps 32 --out-dir /tmp/sim_rl_smoke
+      --total-timesteps 32 --no-gate --out-dir /tmp/sim_rl_smoke
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from killscreen.ppo_recurrent import (
     train_recurrent,
 )
 from killscreen.sim_env import SimPacmanEnv
+from killscreen.sim_gate import DEFAULT_CHAMPION, DEFAULT_REPORT_DIR, run_gate
 from killscreen.sim_lives import SimPacmanLives
 
 
@@ -367,7 +373,84 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--out-dir", required=True)
     out.add_argument("--log-every", type=int, default=50_000)
     out.add_argument("--torch-threads", type=int, default=1)
+    out.add_argument(
+        "--no-gate",
+        dest="gate",
+        action="store_false",
+        default=True,
+        help="skip held-out gate evaluation and champion promotion at checkpoints",
+    )
+    out.add_argument("--gate-champion", type=Path, default=DEFAULT_CHAMPION)
+    out.add_argument("--gate-seed-block", default="selection")
+    out.add_argument("--gate-seed-count", type=int, default=20)
+    out.add_argument("--gate-workers", type=int, default=4)
+    out.add_argument("--gate-report-dir", type=Path, default=DEFAULT_REPORT_DIR)
+    out.add_argument("--gate-max-steps", type=int, default=30000)
+    out.add_argument("--gate-mode", choices=("greedy", "sampled"), default="greedy")
+    out.add_argument("--gate-sticky", type=float, default=0.25)
+    out.add_argument("--gate-delay", type=int, default=30)
+    out.add_argument(
+        "--gate-log",
+        type=Path,
+        default=None,
+        help="optional gate JSONL log path (default: <out-dir>/gate.jsonl)",
+    )
+    out.add_argument("--gate-run-name", default=None)
     return out
+
+
+def gate_checkpoint(
+    candidate: str | Path,
+    args: argparse.Namespace,
+    *,
+    log_path: str | Path | None = None,
+    evaluate_fn: Any = None,
+) -> dict[str, Any]:
+    out_dir = Path(args.out_dir)
+    if log_path is None:
+        log_path = args.gate_log
+    if log_path is None:
+        log_path = out_dir / "gate.jsonl"
+    return run_gate(
+        candidate,
+        champion=args.gate_champion,
+        board=args.board,
+        random_directions=getattr(args, "random_directions_data", None),
+        seed_block=args.gate_seed_block,
+        seed_count=args.gate_seed_count,
+        mode=args.gate_mode,
+        sticky=args.gate_sticky,
+        delay=args.gate_delay,
+        max_steps=args.gate_max_steps,
+        workers=args.gate_workers,
+        report_dir=args.gate_report_dir,
+        run_name=args.gate_run_name or out_dir.name,
+        log=log_path,
+        promote=True,
+        evaluate_fn=evaluate_fn,
+    )
+
+
+def save_and_gate_checkpoint(
+    step: int,
+    model: Any,
+    cfg: RecurrentPPOConfig,
+    *,
+    out_dir: Path,
+    meta: dict[str, Any],
+    args: argparse.Namespace,
+    saved_steps: list[int],
+    log_path: str | Path | None = None,
+    evaluate_fn: Any = None,
+) -> dict[str, Any] | None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"step_{step:07d}.pt"
+    save_checkpoint(str(path), model, cfg, meta=meta)
+    saved_steps.append(step)
+    print(f"saved {path}", flush=True)
+    if not args.gate:
+        return None
+    return gate_checkpoint(path, args, log_path=log_path, evaluate_fn=evaluate_fn)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -445,11 +528,19 @@ def main(argv: list[str] | None = None) -> None:
                 flush=True,
             )
 
+    gate_log = args.gate_log if args.gate_log is not None else out_dir / "gate.jsonl"
+
     def on_checkpoint(step: int, model: Any, cfg: RecurrentPPOConfig) -> bool:
-        path = out_dir / f"step_{step:07d}.pt"
-        save_checkpoint(str(path), model, cfg, meta=meta)
-        saved_steps.append(step)
-        print(f"saved {path}", flush=True)
+        save_and_gate_checkpoint(
+            step,
+            model,
+            cfg,
+            out_dir=out_dir,
+            meta=meta,
+            args=args,
+            saved_steps=saved_steps,
+            log_path=gate_log,
+        )
         return False
 
     began = time.perf_counter()
@@ -475,10 +566,16 @@ def main(argv: list[str] | None = None) -> None:
             schedule_fn=schedule,
         )
         if not saved_steps or saved_steps[-1] != last_update[0]:
-            step = last_update[0]
-            path = out_dir / f"step_{step:07d}.pt"
-            save_checkpoint(str(path), model, config, meta=meta)
-            print(f"saved {path}", flush=True)
+            save_and_gate_checkpoint(
+                last_update[0],
+                model,
+                config,
+                out_dir=out_dir,
+                meta=meta,
+                args=args,
+                saved_steps=saved_steps,
+                log_path=gate_log,
+            )
     finally:
         log_file.close()
     print(f"done in {time.perf_counter() - began:.1f}s", flush=True)
