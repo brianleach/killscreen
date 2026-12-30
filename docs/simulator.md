@@ -359,9 +359,12 @@ Release-build microbenchmark on the local machine, level 21, four frames per ste
   0.03 ms at 32 simulations in this shallow microbenchmark. This measures search mechanics
   only, not the learned evaluator cost.
 
-The next step is to connect a learned prior/value evaluator to the search and add the
-survival/progress value head; the cheap gates before that are documented in the learned-agent
-plan.
+A first learned spatial prior/value model was trained on 128 teacher plus 128 DAgger grid
+games with Rust-computed leaf features (four planes plus 130 scalars covering action state,
+sub-tile positions, ghost headings and status, timers and ghost-house counters). It reached
+89.6% held-out action accuracy but failed the search stop rule: on seeds 800020-800039 it
+cleared 1/20 boards at 0 simulations and 0/20 at 16, 32 and 64 simulations, all with about
+3 lives lost. The learned search prototype is stopped; details are in the learned-agent plan.
 
 ## Validation
 

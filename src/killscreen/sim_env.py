@@ -339,7 +339,13 @@ class SimPacmanEnv(gym.Env):
             self._view.sticky_override = self._last_sticky_override
         if hasattr(self._view, "history"):
             self._view.history = tuple(self._action_history)
-        return self._view.observe(state, self._vram_bytes(state))
+        obs = self._view.observe(state, self._vram_bytes(state))
+        if self.obs_mode == "maze_turns_actions_history_buffer_search":
+            raw = self._sim.scalar_bytes(
+                self._last_action, self._last_requested_action, self._last_sticky_override
+            )
+            return np.concatenate([obs, np.frombuffer(raw, dtype=np.float32)])
+        return obs
 
     def _record_action_history(self, state: dict[str, int]) -> None:
         if not hasattr(self._view, "history"):

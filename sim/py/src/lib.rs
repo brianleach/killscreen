@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use killscreen_sim_core::{Action, Board, Sim, StartState, State};
 use killscreen_sim_search::{
-    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, gumbel_action, plan,
-    rollout_action_sequence, rollout_tile_path, BatchSim, CandidateScore, GumbelConfig,
-    HeuristicEvaluator, RolloutConfig, SearchConfig,
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, feature_bytes,
+    gumbel_action, plan, rollout_action_sequence, rollout_tile_path, scalar_bytes, ActionContext,
+    BatchSim, CandidateScore, Evaluator, GumbelConfig, HeuristicEvaluator, RolloutConfig,
+    SearchConfig,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyBytes, PyDict, PyList};
 use pyo3::IntoPyObjectExt;
 
 fn value_error(message: String) -> PyErr {
@@ -228,6 +229,111 @@ impl PySim {
         outcome_to_py(py, &outcome)
     }
 
+    /// Rust-computed scalar block bytes for this sim's current state.
+    fn scalar_bytes(
+        &self,
+        py: Python<'_>,
+        last_action: u8,
+        last_requested: u8,
+        last_override: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let context = ActionContext {
+            requested: last_requested,
+            played: last_action,
+            sticky_override: last_override,
+        };
+        let bytes = scalar_bytes(&self.inner.state, context);
+        Ok(PyBytes::new(py, &bytes).unbind().into_any())
+    }
+
+    /// Rust-computed spatial/scalar feature bytes for this sim's current state.
+    fn feature_bytes(
+        &self,
+        py: Python<'_>,
+        last_action: u8,
+        last_requested: u8,
+        last_override: bool,
+    ) -> PyResult<Py<PyAny>> {
+        let context = ActionContext {
+            requested: last_requested,
+            played: last_action,
+            sticky_override: last_override,
+        };
+        let bytes = feature_bytes(&self.inner.board, &self.inner.state, context);
+        Ok(PyBytes::new(py, &bytes).unbind().into_any())
+    }
+
+    /// Run Gumbel search with a Python callback evaluator.
+    #[pyo3(signature = (last_action, last_requested, last_override, callback, sims=16, action_frames=4, sticky_prob=0.25, seed=1, c_puct=1.5, max_depth=24))]
+    fn gumbel_action_with_model(
+        &self,
+        py: Python<'_>,
+        last_action: u8,
+        last_requested: u8,
+        last_override: bool,
+        callback: Py<PyAny>,
+        sims: usize,
+        action_frames: u8,
+        sticky_prob: f64,
+        seed: u64,
+        c_puct: f32,
+        max_depth: usize,
+    ) -> PyResult<Py<PyAny>> {
+        struct PyEvaluator<'py> {
+            py: Python<'py>,
+            callback: Py<PyAny>,
+        }
+        impl Evaluator for PyEvaluator<'_> {
+            fn evaluate(
+                &mut self,
+                sim: &Sim,
+                context: ActionContext,
+            ) -> Result<([f32; 5], f32), String> {
+                let bytes = feature_bytes(&sim.board, &sim.state, context);
+                let payload = PyBytes::new(self.py, &bytes);
+                let result = self
+                    .callback
+                    .call1(self.py, (payload, context.played))
+                    .map_err(|e| e.to_string())?;
+                let extracted: Result<(Vec<f32>, f32), _> = result.extract(self.py);
+                let (prior, value) = extracted.map_err(|e| e.to_string())?;
+                if prior.len() != 5 {
+                    return Err("evaluator must return five priors".into());
+                }
+                Ok(([prior[0], prior[1], prior[2], prior[3], prior[4]], value))
+            }
+        }
+        let config = GumbelConfig {
+            sims,
+            action_frames,
+            sticky_prob,
+            seed,
+            c_puct,
+            max_depth,
+        };
+        let context = ActionContext {
+            requested: last_requested,
+            played: last_action,
+            sticky_override: last_override,
+        };
+        let mut evaluator = PyEvaluator { py, callback };
+        let result = gumbel_action(
+            self.inner.board.clone(),
+            &self.inner.state,
+            context,
+            &config,
+            &mut evaluator,
+        )
+        .map_err(value_error)?;
+        let value = serde_json::json!({
+            "action": result.action,
+            "visits": result.visits,
+            "mean_values": result.mean_values,
+            "simulations": result.simulations,
+        });
+        json_to_py(py, &value)
+    }
+
     /// Run the heuristic Gumbel search prototype from this sim's current state.
     #[pyo3(signature = (last_action, sims=16, action_frames=4, sticky_prob=0.25, seed=1, c_puct=1.5, max_depth=24))]
     fn gumbel_action(
@@ -249,13 +355,18 @@ impl PySim {
             c_puct,
             max_depth,
         };
+        let context = ActionContext {
+            requested: last_action,
+            played: last_action,
+            sticky_override: false,
+        };
         let result = py
             .detach(|| {
                 let mut evaluator = HeuristicEvaluator::new(&self.inner.board);
                 gumbel_action(
                     self.inner.board.clone(),
                     &self.inner.state,
-                    last_action,
+                    context,
                     &config,
                     &mut evaluator,
                 )
