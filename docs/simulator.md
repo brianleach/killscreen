@@ -164,7 +164,9 @@ weights for the new columns. Existing saved `maze_turns_actions_history` rows
 cannot be transformed into the new view: recorded simulator rows keep only the
 observation vector and eight scalar state fields, not the Pac-Man/ghost positions,
 sprites and clocks needed to recompute the forecast. Re-record rows with
-`record_sim_dagger.py --obs-mode maze_turns_actions_history_buffer`.
+`record_sim_dagger.py --obs-mode maze_turns_actions_history_buffer`. Guided learning with
+this view reached 98/100 selection clears and 93/100 final-test clears at level 21 with 0.52
+and 0.62 lives lost; see [Pac-Man](games/pac-man.md).
 
 A recurrent memory alternative already exists: `killscreen.ppo_recurrent` and
 `scripts/train_sim_rl.py` provide a GRU recurrent PPO policy with hidden state
