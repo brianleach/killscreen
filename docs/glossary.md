@@ -12,7 +12,8 @@ An action is held for a short number of frames.
 Extra values appended to a maze view to show hidden timing information: the
 buffered desired direction, the last requested action, the last played action,
 whether sticky actions overrode the request, pause frames, and cornering state.
-See `maze_turns_actions` and `maze_turns_actions_history`.
+See `maze_turns_actions`, `maze_turns_actions_history` and
+`maze_turns_actions_history_buffer`.
 
 ## Actor and critic
 

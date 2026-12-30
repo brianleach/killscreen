@@ -84,8 +84,11 @@ actions on.
 - On December 28, 2026, the model-based planner in the headless simulator reached Pac-Man's
   level-256 kill screen under sticky actions 0.25, including a full-boot live MAME run (seed
   760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4
-  seeds tried. The Pac-Man kill-screen milestone is closed; no further training is planned
-  in this repository.
+  seeds tried.
+- On December 29, 2026, a planner-guided learned policy on the headless simulator cleared
+  level 21 in 98 of 100 selection seeds and 93 of 100 untouched final-test seeds, with 0.52
+  and 0.62 lives lost. It acts alone at evaluation time; live MAME validation is still
+  pending.
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 

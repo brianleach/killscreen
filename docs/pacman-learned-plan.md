@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: planner-guided DAgger passed the first 80/100 selection clear target. Next is reducing lives lost, then full-game chain and MAME validation.
+Status: planner-guided DAgger with the blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above the 0.50 target. Next is the full-game chain and live MAME validation.
 
 ## Goal
 
@@ -146,6 +146,24 @@ simulator seeds. The final test block 800200-800299 has not been used.
   checkpoint `step_0102400.pt` cleared 83 of 100 selection seeds with 1.13 lives lost and 38
   zero-death clears. Later checkpoints collapsed to 0-7 diagnostics clears. This did not
   clearly reduce lives lost, so round 12 remains the clean-play champion.
+- **Blocked-direction buffer guided DAgger (December 29)**: recorded 576 pure early-turn
+  planner games on training seeds 840000-840575 with the 300-value
+  `maze_turns_actions_history_buffer` view (576/576 cleared), then eight buffer-view DAgger
+  rounds of 128 games each. The default score temperature 4.0 reached 88/100 selection clears
+  with 0.86 lives lost. Sharpening the planner-score softmax temperature on the same data
+  gave the best result at temperature 1.0: 98/100 selection clears, 63 zero-death, 0.52
+  lives lost, 242.4 dots, 2,598.6 score and 881 steps. On untouched final-test seeds
+  800200-800299 it cleared 93/100 with 61 zero-death clears and 0.62 lives lost. Temperature
+  0.5 was close (96/100, 0.54 lives lost); temperatures 2.0 and later DAgger rounds were
+  worse. The selected checkpoint is runtime `data/checkpoints/pac21_guided_buffer_best.pt`.
+  Clear-rate targets were exceeded; lives lost is still slightly above 0.50. Live MAME
+  validation has not been run because `KILLSCREEN_ROM_PATH` is unset.
+- **Negative guided results**: hard-example weighting on the 280-value history view regressed
+  versus round 12 (50% hard share: 4/20 diagnostics, 10/20 selection clears; 15%: 14/20 and
+  16/20). A first full-game chain copy used 32 chain teacher games (32/32 cleared levels 1 to
+  21, 4 lives lost in 452,637 rows) and failed to generalize: 0/20 diagnostics games reached
+  level 21, mean level 1.15, and it regressed level 21 to 7/20 clears. Longer buffer
+  fine-tuning did not beat the selected checkpoint.
 
 ### Diagnosis
 
@@ -220,10 +238,14 @@ old 150-value view.
 
 ### Step 3: RL fine-tuning and ablation
 
-- Status: Steps 1 and 2 are working. The guided copy has passed 80/100 selection clears.
-- Next, run PPO fine-tuning from the best guided copy using game rewards only and see whether
-  it reduces lives lost toward 0.50 without losing clear rate. Report three separate numbers:
-  pure RL from scratch (1 of 100), planner-guided copy (82 of 100), and guided copy plus RL.
+- Status: Steps 1 and 2 are working. The guided buffer copy has passed the selection and
+  final-test clear targets (98/100 and 93/100) with 0.52 and 0.62 lives lost.
+- PPO fine-tuning from the earlier round-12 copy did not clearly reduce lives lost. A
+  bounded PPO or correction attempt from the selected buffer copy is still an option if lives
+  lost needs to fall below 0.50, but the main remaining gaps are the full-game chain and live
+  MAME validation.
+- Report three separate numbers: pure RL from scratch (1 of 100), planner-guided copy (98 of
+  100 selection, 93 of 100 final test), and guided copy plus RL if run.
 - Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
   selection at evaluation time.
 - Stop spending compute on from-scratch PPO and on LLM training. The LLM and Fireworks PRs
@@ -231,11 +253,13 @@ old 150-value view.
 
 ### Step 4: full-game chain and kill screen
 
-- After level 21 is strong, collect planner demonstrations across the full-game chain and
-  train the learned policy through levels 1 to 21 and beyond.
+- The level-21 learned policy is strong; the next work is the full-game chain. The 32-game
+  chain teacher cleared levels 1 to 21 in all 32 games with 4 lives lost, but the first chain
+  copy failed. Record more chain teacher games and run chain DAgger rounds before claiming a
+  full-game learned result.
 - Target the level-256 kill screen in the simulator, then confirm on live MAME.
-- Do not touch final-test seeds 800200-800299 until a candidate clears at least 50 of 100
-  selection seeds. Do not claim a MAME result before live confirmation.
+- Final-test seeds 800200-800299 were used once for the selected buffer checkpoint. Do not
+  reuse them for selection. Do not claim a MAME result before live confirmation.
 
 ### Stop rules
 

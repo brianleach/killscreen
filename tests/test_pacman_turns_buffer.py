@@ -1,0 +1,126 @@
+import numpy as np
+from test_pacman_turns import GAME, RING, RINGS, _state, _vram
+
+from killscreen.env import MAZE_VIEWS, maze_view_extends
+from killscreen.pacman_turns_actions_history import (
+    TurnsActionsHistoryView,
+    turns_actions_history_feature_count,
+)
+from killscreen.pacman_turns_buffer import (
+    BLOCK,
+    BLOCKED,
+    CHANCE,
+    DISTANCE,
+    FOUND,
+    MAX_DISTANCE,
+    REACH_ALIVE,
+    TurnsActionsHistoryBufferView,
+    turns_actions_history_buffer_feature_count,
+)
+
+
+def _extra(view, *states, vram):
+    for state in states:
+        seen = view.observe(state, vram)
+    assert len(seen) == turns_actions_history_buffer_feature_count(GAME)
+    start = turns_actions_history_feature_count(GAME)
+    return seen[start:].reshape(4, BLOCK)
+
+
+def test_buffer_feature_count_and_layout():
+    assert BLOCK == 5
+    assert turns_actions_history_buffer_feature_count(GAME) == (
+        turns_actions_history_feature_count(GAME) + 4 * BLOCK
+    )
+    assert turns_actions_history_buffer_feature_count(GAME) == 300
+    assert MAZE_VIEWS["maze_turns_actions_history_buffer"][1](GAME) == 300
+    assert maze_view_extends("maze_turns_actions_history", "maze_turns_actions_history_buffer")
+    assert maze_view_extends("maze_turns_actions", "maze_turns_actions_history_buffer")
+    assert not maze_view_extends("maze_turns_plus", "maze_turns_actions_history_buffer")
+
+
+def test_buffer_view_keeps_the_history_prefix_and_reports_blocked_ways():
+    vram = _vram(RINGS)
+    # Moving right along the top lane from column 3 to column 2.
+    first = _state(pacman=(3, 0))
+    state = _state(pacman=(2, 0)) | {
+        "pacman_desired": 4,
+        "pacman_pause_frames": 2,
+        "pacman_corner_from": 1,
+    }
+    base = TurnsActionsHistoryView(GAME, vram)
+    base.last_action = 3
+    base.last_requested_action = 4
+    base.sticky_override = True
+    base.history = ()
+    base.observe(first, vram)
+    expected = base.observe(state, vram)
+
+    view = TurnsActionsHistoryBufferView(GAME, vram)
+    view.last_action = 3
+    view.last_requested_action = 4
+    view.sticky_override = True
+    view.observe(first, vram)
+    seen = view.observe(state, vram)
+    base_size = turns_actions_history_feature_count(GAME)
+    assert seen.dtype == np.float32
+    assert np.array_equal(seen[:base_size], expected)
+    extra = seen[base_size:].reshape(4, BLOCK)
+    # Up, down are blocked; left, right are open and stay zero.
+    assert extra[:, BLOCKED].tolist() == [1.0, 1.0, 0.0, 0.0]
+    # Down opens at column 0, two tiles ahead; up never opens along this lane.
+    assert extra[1, FOUND] == 1.0
+    assert extra[1, DISTANCE] == 2 / MAX_DISTANCE
+    assert extra[1, REACH_ALIVE] == 1.0
+    assert extra[1, CHANCE] == 1.0
+    assert extra[0, FOUND] == 0.0 and extra[0, DISTANCE] == 0.0
+    assert extra[0, REACH_ALIVE] == 0.0 and extra[0, CHANCE] == 0.0
+    assert np.all(extra[2:] == 0.0)
+
+
+def test_a_ghost_on_the_straight_path_blocks_the_buffer_forecast():
+    vram = _vram(RINGS)
+    first = _state(pacman=(3, 0))
+    state = _state({"blinky": None}, pacman=(2, 0), blinky=(1, 0))
+    extra = _extra(
+        TurnsActionsHistoryBufferView(GAME, vram),
+        first,
+        state,
+        vram=vram,
+    )
+    # Down opens two tiles ahead, but Blinky sits on the first tile of the path.
+    assert extra[1, BLOCKED] == 1.0 and extra[1, FOUND] == 1.0
+    assert extra[1, REACH_ALIVE] == 0.0 and extra[1, CHANCE] == 0.0
+
+
+def test_a_ghost_after_the_opening_makes_the_turn_chance_die():
+    vram = _vram(RINGS)
+    first = _state(pacman=(3, 0))
+    state = _state({"blinky": None}, pacman=(2, 0), blinky=(0, 3))
+    extra = _extra(
+        TurnsActionsHistoryBufferView(GAME, vram),
+        first,
+        state,
+        vram=vram,
+    )
+    assert extra[1, FOUND] == 1.0 and extra[1, REACH_ALIVE] == 1.0
+    assert extra[1, CHANCE] == 0.0
+
+
+def test_buffer_values_are_zero_when_play_is_stopped():
+    vram = _vram(RINGS)
+    state = _state(pacman=(2, 0)) | {"level_substate": 0}
+    extra = _extra(TurnsActionsHistoryBufferView(GAME, vram), state, vram=vram)
+    assert np.all(extra == 0.0)
+
+
+def test_open_corridor_has_no_blocked_ways_in_its_block():
+    vram = _vram(RING)
+    extra = _extra(
+        TurnsActionsHistoryBufferView(GAME, vram),
+        _state(pacman=(4, 0)),
+        vram=vram,
+    )
+    # Facing is not known yet, but left and right are open and up and down are blocked.
+    assert extra[:, BLOCKED].tolist() == [1.0, 1.0, 0.0, 0.0]
+    assert np.all(extra[:, FOUND:] == 0.0)

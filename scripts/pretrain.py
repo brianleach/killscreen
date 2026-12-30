@@ -72,6 +72,15 @@ SCORE_TEMPERATURE = {"maze": 4.0, "qbert": 1.5} | dict.fromkeys(FROGGER_VIEWS, 0
 QBERT_ROUND = 500
 # How far a hop without a score counts below the worst one with a score: two cubes.
 UNSCORED = 20.0
+# Hard-example weighting defaults for planner-guided Pac-Man rows.
+HARD_GAP = 20.0
+HARD_MARGIN = 5.0
+ENDGAME_DOTS = 50
+NEAR_DEATH_STEPS = 20
+DOOMED_SCORE = -119.0
+HARD_BOOST = 4.0
+ENDGAME_BOOST = 2.0
+NEAR_DEATH_BOOST = 4.0
 
 
 def jump_weights(states: list[dict[str, int]]) -> np.ndarray:
@@ -229,7 +238,11 @@ def load_game_rows(
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
     states = [dict(zip(keys, s, strict=True)) for s in rows["states"].tolist()]
-    level = np.array([s["level"] for s in states[:-1]])
+    level = (
+        np.asarray(rows["levels"], dtype=np.int64)
+        if "levels" in rows
+        else np.array([s["level"] for s in states[:-1]])
+    )
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
     rows["whole"] = np.full(len(level), "learn" not in rows)
     rows.setdefault("learn", np.ones(len(level), dtype=bool))
@@ -268,7 +281,9 @@ def load_game_rows(
     if "qbert_row" in keys and "frames" not in rows:
         view_rows = qbert_view_rows(states, rows["scores"])
         return {**rows, **view_rows, "returns": returns, "level": level}
-    if "level_substate" in states[0]:
+    if "live" in rows:
+        live = np.asarray(rows["live"], dtype=bool)
+    elif "level_substate" in states[0]:
         live = np.array([s["level_substate"] == 3 and not s["death_flag"] for s in states[:-1]])
     elif "mode" in states[0] and "step" in states[0]:
         live = np.array(
@@ -297,6 +312,160 @@ def batch_parts(shares: list[float], batch: int) -> list[int]:
     """How many rows of a batch come from each part, adding up to `batch`."""
     edges = np.round(np.cumsum([0.0, *shares]) / sum(shares) * batch).astype(int)
     return np.diff(edges).tolist()
+
+
+def _state_columns(states, keys: list[str] | np.ndarray | None = None) -> dict[str, np.ndarray]:
+    """State fields as arrays from state dicts, a column dict, or a state array plus keys."""
+    if states is None:
+        return {}
+    if isinstance(states, dict):
+        return {str(name): np.asarray(values) for name, values in states.items()}
+    if isinstance(states, np.ndarray):
+        if keys is None:
+            raise ValueError("a states array needs keys")
+        names = [str(key) for key in keys]
+        table = np.asarray(states)
+        if table.ndim != 2 or table.shape[1] != len(names):
+            raise ValueError(f"states shape {table.shape} does not match {len(names)} keys")
+        return {name: table[:, i] for i, name in enumerate(names)}
+    states = list(states)
+    if not states:
+        return {}
+    names = [str(key) for key in states[0]]
+    return {name: np.asarray([state[name] for state in states]) for name in names}
+
+
+def hard_row_weights(
+    scores: np.ndarray,
+    actions: np.ndarray,
+    policy_actions: np.ndarray | None = None,
+    states=None,
+    live: np.ndarray | None = None,
+    *,
+    keys: list[str] | np.ndarray | None = None,
+    hard_gap: float = HARD_GAP,
+    hard_margin: float = HARD_MARGIN,
+    endgame_dots: int = ENDGAME_DOTS,
+    near_death_steps: int = NEAR_DEATH_STEPS,
+    doomed_score: float = DOOMED_SCORE,
+    hard_boost: float = HARD_BOOST,
+    endgame_boost: float = ENDGAME_BOOST,
+    near_death_boost: float = NEAR_DEATH_BOOST,
+    doomed_weight: float = 0.0,
+) -> dict[str, np.ndarray]:
+    """Per-row weights and masks for hard planner-guided rows.
+
+    Doomed rows (all finite teacher scores <= doomed_score) get `doomed_weight`, which is 0
+    by default so they are dropped. Hard rows are live rows with a positive teacher top
+    score where the policy's action is worse than the teacher's top score by more than
+    `hard_gap`, or where the teacher's top score beats the next best by less than
+    `hard_margin`. Endgame rows have at most `endgame_dots` dots left; near-death rows are
+    within `near_death_steps` live rows before a lost life. Boosts multiply the weight.
+    """
+    scores = np.asarray(scores, dtype=np.float32)
+    actions = np.asarray(actions, dtype=np.int64)
+    if scores.ndim != 2:
+        raise ValueError(f"scores must be 2-D, got shape {scores.shape}")
+    rows = len(actions)
+    if len(scores) != rows:
+        raise ValueError(f"scores has {len(scores)} rows, actions {rows}")
+    if policy_actions is None:
+        policy = actions
+    else:
+        policy = np.asarray(policy_actions, dtype=np.int64)
+        if len(policy) != rows:
+            raise ValueError(f"policy_actions has {len(policy)} rows, actions {rows}")
+    columns = _state_columns(states, keys)
+    if live is None:
+        if "level_substate" in columns and "death_flag" in columns:
+            live = (columns["level_substate"][:rows] == 3) & (columns["death_flag"][:rows] == 0)
+        else:
+            live = np.ones(rows, dtype=bool)
+    else:
+        live = np.asarray(live, dtype=bool)
+        if len(live) != rows:
+            raise ValueError(f"live has {len(live)} rows, actions {rows}")
+
+    finite = np.isfinite(scores)
+    any_finite = finite.any(1)
+    masked = np.where(finite, scores, -np.inf)
+    top = masked.max(1)
+    if scores.shape[1] > 1:
+        second = np.partition(masked, -2, axis=1)[:, -2]
+    else:
+        second = np.full(rows, -np.inf, dtype=np.float32)
+    margin = np.where(np.isfinite(second), top - second, np.inf)
+    policy_score = scores[np.arange(rows), policy]
+    gap = np.where(np.isfinite(policy_score), top - policy_score, np.inf)
+    doomed = live & any_finite & (top <= doomed_score)
+    positive = live & ~doomed & any_finite & (top > 0)
+    hard = positive & ((gap > hard_gap) | (margin < hard_margin))
+
+    endgame = np.zeros(rows, dtype=bool)
+    if "dots_remaining" in columns:
+        dots = np.asarray(columns["dots_remaining"][:rows])
+        endgame = positive & (dots <= endgame_dots)
+
+    near_death = np.zeros(rows, dtype=bool)
+    if "lives" in columns and near_death_steps > 0:
+        lives = np.asarray(columns["lives"])
+        for drop in np.flatnonzero(lives[1:] < lives[:-1]):
+            j = min(int(drop), rows - 1)
+            seen = 0
+            while j >= 0 and seen < near_death_steps:
+                if live[j]:
+                    near_death[j] = True
+                    seen += 1
+                j -= 1
+        near_death &= positive
+
+    weight = np.zeros(rows, dtype=np.float32)
+    weight[live] = 1.0
+    if doomed_weight > 0:
+        weight[doomed] = np.float32(doomed_weight)
+    else:
+        weight[doomed] = 0.0
+    weight[hard] *= np.float32(hard_boost)
+    weight[endgame] *= np.float32(endgame_boost)
+    weight[near_death] *= np.float32(near_death_boost)
+    return {
+        "weight": weight,
+        "live": live,
+        "doomed": doomed,
+        "hard": hard,
+        "endgame": endgame,
+        "near_death": near_death,
+        "top": top,
+        "margin": margin,
+        "gap": gap,
+    }
+
+
+def sample_batch(
+    pools: list[torch.Tensor],
+    parts: list[int],
+    *,
+    hard_pool: torch.Tensor | None = None,
+    hard_share: float = 0.0,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
+    """Draw a batch from the pools, with `hard_share` of rows from the hard pool."""
+    total = sum(parts)
+    n_hard = int(total * hard_share + 0.5) if hard_pool is not None and hard_share > 0 else 0
+    pieces = []
+    if n_hard:
+        rows = torch.randint(
+            len(hard_pool), (n_hard,), generator=generator, device=hard_pool.device
+        )
+        pieces.append(hard_pool[rows])
+    rest = total - n_hard
+    if rest:
+        rest_parts = parts if n_hard == 0 else batch_parts([float(p) for p in parts], rest)
+        for pool, n in zip(pools, rest_parts, strict=True):
+            if n:
+                rows = torch.randint(len(pool), (n,), generator=generator, device=pool.device)
+                pieces.append(pool[rows])
+    return torch.cat(pieces)
 
 
 def examples_downscale(games: list[dict[str, np.ndarray]]) -> str:
@@ -344,6 +513,72 @@ def main() -> None:
     parser.add_argument(
         "--scored-only", action="store_true", help="train only on steps the planner scored"
     )
+    parser.add_argument(
+        "--hard-share",
+        type=float,
+        default=0.0,
+        help="share of each batch drawn from hard rows (0 keeps old behavior)",
+    )
+    parser.add_argument(
+        "--hard-gap",
+        type=float,
+        default=HARD_GAP,
+        help="hard row when the policy's move scores this much below the teacher's best",
+    )
+    parser.add_argument(
+        "--hard-margin",
+        type=float,
+        default=HARD_MARGIN,
+        help="hard row when the teacher's best beats the next best by less than this",
+    )
+    parser.add_argument(
+        "--endgame-dots",
+        type=int,
+        default=ENDGAME_DOTS,
+        help="boost rows with this many dots left or fewer",
+    )
+    parser.add_argument(
+        "--near-death-steps",
+        type=int,
+        default=NEAR_DEATH_STEPS,
+        help="boost rows within this many live steps before a lost life",
+    )
+    parser.add_argument(
+        "--doomed-score",
+        type=float,
+        default=DOOMED_SCORE,
+        help="doomed rows have all finite teacher scores at or below this",
+    )
+    parser.add_argument(
+        "--doomed-weight",
+        type=float,
+        default=0.0,
+        help="weight for doomed rows (0 drops them)",
+    )
+    parser.add_argument(
+        "--hard-boost",
+        type=float,
+        default=HARD_BOOST,
+        help="weight multiplier for hard rows",
+    )
+    parser.add_argument(
+        "--endgame-boost",
+        type=float,
+        default=ENDGAME_BOOST,
+        help="weight multiplier for endgame rows",
+    )
+    parser.add_argument(
+        "--near-death-boost",
+        type=float,
+        default=NEAR_DEATH_BOOST,
+        help="weight multiplier for near-death rows",
+    )
+    parser.add_argument(
+        "--kl-coef",
+        type=float,
+        default=0.0,
+        help="KL anchor to the --resume policy (0 disables it)",
+    )
     screen = parser.add_mutually_exclusive_group()
     screen.add_argument(
         "--rivet-screen",
@@ -379,6 +614,10 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
+    if not 0.0 <= args.hard_share <= 1.0:
+        raise SystemExit("--hard-share must be in [0, 1]")
+    if args.kl_coef < 0:
+        raise SystemExit("--kl-coef must be non-negative")
     device = auto_device()
     torch.manual_seed(args.seed)
     game = resolve_game(args.game)
@@ -418,6 +657,7 @@ def main() -> None:
     kinds = (
         "maze_turns_fake",
         "maze_turns_plus",
+        "maze_turns_actions_history_buffer",
         "maze_turns_actions_history",
         "maze_turns_actions",
         "maze_turns",
@@ -448,25 +688,6 @@ def main() -> None:
     else:
         temperature = args.score_temperature or SCORE_TEMPERATURE.get(feature_kind, 4.0)
         data["targets"] = action_targets(data["actions"], data["scores"], temperature)
-    scored = data["scores"].isfinite().any(1)
-    use = data["live"] & data["learn"] & (scored | (not args.scored_only))
-    train_rows = torch.nonzero(use & ~test).squeeze(1)
-    test_rows = torch.nonzero(data["live"] & data["learn"] & test).squeeze(1)
-    if not len(train_rows):
-        raise SystemExit("no steps to train on: --scored-only needs games from plan_games.py")
-    print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
-    pools, parts = [train_rows], [args.batch]
-    if args.shares:
-        part = np.concatenate(
-            [np.full(len(g["live"]), i) for g, (_, i) in zip(games, found, strict=True)]
-        )
-        part = torch.from_numpy(part).to(device)[train_rows]
-        pools = [train_rows[part == i] for i in range(len(args.examples))]
-        parts = batch_parts(args.shares, args.batch)
-        for folder, pool in zip(args.examples, pools, strict=True):
-            if not len(pool):
-                raise SystemExit(f"no steps to train on in {folder}")
-
     meta = {
         "game": args.game,
         "obs_mode": feature_kind or "pixels+ram",
@@ -505,6 +726,14 @@ def main() -> None:
             if start_meta[key] != meta[key]:
                 raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
         model.load_state_dict(weights)
+    base_model = None
+    if args.kl_coef > 0:
+        if not args.resume:
+            raise SystemExit("--kl-coef needs --resume")
+        base_model = copy.deepcopy(model)
+        base_model.eval()
+        for param in base_model.parameters():
+            param.requires_grad_(False)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, eps=1e-5, weight_decay=args.weight_decay
     )
@@ -513,6 +742,101 @@ def main() -> None:
         if feature_kind:
             return data[feature_kind][rows]
         return {"pixels": data["frames"][stack_index(rows, first)], "ram": data["ram"][rows]}
+
+    scored = data["scores"].isfinite().any(1)
+    use = data["live"] & data["learn"] & (scored | (not args.scored_only))
+    hard_on = args.hard_share > 0
+    hard_pool = None
+    hard_tensor = None
+    sampler = None
+    hard_stats: dict[str, float] = {}
+    keep = None
+    if hard_on:
+        has_weight = weighted
+        policy_actions = np.empty(len(data["live"]), dtype=np.int64)
+        with torch.no_grad():
+            for begin in range(0, len(policy_actions), 4096):
+                end = min(begin + 4096, len(policy_actions))
+                rows = torch.arange(begin, end, device=device)
+                policy_actions[begin:end] = model.actor(batch(rows)).argmax(1).cpu().numpy()
+        offsets = _starts(games)
+        weight_parts, mask_parts = [], {k: [] for k in ("hard", "doomed", "endgame", "near_death")}
+        for g, offset in zip(games, offsets, strict=True):
+            n = len(g["live"])
+            part = hard_row_weights(
+                g["scores"],
+                g["actions"],
+                policy_actions[offset : offset + n],
+                g["states"],
+                g["live"],
+                keys=g["keys"],
+                hard_gap=args.hard_gap,
+                hard_margin=args.hard_margin,
+                endgame_dots=args.endgame_dots,
+                near_death_steps=args.near_death_steps,
+                doomed_score=args.doomed_score,
+                hard_boost=args.hard_boost,
+                endgame_boost=args.endgame_boost,
+                near_death_boost=args.near_death_boost,
+                doomed_weight=args.doomed_weight,
+            )
+            weight_parts.append(part["weight"])
+            for name in mask_parts:
+                mask_parts[name].append(part[name])
+        weight_np = np.concatenate(weight_parts)
+        weight_tensor = torch.from_numpy(weight_np).to(device)
+        data["weight"] = data["weight"] * weight_tensor if has_weight else weight_tensor
+        weighted = True
+        hard_np = np.concatenate(mask_parts["hard"])
+        doomed_np = np.concatenate(mask_parts["doomed"])
+        endgame_np = np.concatenate(mask_parts["endgame"])
+        near_np = np.concatenate(mask_parts["near_death"])
+        hard_tensor = torch.from_numpy(hard_np).to(device)
+        keep_np = (~doomed_np) if args.doomed_weight <= 0 else np.ones(len(doomed_np), bool)
+        keep = torch.from_numpy(keep_np).to(device)
+        base_train = torch.nonzero(use & ~test).squeeze(1).cpu().numpy()
+        hard_stats = {
+            "hard": int(hard_np[base_train].sum()),
+            "doomed": int(doomed_np[base_train].sum()),
+            "endgame": int(endgame_np[base_train].sum()),
+            "near_death": int(near_np[base_train].sum()),
+        }
+        sampler = torch.Generator(device=device)
+        sampler.manual_seed(args.seed)
+    train_use = use if keep is None else use & keep
+    train_rows = torch.nonzero(train_use & ~test).squeeze(1)
+    test_use = data["live"] & data["learn"] & test
+    if keep is not None:
+        test_use = test_use & keep
+    test_rows = torch.nonzero(test_use).squeeze(1)
+    if not len(train_rows):
+        raise SystemExit("no steps to train on: --scored-only needs games from plan_games.py")
+    print(f"{len(folders)} games, {len(train_rows)} training steps, {len(test_rows)} test steps")
+    if hard_on:
+        if hard_tensor is not None:
+            hard_pool = train_rows[hard_tensor[train_rows]]
+        if args.hard_share > 0 and (hard_pool is None or not len(hard_pool)):
+            raise SystemExit("no hard rows to sample with --hard-share")
+        print(
+            f"hard weighting: hard rows {hard_stats['hard']} "
+            f"({hard_stats['hard'] / max(1, len(train_rows)):.4f} of training), "
+            f"doomed rows dropped {hard_stats['doomed'] if args.doomed_weight <= 0 else 0}, "
+            f"doomed rows down-weighted "
+            f"{hard_stats['doomed'] if args.doomed_weight > 0 else 0}, "
+            f"endgame rows {hard_stats['endgame']}, "
+            f"near-death rows {hard_stats['near_death']}, hard share {args.hard_share:.3f}"
+        )
+    pools, parts = [train_rows], [args.batch]
+    if args.shares:
+        part = np.concatenate(
+            [np.full(len(g["live"]), i) for g, (_, i) in zip(games, found, strict=True)]
+        )
+        part = torch.from_numpy(part).to(device)[train_rows]
+        pools = [train_rows[part == i] for i in range(len(args.examples))]
+        parts = batch_parts(args.shares, args.batch)
+        for folder, pool in zip(args.examples, pools, strict=True):
+            if not len(pool):
+                raise SystemExit(f"no steps to train on in {folder}")
 
     def policy_loss(logits: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
         targets = data["targets"][rows]
@@ -549,21 +873,19 @@ def main() -> None:
         worth = data["scores"][test_rows]
         lost = worth.nan_to_num(-torch.inf).amax(1) - worth.gather(1, picked[:, None]).squeeze(1)
         lost = lost[lost.isfinite()]
-        print(
-            json.dumps(
-                {
-                    "update": update,
-                    "test_accuracy": round(right.float().mean().item(), 4),
-                    "level_1_accuracy": round(right[one].float().mean().item(), 4),
-                    "test_loss": round(policy_loss(logits, test_rows).item(), 4),
-                    # How much worse the picked move was than the planner's best, in the
-                    # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
-                    # its rivets, the chance to get home for Frogger, a tenth of a cube for Q*bert.
-                    "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
-                }
-            ),
-            flush=True,
-        )
+        record = {
+            "update": update,
+            "test_accuracy": round(right.float().mean().item(), 4),
+            "level_1_accuracy": round(right[one].float().mean().item(), 4),
+            "test_loss": round(policy_loss(logits, test_rows).item(), 4),
+            # How much worse the picked move was than the planner's best, in the
+            # planner's units: dots for Pac-Man, pixels on Donkey Kong's barrels, frames on
+            # its rivets, the chance to get home for Frogger, a tenth of a cube for Q*bert.
+            "score_lost": round(lost.mean().item(), 5) if len(lost) else None,
+        }
+        if hard_on:
+            record["hard_share"] = round(hard_stats["hard"] / max(1, len(train_rows)), 4)
+        print(json.dumps(record), flush=True)
 
     common = torch.bincount(data["actions"][train_rows]).argmax()
     print("always the commonest action:", (data["actions"][test_rows] == common).float().mean())
@@ -572,14 +894,21 @@ def main() -> None:
         keep_best(0)
     for update in range(1, args.updates + 1):
         optimizer.param_groups[0]["lr"] = args.learning_rate * (1 - (update - 1) / args.updates)
-        rows = torch.cat(
-            [
-                pool[torch.randint(len(pool), (n,), device=device)]
-                for pool, n in zip(pools, parts, strict=True)
-            ]
+        rows = sample_batch(
+            pools,
+            parts,
+            hard_pool=hard_pool,
+            hard_share=args.hard_share if hard_on else 0.0,
+            generator=sampler,
         )
         obs = batch(rows)
-        actor_loss = policy_loss(model.actor(obs), rows)
+        logits = model.actor(obs)
+        actor_loss = policy_loss(logits, rows)
+        if base_model is not None:
+            with torch.no_grad():
+                base_probs = base_model.actor(obs).softmax(1)
+            kl = nn.functional.kl_div(logits.log_softmax(1), base_probs, reduction="batchmean")
+            actor_loss = actor_loss + args.kl_coef * kl
         whole = data["whole"][rows]
         errors = (model.get_value(obs) - data["returns"][rows]) ** 2
         value_loss = 0.5 * (errors * whole).sum() / whole.sum().clamp_min(1)

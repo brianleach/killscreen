@@ -27,6 +27,45 @@ HERE = Path(__file__).resolve().parents[1]
 SIM_CLASS = getattr(killscreen_sim, "Sim", None) or getattr(killscreen_sim, "PySim", None)
 
 
+def _one_dot_board() -> dict:
+    """One dot one step to the left of the start, so each level clears in one step."""
+    board = _corridor_board()
+    width = board["width"]
+    tiles = board["tiles"]
+    for index, tile in enumerate(tiles):
+        if tile in ("dot", "energizer"):
+            tiles[index] = "wall"
+    tiles[5 * width + 5] = "floor"
+    tiles[5 * width + 6] = "dot"
+    return board
+
+
+def _write_sim_route(folder: Path, board: dict, level: int) -> None:
+    from killscreen.sim_planner import FEATURE_KEYS
+
+    keys = [key for key, _ in FEATURE_KEYS] + ["level_substate", "death_flag"]
+    sim = SIM_CLASS(json.dumps(board), level)
+    raw = json.loads(sim.state_json())
+    row = {
+        "pacman_x": int(raw["pacman"]["x"]),
+        "pacman_y": int(raw["pacman"]["y"]),
+        "dots_eaten": int(raw["dots_eaten"]),
+        "mode_timer": int(raw["mode_timer"]),
+        "level_substate": int(raw["level_substate"]),
+        "death_flag": int(raw["death_flag"]),
+    }
+    for index, name in enumerate(("blinky", "pinky", "inky", "clyde")):
+        ghost = raw["ghosts"][index]
+        row[f"{name}_x"] = int(ghost["x"])
+        row[f"{name}_y"] = int(ghost["y"])
+        row[f"{name}_state"] = 0 if ghost.get("status", "Alive") == "Alive" else 1
+        row[f"{name}_frightened"] = int(bool(ghost.get("frightened", False)))
+    folder.mkdir(parents=True, exist_ok=True)
+    np.save(folder / "keys.npy", np.array(keys, dtype=object))
+    np.save(folder / "states.npy", np.array([[row[key] for key in keys]], dtype=np.int64))
+    np.save(folder / "actions.npy", np.array([3], dtype=np.int64))
+
+
 def _corridor_board() -> dict:
     """A made-up 28x31 lattice of one-tile corridors with a small ghost house."""
     width, height = 28, 31
@@ -157,6 +196,42 @@ def test_sim_env_maze_turns_actions_view_and_action_state(board_path: Path) -> N
         at += ACTIONS
         assert obs[at] == 1.0
         assert obs[start : start + DESIRED].tolist() == [0, 0, 0, 1, 0]
+    finally:
+        env.close()
+        base_env.close()
+
+
+def test_sim_env_maze_turns_actions_history_buffer_view(board_path: Path) -> None:
+    from killscreen.pacman_turns_actions_history import turns_actions_history_feature_count
+    from killscreen.pacman_turns_buffer import turns_actions_history_buffer_feature_count
+
+    env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze_turns_actions_history_buffer",
+    )
+    base_env = SimPacmanEnv(
+        board_path,
+        level=21,
+        sticky_action_prob=0.0,
+        start_delay_max_frames=0,
+        obs_mode="maze_turns_actions_history",
+    )
+    try:
+        size = turns_actions_history_buffer_feature_count(env.game)
+        base_size = turns_actions_history_feature_count(env.game)
+        assert env.observation_space.shape == (size,)
+        obs, _ = env.reset(seed=1)
+        base, _ = base_env.reset(seed=1)
+        assert env.observation_space.contains(obs)
+        assert obs.shape == (size,)
+        assert np.array_equal(obs[:base_size], base)
+        obs, *_ = env.step(3)
+        base, *_ = base_env.step(3)
+        assert np.array_equal(obs[:base_size], base)
+        assert np.isfinite(obs).all()
     finally:
         env.close()
         base_env.close()
@@ -534,6 +609,264 @@ def test_record_sim_dagger_rust_planner_plumbing(
     )
     assert captured["planner"] == "rust"
     assert row["steps"] == 2
+
+
+def test_record_sim_dagger_chain_switches_routes_and_saves_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("torch")
+    import killscreen.sim_planner_rust as rust_planner
+
+    board = _one_dot_board()
+    board_path = tmp_path / "one_dot.json"
+    board_path.write_text(json.dumps(board))
+    root = tmp_path / "sim_routes"
+    _write_sim_route(root / "L1", board, 1)
+    _write_sim_route(root / "L2", board, 2)
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    captured: list[str] = []
+    original = rust_planner.RustRoutePlanner
+
+    class Capture(original):
+        def __init__(self, env, route_dir, board, **kwargs):
+            captured.append(str(route_dir))
+            super().__init__(env, route_dir, board, **kwargs)
+
+    monkeypatch.setattr(rust_planner, "RustRoutePlanner", Capture)
+    row = module.record(
+        7,
+        board=str(board_path),
+        route_dir=str(tmp_path / "unused_l21"),
+        out=str(tmp_path / "examples"),
+        policy=None,
+        policy_share=0.0,
+        paths=1,
+        retries=0,
+        tiles=2,
+        steps=1,
+        replan=1,
+        route_candidates=1,
+        danger_weight=0.0,
+        sticky=0.0,
+        delay=0,
+        max_steps=10,
+        planner="rust",
+        obs_mode="maze_turns_actions_history",
+        chain=True,
+        start_level=1,
+        stop_level=3,
+        routes_root=root,
+    )
+    assert captured == [str(root / "L1"), str(root / "L2")]
+    assert row["steps"] == 2
+    assert row["cleared"] is True
+    assert row["reached_stop"] is True
+    assert row["highest_level"] == 3
+    assert row["levels_cleared"] == 2
+    assert row["lives_lost"] == 0
+    assert row["score"] == 20
+    folder = tmp_path / "examples" / "7"
+    assert np.load(folder / "actions.npy").tolist() == [3, 3]
+    assert np.load(folder / "live.npy").tolist() == [True, True]
+    assert np.load(folder / "levels.npy").tolist() == [0, 1]
+    states = np.load(folder / "states.npy")
+    assert states.shape == (3, 8)
+    assert states[:, 0].tolist() == [0, 1, 2]
+    assert np.load(folder / "maze_turns_actions_history.npy").shape == (2, 280)
+    assert np.load(folder / "scores.npy").shape == (2, 5)
+    assert np.load(folder / "policy_played.npy").shape == (2,)
+    assert np.load(folder / "held.npy").shape == (2,)
+    assert len(np.load(folder / "keys.npy")) == 8
+
+    train_spec = importlib.util.spec_from_file_location(
+        "train_sim_dagger", HERE / "scripts" / "train_sim_dagger.py"
+    )
+    train_module = importlib.util.module_from_spec(train_spec)
+    train_spec.loader.exec_module(train_module)
+    data = train_module.load_rows(
+        [tmp_path / "examples"],
+        obs_mode="maze_turns_actions_history",
+        death_window=60,
+    )
+    assert data["actions"].tolist() == [3, 3]
+    assert data["live"].tolist() == [True, True]
+    assert data["levels"].tolist() == [0, 1]
+    assert data["obs"].shape == (2, 280)
+
+
+def test_record_sim_dagger_chain_cli_wiring_and_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import Future
+
+    spec = importlib.util.spec_from_file_location(
+        "record_sim_dagger", HERE / "scripts" / "record_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls: list[tuple[int, dict]] = []
+
+    class ImmediatePool:
+        def __init__(self, workers, mp_context=None):
+            self.workers = workers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def submit(self, fn, seed, **work):
+            calls.append((seed, work))
+            future = Future()
+            future.set_result(
+                {"seed": seed, "cleared": True, "steps": 2, "levels_cleared": 1}
+            )
+            return future
+
+    monkeypatch.setattr(module, "ProcessPoolExecutor", ImmediatePool)
+    module.main(
+        [
+            "--seeds",
+            "5-5",
+            "--out",
+            str(tmp_path / "out"),
+            "--chain",
+            "--stop-level",
+            "3",
+            "--route-root",
+            str(tmp_path / "routes"),
+            "--workers",
+            "1",
+        ]
+    )
+    assert len(calls) == 1
+    seed, work = calls[0]
+    assert seed == 5
+    assert work["chain"] is True
+    assert work["start_level"] == 1
+    assert work["stop_level"] == 3
+    assert work["routes_root"] == tmp_path / "routes"
+    assert work["max_steps"] == 30000
+    assert work["route_dir"] == "data/plans/routes_frames_plus/L21"
+
+    calls.clear()
+    module.main(["--seeds", "6-6", "--out", str(tmp_path / "single"), "--workers", "1"])
+    seed, work = calls[0]
+    assert seed == 6
+    assert work["chain"] is False
+    assert work["start_level"] == 21
+    assert work["stop_level"] is None
+    assert work["routes_root"] is None
+    assert work["max_steps"] == 5000
+
+    base = ["--seeds", "1-1", "--out", str(tmp_path / "x")]
+    for extra in (
+        ["--stop-level", "3"],
+        ["--route-root", str(tmp_path / "routes")],
+        ["--chain", "--start-level", "3", "--stop-level", "3"],
+        ["--chain", "--start-level", "3", "--stop-level", "2"],
+    ):
+        with pytest.raises(SystemExit):
+            module.main([*base, *extra])
+
+
+def test_train_sim_dagger_uses_explicit_chain_masks_and_level_filter(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from killscreen.ppo import load_checkpoint
+
+    base_path = tmp_path / "base.pt"
+    _write_policy(base_path, "maze_turns_actions_history", 280)
+    folder = tmp_path / "examples" / "1"
+    folder.mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    obs = rng.normal(size=(12, 280)).astype(np.float32)
+    actions = rng.integers(0, 5, size=12, dtype=np.int64)
+    np.save(folder / "maze_turns_actions_history.npy", obs)
+    np.save(folder / "actions.npy", actions)
+    np.save(folder / "scores.npy", np.full((12, 5), np.nan, np.float32))
+    states = np.zeros((13, 8), dtype=np.int64)
+    states[:, 1] = 3
+    states[:, 3] = np.arange(13)
+    states[:, 4] = 244 - np.arange(13)
+    states[:, 5] = 3
+    states[:, 6] = 3
+    np.save(folder / "states.npy", states)
+    np.save(
+        folder / "keys.npy",
+        np.array(
+            [
+                "level",
+                "level_substate",
+                "death_flag",
+                "dots_eaten",
+                "dots_remaining",
+                "ghosts_eaten",
+                "lives",
+                "score",
+            ]
+        ),
+    )
+    live = np.ones(12, dtype=bool)
+    live[3] = False
+    np.save(folder / "live.npy", live)
+    levels = np.array([0] * 6 + [1] * 6, dtype=np.int64)
+    np.save(folder / "levels.npy", levels)
+    spec = importlib.util.spec_from_file_location(
+        "train_sim_dagger", HERE / "scripts" / "train_sim_dagger.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = module.load_rows(
+        [tmp_path / "examples"],
+        obs_mode="maze_turns_actions_history",
+        death_window=60,
+    )
+    assert data["live"].tolist() == live.tolist()
+    assert data["levels"].tolist() == levels.tolist()
+    out = tmp_path / "out.pt"
+    module.main(
+        [
+            "--examples",
+            str(tmp_path / "examples"),
+            "--obs-mode",
+            "maze_turns_actions_history",
+            "--resume",
+            str(base_path),
+            "--out",
+            str(out),
+            "--levels",
+            "2",
+            "--updates",
+            "1",
+            "--batch",
+            "4",
+        ]
+    )
+    _, meta = load_checkpoint(str(out))
+    assert meta["obs_mode"] == "maze_turns_actions_history"
+    assert meta["obs_shape"] == [280]
+    with pytest.raises(SystemExit, match="no rows from levels"):
+        module.main(
+            [
+                "--examples",
+                str(tmp_path / "examples"),
+                "--obs-mode",
+                "maze_turns_actions_history",
+                "--resume",
+                str(base_path),
+                "--out",
+                str(tmp_path / "other.pt"),
+                "--levels",
+                "3",
+                "--updates",
+                "0",
+            ]
+        )
 
 
 def test_train_sim_dagger_smoke_on_synthetic_rows(tmp_path: Path) -> None:

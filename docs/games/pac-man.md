@@ -557,7 +557,7 @@ Simulator results before the early-turn buffering change below:
   candidate, so this is a planner result, not a learned policy. Early-turn buffering below
   lowers this to 0.01 lives lost per board and reaches the kill screen under sticky actions.
 - The older learned policy cleared 35/100 level-21 boards with 2.61 lives lost. The
-  planner-guided DAgger copy below now clears 82/100 selection seeds with 1.09 lives lost.
+  planner-guided DAgger copy below now clears 98/100 selection seeds with 0.52 lives lost.
   A mixed-level checkpoint improves lower levels but regresses level 21.
 - Intermission cutscene actor positions and timers are not frame-exact; live play and level
   transitions match MAME. The simulator stops after a level clear, so training and evaluation
@@ -628,7 +628,14 @@ requested, played and override values. This is for diagnostics and new checkpoin
 6-step action-history window (280 total) for turn-timing memory; it is a feedforward
 alternative to the existing recurrent GRU policy in `killscreen.ppo_recurrent` and is
 preferable for planner-copy and DAgger rows because each row stays self-contained.
-Details are in [Headless simulator](../simulator.md).
+`maze_turns_actions_history_buffer` appends 20 more values (300 total): for up, down,
+left and right, whether the way is blocked at Pac-Man's tile, how many tiles ahead along
+his heading it next opens (divided by 32), whether an opening was found within 32 tiles,
+whether he reaches it alive, and the chance to live through turning into it there and the
+next 24 tiles from that tile. This gives the policy a value for the early-turn buffer
+requests that `maze_turns` reports as zeros. Existing views are frozen, and existing
+saved rows must be re-recorded because they do not keep the state needed to recompute the
+forecast. Details are in [Headless simulator](../simulator.md).
 
 ## December 29, 2026: planner-guided DAgger with action history
 
@@ -657,8 +664,45 @@ A 500k-step PPO fine-tune from round 12 reached 83/100 selection clears at its 1
 checkpoint with 1.13 lives lost and 38 zero-death clears; later PPO checkpoints collapsed.
 It did not clearly reduce lives lost, so round 12 remains the clean-play checkpoint.
 
-The first clear-rate target, at least 80 of 100 selection boards, is met. Lives lost is
-still above the 0.50 target, the final test seeds 800200-800299 are untouched, and live
-MAME validation has not been run for this checkpoint. The next steps are reducing lives
-lost and extending the guided method to the full-game chain before MAME validation.
+**Blocked-direction buffer view and sharper score targets.** We recorded 576 fresh
+early-turn planner games on training seeds 840000-840575 with the 300-value
+`maze_turns_actions_history_buffer` view; all 576 cleared. The view appends 20 values for
+blocked-direction early-turn requests: for each direction, blocked flag, distance to the
+next opening, opening found, alive along the straight path, and chance to live after turning.
+Eight buffer-view DAgger rounds followed (128 games each, seeds 840600-841927 and
+842000-842127; the policy played 80% of turns and the planner labelled every live step).
+The round-3 to round-8 recordings cleared 121 to 128 of 128 games. Training used planner
+scores as soft targets; the default score temperature was 4.0 dots.
+
+| policy | selection clears | zero-death | lives lost | dots | score | steps |
+|---|---:|---:|---:|---:|---:|---:|
+| action-history round 12 (280 values) | 82/100 | 44 | 1.09 | 239.2 | 2,615.5 | 956 |
+| buffer round 6, default temperature 4.0 | 88/100 | 54 | 0.86 | 241.2 | 2,636.9 | 967 |
+| buffer round 6, temperature 0.5 | 96/100 | 64 | 0.54 | 242.4 | 2,598.5 | 905 |
+| **buffer round 6, temperature 1.0 (selected)** | **98/100** | **63** | **0.52** | **242.4** | **2,598.6** | **881** |
+| buffer round 6, temperature 2.0 | 90/100 | 62 | 0.67 | 242.0 | 2,595.0 | 899 |
+| buffer round 7, temperature 1.0 | 91/100 | 68 | 0.57 | 241.1 | 2,585.5 | 863 |
+| buffer round 8, temperature 1.0 | 89/100 | 63 | 0.65 | 241.4 | 2,588.9 | 897 |
+
+The selected checkpoint is `data/checkpoints/pac21_guided_buffer_best.pt` (runtime,
+gitignored). On the untouched final-test seeds 800200-800299 it cleared 93/100 boards with
+61 zero-death clears and 0.62 lives lost, 241.2 dots and 2,587.6 score. Clear-rate targets
+were exceeded (selection 98/100, final test 93/100 against 80/100 and a 95/100 stretch goal),
+while lives lost is slightly above the 0.50 target on both blocks. All evaluations are in
+the simulator, greedy, sticky actions 0.25, start delay 0-30, with the learned network acting
+alone and no planner loaded. Live MAME validation has not been run because
+`KILLSCREEN_ROM_PATH` is unset on this machine.
+
+Negative results kept for the record:
+
+- Hard-example weighting on the 280-value history view regressed versus round 12. At 50%
+  hard share it reached 4/20 diagnostics and 10/20 selection clears; at 15% it reached 14/20
+  diagnostics and 16/20 selection.
+- A first full-game chain copy used 32 chain teacher games (32/32 cleared levels 1 to 21,
+  only 4 lives lost in 452,637 rows) and failed to generalize: 0/20 diagnostics games reached
+  level 21, mean level 1.15, and it regressed level 21 to 7/20 clears. More chain data or
+  chain DAgger rounds are needed; do not quote the 32-game teacher as a chain policy.
+- More buffer DAgger rounds after round 6 and longer fine-tuning did not beat the selected
+  checkpoint on selection seeds.
+
 Plain-language definitions are in [Glossary](../glossary.md).

@@ -103,7 +103,8 @@ For level 21 and above, route folders come from the recorded level-21 route
 
 `SimPacmanEnv` loads a board JSON at runtime and accepts the same maze
 observations (`maze`, `maze_ahead`, `maze_turns`, `maze_turns_actions`,
-`maze_turns_actions_history`) and info fields as `KillscreenEnv`. It supports
+`maze_turns_actions_history`, `maze_turns_actions_history_buffer`) and info fields as
+`KillscreenEnv`. It supports
 sticky actions, the randomized start delay, frame skip, practice starts, and the
 same `save_state` / `load_state` hooks as the MAME bridge. Simulator states are
 JSON files under a session temp directory, never in the repository.
@@ -140,6 +141,32 @@ view prefix chain, so recurrent checkpoints trained on `maze_turns` or
 `maze_turns_actions` can resume into it with zero weights for the new columns.
 `record_sim_dagger.py --obs-mode` selects the view saved in the row array, and
 `train_sim_dagger.py` and `eval_sim_learned.py` take it from checkpoint metadata.
+
+`maze_turns_actions_history_buffer` keeps the 280
+`maze_turns_actions_history` values unchanged and appends 20 blocked-direction
+early-turn-buffer values (300 total). It has four blocks in the `maze_turns`
+direction order (up, down, left, right), five values each: whether that direction
+is blocked at Pac-Man's tile; the distance to the next tile where it becomes open
+along Pac-Man's current heading, divided by 32 (0 when open or no opening is
+found); whether such an opening was found within 32 tiles; whether Pac-Man reaches
+that opening alive along the straight path; and the chance to live through turning
+into that direction there and the next 24 tiles from that tile, using the existing
+best-turn and missed-turn forecast. Open directions keep their block all zeros,
+matching the zeros `maze_turns` already gives for blocked directions, and stopped
+play gives all zeros. The forecast reuses the existing ghost and turn model: it
+advances the ghosts along the straight path to the opening, then plays the 24-tile
+forced-turn tree from that opening. That costs an extra forecast for each blocked
+direction (usually two) beyond the base view's forecast; the trees are cached per
+opening tile and direction, and no live-game timing was measured in this change.
+The mode extends the view prefix chain, so checkpoints trained on
+`maze_turns_actions_history` or a shorter prefix can resume into it with zero
+weights for the new columns. Existing saved `maze_turns_actions_history` rows
+cannot be transformed into the new view: recorded simulator rows keep only the
+observation vector and eight scalar state fields, not the Pac-Man/ghost positions,
+sprites and clocks needed to recompute the forecast. Re-record rows with
+`record_sim_dagger.py --obs-mode maze_turns_actions_history_buffer`. Guided learning with
+this view reached 98/100 selection clears and 93/100 final-test clears at level 21 with 0.52
+and 0.62 lives lost; see [Pac-Man](games/pac-man.md).
 
 A recurrent memory alternative already exists: `killscreen.ppo_recurrent` and
 `scripts/train_sim_rl.py` provide a GRU recurrent PPO policy with hidden state
