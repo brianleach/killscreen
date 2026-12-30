@@ -243,6 +243,25 @@ def load_game_rows(
         if "levels" in rows
         else np.array([s["level"] for s in states[:-1]])
     )
+    if (
+        "maze_turns_actions_history_buffer_level" not in rows
+        and "maze_turns_actions_history_buffer" in rows
+    ):
+        base = np.asarray(rows["maze_turns_actions_history_buffer"], dtype=np.float32)
+        extra = np.zeros((len(base), 22), dtype=np.float32)
+        playing = np.array(
+            [
+                s["level_substate"] == 3 and not s["death_flag"] and s["dots_remaining"] > 0
+                for s in states[:-1]
+            ]
+        )
+        if playing.any():
+            at = np.flatnonzero(playing)
+            levels = np.array([s["level"] for s in states[:-1]], dtype=np.int64)
+            dots = np.array([s["dots_remaining"] for s in states[:-1]], dtype=np.float32)
+            extra[at, np.clip(levels[at], 0, 20)] = 1.0
+            extra[at, 21] = np.clip(dots[at], 0, 244) / 244.0
+        rows["maze_turns_actions_history_buffer_level"] = np.concatenate([base, extra], axis=1)
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
     rows["whole"] = np.full(len(level), "learn" not in rows)
     rows.setdefault("learn", np.ones(len(level), dtype=bool))
@@ -657,6 +676,7 @@ def main() -> None:
     kinds = (
         "maze_turns_fake",
         "maze_turns_plus",
+        "maze_turns_actions_history_buffer_level",
         "maze_turns_actions_history_buffer",
         "maze_turns_actions_history",
         "maze_turns_actions",

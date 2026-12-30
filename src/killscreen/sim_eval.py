@@ -166,6 +166,9 @@ class PolicyAdapter:
     def reset(self, seed: int | None = None) -> None:
         del seed
 
+    def observe_info(self, info: dict[str, Any]) -> None:
+        del info
+
     def act(
         self, obs: Any, *, greedy: bool, rng: np.random.Generator
     ) -> int:  # pragma: no cover - interface
@@ -261,6 +264,132 @@ def _load_recurrent(path: str, device: str, meta: dict[str, Any]) -> PolicyAdapt
 
 
 register_policy_arch("recurrent", _load_recurrent)
+
+
+class LevelSplitPolicyAdapter(PolicyAdapter):
+    """Play one adapter below `split_level` and another from `split_level` up."""
+
+    def __init__(
+        self,
+        early: PolicyAdapter,
+        late: PolicyAdapter,
+        split_level: int,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        for key in ("obs_mode", "obs_shape", "frame_skip", "n_actions"):
+            if early.meta.get(key) != late.meta.get(key):
+                raise ValueError(
+                    f"level-split policies disagree on {key}: "
+                    f"{early.meta.get(key)!r} vs {late.meta.get(key)!r}"
+                )
+        if split_level < 2:
+            raise ValueError("split_level must be at least 2")
+        self.early = early
+        self.late = late
+        self.split_level = int(split_level)
+        self.current = late
+        super().__init__(
+            dict(meta or late.meta)
+            | {"policy_arch": "level_split", "split_level": self.split_level}
+        )
+
+    def reset(self, seed: int | None = None) -> None:
+        self.early.reset(seed)
+        self.late.reset(seed)
+
+    def observe_info(self, info: dict[str, Any]) -> None:
+        self.early.observe_info(info)
+        self.late.observe_info(info)
+        if "level_display" in info or "level" in info:
+            level = displayed_level(info)
+            self.current = self.early if level < self.split_level else self.late
+
+    def act(self, obs: Any, *, greedy: bool, rng: np.random.Generator) -> int:
+        return self.current.act(obs, greedy=greedy, rng=rng)
+
+
+def _load_level_split(path: str, device: str, meta: dict[str, Any]) -> PolicyAdapter:
+    import torch
+
+    from killscreen.ppo import ActorCritic, _space_from_meta
+
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    parts: dict[str, PolicyAdapter] = {}
+    for name in ("early", "late"):
+        part = checkpoint[name]
+        part_meta = part["meta"]
+        model = ActorCritic(_space_from_meta(part_meta), int(part_meta["n_actions"])).to(device)
+        model.load_state_dict(part["model_state_dict"])
+        model.eval()
+        parts[name] = ActorCriticPolicy(model, part_meta, device=device)
+    return LevelSplitPolicyAdapter(
+        parts["early"], parts["late"], int(meta["split_level"]), meta
+    )
+
+
+register_policy_arch("level_split", _load_level_split)
+
+
+class EnsemblePolicyAdapter(PolicyAdapter):
+    """Average the action logits of several ActorCritic checkpoints."""
+
+    def __init__(
+        self, members: list[ActorCriticPolicy], meta: dict[str, Any] | None = None
+    ) -> None:
+        if not members:
+            raise ValueError("an ensemble needs at least one member")
+        for key in ("obs_mode", "obs_shape", "frame_skip", "n_actions"):
+            if any(m.meta.get(key) != members[0].meta.get(key) for m in members):
+                raise ValueError(f"ensemble members disagree on {key}")
+        self.members = members
+        super().__init__(
+            dict(meta or members[0].meta)
+            | {"policy_arch": "ensemble", "ensemble_size": len(members)}
+        )
+
+    def reset(self, seed: int | None = None) -> None:
+        for member in self.members:
+            member.reset(seed)
+
+    def observe_info(self, info: dict[str, Any]) -> None:
+        for member in self.members:
+            member.observe_info(info)
+
+    def act(self, obs: Any, *, greedy: bool, rng: np.random.Generator) -> int:
+        import torch
+
+        device = self.members[0].device
+        with torch.no_grad():
+            tensor = torch.as_tensor(np.asarray(obs, dtype=np.float32), device=device)
+            if tensor.ndim == 1:
+                tensor = tensor.unsqueeze(0)
+            logits = torch.stack(
+                [member.model.actor(tensor).squeeze(0) for member in self.members]
+            ).mean(0)
+            if greedy:
+                return int(logits.argmax(dim=-1).item())
+            probs = torch.softmax(logits, dim=-1).cpu().numpy().astype(np.float64)
+        probs = probs / probs.sum()
+        return int(rng.choice(len(probs), p=probs))
+
+
+def _load_ensemble(path: str, device: str, meta: dict[str, Any]) -> PolicyAdapter:
+    import torch
+
+    from killscreen.ppo import ActorCritic, _space_from_meta
+
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    members: list[ActorCriticPolicy] = []
+    for part in checkpoint["members"]:
+        part_meta = part["meta"]
+        model = ActorCritic(_space_from_meta(part_meta), int(part_meta["n_actions"])).to(device)
+        model.load_state_dict(part["model_state_dict"])
+        model.eval()
+        members.append(ActorCriticPolicy(model, part_meta, device=device))
+    return EnsemblePolicyAdapter(members, meta)
+
+
+register_policy_arch("ensemble", _load_ensemble)
 
 
 def load_policy_adapter(
@@ -551,6 +680,7 @@ def run_episode(
     try:
         obs, info = env.reset(seed=seed)
         adapter.reset(seed)
+        adapter.observe_info(info)
         start_level = displayed_level(info)
         start_lives = int(info.get("lives", 3))
         tracker = EpisodeTracker(start_level)
@@ -564,6 +694,7 @@ def run_episode(
         truncated = False
         final_state = env.last_state
         while steps < max_steps:
+            adapter.observe_info(info)
             before_state = env.last_state
             previous_played = _last_action(env)
             requested = int(adapter.act(obs, greedy=(mode == "greedy"), rng=rng))
@@ -660,6 +791,7 @@ def run_chain_episode(
     try:
         obs, info = env.reset(seed=seed)
         adapter.reset(seed)
+        adapter.observe_info(info)
         start_display = displayed_level(info)
         start_lives = int(info.get("lives", 3))
         tracker = EpisodeTracker(start_display)
@@ -672,6 +804,7 @@ def run_chain_episode(
         truncated = False
         final_state = env.last_state
         while steps < max_steps:
+            adapter.observe_info(info)
             before_state = env.last_state
             previous_played = _last_action(env)
             requested = int(adapter.act(obs, greedy=(mode == "greedy"), rng=rng))

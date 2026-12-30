@@ -16,7 +16,9 @@ from killscreen.sim_eval import (
     POLICY_LOADERS,
     REPO_ROOT,
     ActorCriticPolicy,
+    EnsemblePolicyAdapter,
     EpisodeTracker,
+    LevelSplitPolicyAdapter,
     PolicyAdapter,
     block_seeds,
     check_seed_conflicts,
@@ -291,6 +293,70 @@ def test_policy_adapter_and_arch_registration(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="policy_arch"):
         load_policy_adapter(unknown_path)
+
+
+def test_level_split_policy_adapter_and_loader(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    import torch
+
+    class Fixed(PolicyAdapter):
+        def __init__(self, meta: dict, action: int) -> None:
+            super().__init__(meta)
+            self.action = action
+
+        def act(self, obs: object, *, greedy: bool, rng: np.random.Generator) -> int:
+            del obs, greedy, rng
+            return self.action
+
+    meta = {"obs_mode": "maze_turns", "obs_shape": [150], "frame_skip": 4, "n_actions": 5}
+    early, late = Fixed(meta, 1), Fixed(meta, 3)
+    split = LevelSplitPolicyAdapter(early, late, 21)
+    rng = np.random.default_rng(0)
+    split.observe_info({"level_display": 20})
+    assert split.act(None, greedy=True, rng=rng) == 1
+    split.observe_info({"level": 20})
+    assert split.act(None, greedy=True, rng=rng) == 3
+    with pytest.raises(ValueError, match="obs_shape"):
+        LevelSplitPolicyAdapter(early, Fixed(meta | {"obs_shape": [108]}, 3), 21)
+
+    early_path = _write_policy(tmp_path / "early.pt")
+    late_path = _write_policy(tmp_path / "late.pt")
+    early_ckpt = torch.load(early_path, map_location="cpu", weights_only=True)
+    late_ckpt = torch.load(late_path, map_location="cpu", weights_only=True)
+    out = tmp_path / "split.pt"
+    torch.save(
+        {
+            "early": early_ckpt,
+            "late": late_ckpt,
+            "meta": late_ckpt["meta"] | {"policy_arch": "level_split", "split_level": 21},
+        },
+        out,
+    )
+    adapter, loaded = load_policy_adapter(out)
+    assert isinstance(adapter, LevelSplitPolicyAdapter)
+    assert loaded["split_level"] == 21
+
+
+def test_ensemble_policy_adapter_loader(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    import torch
+
+    paths = [_write_policy(tmp_path / f"m{i}.pt") for i in range(2)]
+    members = [torch.load(path, map_location="cpu", weights_only=True) for path in paths]
+    out = tmp_path / "ensemble.pt"
+    torch.save(
+        {
+            "members": members,
+            "meta": members[0]["meta"] | {"policy_arch": "ensemble", "ensemble_size": 2},
+        },
+        out,
+    )
+    adapter, loaded = load_policy_adapter(out)
+    assert isinstance(adapter, EnsemblePolicyAdapter)
+    assert loaded["ensemble_size"] == 2
+    obs = np.zeros(150, dtype=np.float32)
+    action = adapter.act(obs, greedy=True, rng=np.random.default_rng(0))
+    assert 0 <= action < 5
 
 
 def test_evaluate_synthetic_episode_and_diagnostics(tmp_path: Path) -> None:

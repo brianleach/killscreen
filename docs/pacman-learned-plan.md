@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: planner-guided DAgger with the blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above the 0.50 target. Next is the full-game chain and live MAME validation.
+Status: paused after the December 29 planner-guided learned runs. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Full-game chain, near-zero-death play, and live MAME validation remain open.
 
 ## Goal
 
@@ -253,11 +253,25 @@ old 150-value view.
 
 ### Step 4: full-game chain and kill screen
 
-- The level-21 learned policy is strong; the next work is the full-game chain. The 32-game
-  chain teacher cleared levels 1 to 21 in all 32 games with 4 lives lost, but the first chain
-  copy failed. Record more chain teacher games and run chain DAgger rounds before claiming a
-  full-game learned result.
-- Target the level-256 kill screen in the simulator, then confirm on live MAME.
+- The level-21 learned policy is strong, but the full-game chain remains unsolved. A 64-game
+  buffer-view chain teacher cleared levels 1 to 21 in all 64 games (51 with no lost life, 15
+  lives lost total). Two targeted chain DAgger rounds followed. The best chain copy reached
+  mean highest level 2.25 and 1.25 levels cleared on 20 diagnostics chain games; single-level
+  diagnostics cleared levels 1, 2 and 3 in 15/20 each with 1.6 to 1.75 lives lost. Level-split
+  and ensemble policy adapters were added, but ensembles did not beat the single temp-1.0
+  checkpoint on selection seeds (0.53 and 0.55 lives lost versus 0.52).
+- A 322-value level/dots view scored 1.6 mean highest level, and chain-only training scored
+  1.75, both worse than the mixed chain copy.
+- The gap is fundamental: surviving 235 boards with three lives needs near-planner zero-death
+  play on each board, while the current 2-layer MLP on local scalar features is far from it.
+  Training is paused here.
+- If reopened, choose one of two paths and label it clearly:
+  1. Search-free: a spatial board-map network (CNN/ResNet over maze, dots, entities) with
+     separate levels 1-20 and 21+ nets, MAME feature parity fixed, and thousands of teacher
+     and DAgger games. Possible in theory, brutal ROI.
+  2. Search plus learning: a learned policy and value network guiding a small Rust search
+     without hand-coded route files (AlphaZero/MuZero style). This is the realistic path to a
+     learned-agent kill screen, but it is not a search-free learned policy.
 - Final-test seeds 800200-800299 were used once for the selected buffer checkpoint. Do not
   reuse them for selection. Do not claim a MAME result before live confirmation.
 
