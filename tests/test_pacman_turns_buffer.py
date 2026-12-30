@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 from test_pacman_turns import GAME, RING, RINGS, _state, _vram
 
@@ -14,8 +15,10 @@ from killscreen.pacman_turns_buffer import (
     FOUND,
     MAX_DISTANCE,
     REACH_ALIVE,
+    TurnsActionsHistoryBufferLevelView,
     TurnsActionsHistoryBufferView,
     turns_actions_history_buffer_feature_count,
+    turns_actions_history_buffer_level_feature_count,
 )
 
 
@@ -124,3 +127,23 @@ def test_open_corridor_has_no_blocked_ways_in_its_block():
     # Facing is not known yet, but left and right are open and up and down are blocked.
     assert extra[:, BLOCKED].tolist() == [1.0, 1.0, 0.0, 0.0]
     assert np.all(extra[:, FOUND:] == 0.0)
+
+
+def test_buffer_level_view_appends_level_bucket_and_dots():
+    vram = _vram(RINGS)
+    state = _state(pacman=(2, 0)) | {"level": 4, "dots_remaining": 123}
+    base = TurnsActionsHistoryBufferView(GAME, vram).observe(state, vram)
+    view = TurnsActionsHistoryBufferLevelView(GAME, vram)
+    seen = view.observe(state, vram)
+    assert turns_actions_history_buffer_level_feature_count(GAME) == 322
+    assert MAZE_VIEWS["maze_turns_actions_history_buffer_level"][1](GAME) == 322
+    assert maze_view_extends(
+        "maze_turns_actions_history_buffer", "maze_turns_actions_history_buffer_level"
+    )
+    assert np.array_equal(seen[:300], base)
+    extra = seen[300:]
+    assert extra.shape == (22,)
+    assert extra[4] == 1.0 and np.count_nonzero(extra[:21]) == 1
+    assert extra[21] == pytest.approx(123 / 244)
+    stopped = view.observe(state | {"level_substate": 0}, vram)
+    assert np.all(stopped[300:] == 0.0)

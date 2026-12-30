@@ -48,6 +48,9 @@ FOUND = 2
 REACH_ALIVE = 3
 CHANCE = 4
 MAX_DISTANCE = 32
+LEVEL_BUCKETS = 21
+LEVEL_EXTRA = LEVEL_BUCKETS + 1
+MAX_DOTS = 244
 
 
 def buffer_feature_count(game: GameDef) -> int:
@@ -57,6 +60,14 @@ def buffer_feature_count(game: GameDef) -> int:
 
 def turns_actions_history_buffer_feature_count(game: GameDef) -> int:
     return turns_actions_history_feature_count(game) + buffer_feature_count(game)
+
+
+def buffer_level_feature_count(game: GameDef) -> int:
+    return buffer_feature_count(game) + LEVEL_EXTRA
+
+
+def turns_actions_history_buffer_level_feature_count(game: GameDef) -> int:
+    return turns_actions_history_feature_count(game) + buffer_level_feature_count(game)
 
 
 class TurnsActionsHistoryBufferView(TurnsActionsHistoryView):
@@ -233,3 +244,23 @@ class TurnsActionsHistoryBufferView(TurnsActionsHistoryView):
             ghosts.calm[energizer[part][:, None] & out] = scared
             last = part
         return alive
+
+
+class TurnsActionsHistoryBufferLevelView(TurnsActionsHistoryBufferView):
+    """The buffer view plus a level bucket and the share of dots still on the board.
+
+    The last 22 values are a one-hot over levels 1 to 20 and one bucket for level 21 and
+    up, then `dots_remaining / 244`. Levels 1 to 20 share a maze and dot layout, and level
+    21 has a sparser board; the bucket and dots tell the policy which timing table applies
+    and how far through the board it is. Stopped play leaves them zero.
+    """
+
+    def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
+        base = super().observe(state, vram)
+        extra = np.zeros(LEVEL_EXTRA, dtype=np.float32)
+        if state["level_substate"] == 3 and not state["death_flag"] and state["dots_remaining"]:
+            level = min(max(int(state["level"]), 0), LEVEL_BUCKETS - 1)
+            extra[level] = 1.0
+            dots = min(max(int(state["dots_remaining"]), 0), MAX_DOTS)
+            extra[LEVEL_BUCKETS] = dots / MAX_DOTS
+        return np.concatenate([base, extra])

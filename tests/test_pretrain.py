@@ -91,6 +91,41 @@ def test_returns_follow_the_game_reward_and_dying_rows_are_not_live(tmp_path):
     assert rows["level"].tolist() == [0, 0, 0, 0, 0, 1]
 
 
+def test_buffer_level_view_is_derived_from_saved_buffer_rows(tmp_path):
+    game = resolve_game("pacman")
+    folder = tmp_path / "g"
+    folder.mkdir()
+    _save_states(
+        folder,
+        game,
+        [
+            {"level": 0, "dots_remaining": 244},
+            {"level": 20, "dots_remaining": 121},
+            {"level": 4, "dots_remaining": 10, "level_substate": 0},
+        ],
+    )
+    base = np.arange(2 * 300, dtype=np.float32).reshape(2, 300)
+    np.save(folder / "maze_turns_actions_history_buffer.npy", base)
+    np.save(folder / "actions.npy", np.array([0, 1]))
+    np.save(folder / "scores.npy", np.full((2, 5), np.nan, dtype=np.float32))
+    rows = pretrain.load_game_rows(
+        folder,
+        game,
+        gamma=0.5,
+        rivet_screen=False,
+        elevator_screen=False,
+        conveyor_screen=False,
+        jr_screen=None,
+        barrel_view="dkong",
+        frogger_view="frogger",
+    )
+    view = rows["maze_turns_actions_history_buffer_level"]
+    assert view.shape == (2, 322)
+    assert np.array_equal(view[:, :300], base)
+    assert view[0, 300] == 1.0 and view[0, 321] == 1.0
+    assert view[1, 320] == 1.0 and view[1, 321] == pytest.approx(121 / 244)
+
+
 def test_explicit_live_and_level_masks_override_state_columns(tmp_path):
     game = resolve_game("pacman")
     folder = tmp_path / "g"

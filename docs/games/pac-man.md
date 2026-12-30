@@ -705,4 +705,31 @@ Negative results kept for the record:
 - More buffer DAgger rounds after round 6 and longer fine-tuning did not beat the selected
   checkpoint on selection seeds.
 
+**Full-game chain and ensembles (paused).** With the selected level-21 buffer checkpoint as
+a starting point, we recorded 64 full-game chain teacher games on training seeds
+851000-851063 with the 300-value view. All 64 cleared levels 1 to 21; 51 lost no life and 15
+lives were lost in total. Two targeted chain DAgger rounds followed (32 games per level,
+levels 1 to 21 then 1 to 20), and copies were trained with a mix of level-21 and chain data.
+On 20 diagnostics chain games from level 1 (sticky 0.25, delay 30):
+
+- zero-shot selected buffer checkpoint: mean highest level 1.5, 0.5 levels cleared;
+- chain copy 1 (teacher only): 1.35, 0.35 levels cleared, and level 21 fell to 16/20 clears;
+- chain copy 2 (teacher + DAgger 1): 2.15, 1.15 levels cleared; level 21 fell to 10/20;
+- chain copy 3 (teacher + DAgger 1 + DAgger 2): 2.25, 1.25 levels cleared; continuing
+  training gave 2.20 and 1.20.
+
+Single-level diagnostics for copy 3 cleared levels 1, 2 and 3 in 15/20 each, with 1.6 to
+1.75 lives lost per game. A 322-value view adding a level bucket and `dots_remaining` scored
+1.6 mean highest level, and chain-only training scored 1.75. Ensembles of the strongest
+level-21 checkpoints did not beat the single temp-1.0 checkpoint: temp-1.0 + temp-0.5 +
+temp-2.0 reached 96/100 selection clears with 0.53 lives lost, and temp-1.0 + temp-0.5 reached
+95/100 with 0.55 lives, against 98/100 and 0.52 for temp-1.0 alone.
+
+A chain model needs near-planner zero-death play on every board to survive 235 boards with
+three lives; the current 2-layer MLP on local scalar features is far from that. Training on
+Pac-Man is paused after these runs. The next attempt, if reopened, should either use a
+spatial board-map network with separate levels 1-20 and 21+ nets and more teacher data, or a
+learned policy and value network guiding a small Rust search (AlphaZero/MuZero style), which
+is search plus learning rather than a search-free learned policy.
+
 Plain-language definitions are in [Glossary](../glossary.md).

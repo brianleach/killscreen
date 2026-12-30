@@ -38,7 +38,7 @@ def make_adapter_policy(
     greedy = mode == "greedy"
 
     def policy(obs: Any, info: dict) -> int:
-        del info
+        adapter.observe_info(info)
         return int(adapter.act(obs, greedy=greedy, rng=rng))
 
     return policy
