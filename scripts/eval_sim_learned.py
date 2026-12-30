@@ -102,6 +102,11 @@ def main(argv: list[str] | None = None) -> None:
             "(default: checkpoint chain_stop_level, else game over or max steps)"
         ),
     )
+    parser.add_argument(
+        "--env-obs-mode",
+        default=None,
+        help="override the environment observation view while keeping the checkpoint",
+    )
     parser.add_argument("--mode", choices=("greedy", "sampled"), default="greedy")
     parser.add_argument("--sticky", type=float, default=0.25)
     parser.add_argument("--delay", type=int, default=30, help="start delay max frames")
@@ -151,6 +156,7 @@ def main(argv: list[str] | None = None) -> None:
         workers=args.workers,
         random_directions=load_random_directions(args.random_directions),
         frame_skip=args.frame_skip,
+        obs_mode=args.env_obs_mode,
         chain=chain,
         chain_start_level=args.chain_start_level,
         chain_stop_level=args.chain_stop_level,

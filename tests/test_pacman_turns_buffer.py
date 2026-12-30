@@ -15,9 +15,16 @@ from killscreen.pacman_turns_buffer import (
     FOUND,
     MAX_DISTANCE,
     REACH_ALIVE,
+    TurnsActionsHistoryBufferGridView,
     TurnsActionsHistoryBufferLevelView,
+    TurnsActionsHistoryBufferMameView,
     TurnsActionsHistoryBufferView,
+    TurnsActionsHistoryBufferZeroView,
+    ablate_action_hidden_rows,
+    grid_feature_count,
+    grid_shape,
     turns_actions_history_buffer_feature_count,
+    turns_actions_history_buffer_grid_feature_count,
     turns_actions_history_buffer_level_feature_count,
 )
 
@@ -147,3 +154,44 @@ def test_buffer_level_view_appends_level_bucket_and_dots():
     assert extra[21] == pytest.approx(123 / 244)
     stopped = view.observe(state | {"level_substate": 0}, vram)
     assert np.all(stopped[300:] == 0.0)
+
+
+def test_buffer_ablation_views_remove_the_mame_missing_fields():
+    vram = _vram(RINGS)
+    state = _state(pacman=(2, 0)) | {"pacman_desired": 4, "pacman_pause_frames": 7}
+    base = TurnsActionsHistoryBufferView(GAME, vram).observe(state, vram)
+    mame = TurnsActionsHistoryBufferMameView(GAME, vram).observe(state, vram)
+    zero = TurnsActionsHistoryBufferZeroView(GAME, vram).observe(state, vram)
+    assert len(mame) == 300 and len(zero) == 300
+    assert np.array_equal(mame, ablate_action_hidden_rows(base[None], GAME, "mame")[0])
+    assert np.array_equal(zero, ablate_action_hidden_rows(base[None], GAME, "zero")[0])
+    # Desired is replaced by the played action in the MAME view and zeroed in zero.
+    assert np.array_equal(mame[150:155], base[160:165])
+    assert np.all(zero[150:155] == 0.0)
+    assert zero[166] == 0.0 and np.all(zero[167:172] == 0.0)
+    for lag in range(6):
+        at = 172 + lag * 18
+        assert np.array_equal(mame[at + 10 : at + 15], base[at + 5 : at + 10])
+        assert np.all(zero[at + 10 : at + 15] == 0.0)
+
+
+def test_buffer_grid_view_appends_walls_dots_pacman_and_ghosts():
+    vram = _vram([line.replace(" ", ".") for line in RINGS])
+    state = _state(pacman=(2, 0), blinky=(1, 0))
+    base = TurnsActionsHistoryBufferView(GAME, vram).observe(state, vram)
+    view = TurnsActionsHistoryBufferGridView(GAME, vram)
+    seen = view.observe(state, vram)
+    channels, height, width = grid_shape(GAME)
+    assert channels == 4 and (height, width) == (31, 28)
+    assert grid_feature_count(GAME) == 4 * 31 * 28
+    assert turns_actions_history_buffer_grid_feature_count(GAME) == 300 + 4 * 31 * 28
+    assert MAZE_VIEWS["maze_turns_actions_history_buffer_grid"][1](GAME) == 300 + 4 * 31 * 28
+    assert maze_view_extends(
+        "maze_turns_actions_history_buffer", "maze_turns_actions_history_buffer_grid"
+    )
+    assert len(seen) == 300 + 4 * 31 * 28
+    assert np.array_equal(seen[:300], base)
+    grid = seen[300:].reshape(4, 31, 28)
+    assert grid[0].sum() < 4 * 31 * 28 and grid[0].sum() > 0
+    assert grid[1].sum() > 0
+    assert grid[2].sum() == 1.0 and grid[3].sum() >= 2.0

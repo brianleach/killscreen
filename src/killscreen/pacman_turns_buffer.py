@@ -34,8 +34,17 @@ from killscreen.pacman_ahead import (
     _from_level,
     phase_ends,
 )
-from killscreen.pacman_turns import OFF_SCREEN, PERCENT, Ghosts, Tree
+from killscreen.pacman_turns import OFF_SCREEN, PERCENT, Ghosts, Tree, turns_feature_count
+from killscreen.pacman_turns_actions import (
+    ACTIONS,
+    CORNER,
+    DESIRED,
+    OVERRIDE,
+    turns_actions_feature_count,
+)
 from killscreen.pacman_turns_actions_history import (
+    HISTORY,
+    STEP_FEATURES,
     TurnsActionsHistoryView,
     turns_actions_history_feature_count,
 )
@@ -264,3 +273,136 @@ class TurnsActionsHistoryBufferLevelView(TurnsActionsHistoryBufferView):
             dots = min(max(int(state["dots_remaining"]), 0), MAX_DOTS)
             extra[LEVEL_BUCKETS] = dots / MAX_DOTS
         return np.concatenate([base, extra])
+
+
+ABLATION_MODES = ("mame", "zero")
+
+
+def ablate_action_hidden(values: np.ndarray, game: GameDef, mode: str) -> np.ndarray:
+    """Remove or replace the action fields that live MAME does not read.
+
+    `mame` replaces the buffered desired direction with the played action, which is what
+    KillscreenEnv falls back to when the game file has no `pacman_desired` field, and zeroes
+    the pause and cornering fields. `zero` zeroes all three.
+    """
+    if mode not in ABLATION_MODES:
+        raise ValueError(f"unknown ablation mode {mode!r}")
+    out = np.array(values, dtype=np.float32, copy=True)
+    base = turns_feature_count(game)
+    played = base + DESIRED + ACTIONS
+    pause = played + ACTIONS + OVERRIDE
+    corner = pause + 1
+    if mode == "mame":
+        out[base : base + DESIRED] = out[played : played + ACTIONS]
+    else:
+        out[base : base + DESIRED] = 0.0
+    out[pause] = 0.0
+    out[corner : corner + CORNER] = 0.0
+    hist = turns_actions_feature_count(game)
+    for lag in range(HISTORY):
+        at = hist + lag * STEP_FEATURES
+        desired_at = at + 2 * ACTIONS
+        played_at = at + ACTIONS
+        if mode == "mame":
+            out[desired_at : desired_at + DESIRED] = out[played_at : played_at + ACTIONS]
+        else:
+            out[desired_at : desired_at + DESIRED] = 0.0
+    return out
+
+
+def ablate_action_hidden_rows(values: np.ndarray, game: GameDef, mode: str) -> np.ndarray:
+    """Row-wise `ablate_action_hidden` for a 2-D saved observation array."""
+    if mode not in ABLATION_MODES:
+        raise ValueError(f"unknown ablation mode {mode!r}")
+    out = np.array(values, dtype=np.float32, copy=True)
+    base = turns_feature_count(game)
+    played = base + DESIRED + ACTIONS
+    pause = played + ACTIONS + OVERRIDE
+    corner = pause + 1
+    if mode == "mame":
+        out[:, base : base + DESIRED] = out[:, played : played + ACTIONS]
+    else:
+        out[:, base : base + DESIRED] = 0.0
+    out[:, pause] = 0.0
+    out[:, corner : corner + CORNER] = 0.0
+    hist = turns_actions_feature_count(game)
+    for lag in range(HISTORY):
+        at = hist + lag * STEP_FEATURES
+        desired_at = at + 2 * ACTIONS
+        played_at = at + ACTIONS
+        if mode == "mame":
+            out[:, desired_at : desired_at + DESIRED] = out[:, played_at : played_at + ACTIONS]
+        else:
+            out[:, desired_at : desired_at + DESIRED] = 0.0
+    return out
+
+
+class TurnsActionsHistoryBufferMameView(TurnsActionsHistoryBufferView):
+    """The buffer view with desired/pause/corner replaced as live MAME currently sees them."""
+
+    def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
+        return ablate_action_hidden(super().observe(state, vram), self.game, "mame")
+
+
+class TurnsActionsHistoryBufferZeroView(TurnsActionsHistoryBufferView):
+    """The buffer view with desired, pause and corner all zeroed."""
+
+    def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
+        return ablate_action_hidden(super().observe(state, vram), self.game, "zero")
+
+
+GRID_CHANNELS = 4
+
+
+def grid_shape(game: GameDef) -> tuple[int, int, int]:
+    spec = game.text
+    assert spec is not None
+    return GRID_CHANNELS, spec.grid_height, spec.grid_width
+
+
+def grid_feature_count(game: GameDef) -> int:
+    channels, height, width = grid_shape(game)
+    return channels * height * width
+
+
+def turns_actions_history_buffer_grid_feature_count(game: GameDef) -> int:
+    return turns_actions_history_buffer_feature_count(game) + grid_feature_count(game)
+
+
+class TurnsActionsHistoryBufferGridView(TurnsActionsHistoryBufferView):
+    """The buffer view plus four 31x28 planes: walls, dots, Pac-Man and ghosts.
+
+    The first `turns_actions_history_buffer_feature_count` values are unchanged. The
+    planes are flattened row-major after them. Ghost plane values are 2 alive, 3
+    frightened and 4 eyes or in the house.
+    """
+
+    def observe(self, state: dict[str, int], vram: bytes) -> np.ndarray:
+        base = super().observe(state, vram)
+        spec = self.game.text
+        assert spec is not None
+        channels, height, width = grid_shape(self.game)
+        grid = np.zeros((channels, height, width), dtype=np.float32)
+        grid[0] = 1.0
+        cols, rows = self.where[:, 0], self.where[:, 1]
+        grid[0, rows, cols] = 0.0
+        tiles = np.frombuffer(vram, dtype=np.uint8)[self.cells]
+        grid[1, rows[tiles == spec.dot_tile], cols[tiles == spec.dot_tile]] = 1.0
+        grid[1, rows[tiles == spec.energizer_tile], cols[tiles == spec.energizer_tile]] = 2.0
+        if state["level_substate"] == 3 and not state["death_flag"]:
+            start = self._tile(tile_position(self.game, state["pacman_x"], state["pacman_y"]))
+            col, row = self.where[start]
+            grid[2, row, col] = 1.0
+            for ghost in self.game.ghosts:
+                x = state.get(f"{ghost.name}_x")
+                y = state.get(f"{ghost.name}_y")
+                if x is None or y is None:
+                    continue
+                at = self._tile(tile_position(self.game, x, y))
+                col, row = self.where[at]
+                status = int(state.get(f"{ghost.name}_state", 0))
+                value = 2.0 if status == 0 else 4.0
+                if state.get(f"{ghost.name}_frightened", 0):
+                    value = 3.0
+                grid[3, row, col] = max(grid[3, row, col], value)
+        return np.concatenate([base, grid.ravel()])

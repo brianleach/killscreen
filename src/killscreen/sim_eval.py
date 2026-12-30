@@ -659,11 +659,14 @@ def run_episode(
     delay: int = 30,
     max_steps: int = 30000,
     frame_skip: int | None = None,
+    obs_mode: str | None = None,
     random_directions: np.ndarray | list[int] | None = None,
 ) -> dict[str, Any]:
     if mode not in ("greedy", "sampled"):
         raise ValueError(f"unknown mode {mode!r}; expected greedy or sampled")
     config = env_config_from_meta(meta, frame_skip)
+    if obs_mode is not None:
+        config["obs_mode"] = obs_mode
     from killscreen.sim_env import SimPacmanEnv
 
     env = SimPacmanEnv(
@@ -767,11 +770,14 @@ def run_chain_episode(
     delay: int = 30,
     max_steps: int = 30000,
     frame_skip: int | None = None,
+    obs_mode: str | None = None,
     random_directions: np.ndarray | list[int] | None = None,
 ) -> dict[str, Any]:
     if mode not in ("greedy", "sampled"):
         raise ValueError(f"unknown mode {mode!r}; expected greedy or sampled")
     config = env_config_from_meta(meta, frame_skip)
+    if obs_mode is not None:
+        config["obs_mode"] = obs_mode
     from killscreen.sim_chain_env import SimChainEnv
     from killscreen.sim_env import SimPacmanEnv
 
@@ -1011,6 +1017,7 @@ def _evaluate_task(job: dict[str, Any]) -> dict[str, Any]:
             delay=job["delay"],
             max_steps=job["max_steps"],
             frame_skip=job["frame_skip"],
+            obs_mode=job.get("obs_mode"),
             random_directions=job["random_directions"],
         )
     return run_episode(
@@ -1024,6 +1031,7 @@ def _evaluate_task(job: dict[str, Any]) -> dict[str, Any]:
         delay=job["delay"],
         max_steps=job["max_steps"],
         frame_skip=job["frame_skip"],
+        obs_mode=job.get("obs_mode"),
         random_directions=job["random_directions"],
     )
 
@@ -1042,9 +1050,12 @@ def evaluate_chain(
     workers: int = 1,
     random_directions: np.ndarray | list[int] | None = None,
     frame_skip: int | None = None,
+    obs_mode: str | None = None,
 ) -> dict[str, Any]:
     adapter, meta = load_policy_adapter(policy)
     config = env_config_from_meta(meta, frame_skip)
+    if obs_mode is not None:
+        config["obs_mode"] = obs_mode
     if start_level is None:
         start_level = int(meta.get("chain_start_level") or meta.get("start_level") or 1)
     start_level = int(start_level)
@@ -1073,6 +1084,7 @@ def evaluate_chain(
             "delay": int(delay),
             "max_steps": int(max_steps),
             "frame_skip": config["frame_skip"],
+            "obs_mode": obs_mode,
             "random_directions": random_directions,
         }
         for seed in seeds
@@ -1094,6 +1106,7 @@ def evaluate_chain(
                     delay=job["delay"],
                     max_steps=job["max_steps"],
                     frame_skip=job["frame_skip"],
+                    obs_mode=job["obs_mode"],
                     random_directions=job["random_directions"],
                 )
             )
@@ -1133,6 +1146,7 @@ def evaluate(
     workers: int = 1,
     random_directions: np.ndarray | list[int] | None = None,
     frame_skip: int | None = None,
+    obs_mode: str | None = None,
     chain: bool = False,
     chain_start_level: int | None = None,
     chain_stop_level: int | None = None,
@@ -1151,9 +1165,12 @@ def evaluate(
             workers=workers,
             random_directions=random_directions,
             frame_skip=frame_skip,
+            obs_mode=obs_mode,
         )
     adapter, meta = load_policy_adapter(policy)
     config = env_config_from_meta(meta, frame_skip)
+    if obs_mode is not None:
+        config["obs_mode"] = obs_mode
     if levels is None:
         levels = [int(meta.get("start_level") or 21)]
     levels = [int(level) for level in levels]
@@ -1171,6 +1188,7 @@ def evaluate(
             "delay": int(delay),
             "max_steps": int(max_steps),
             "frame_skip": config["frame_skip"],
+            "obs_mode": obs_mode,
             "random_directions": random_directions,
         }
         for level in levels
@@ -1192,6 +1210,7 @@ def evaluate(
                     delay=job["delay"],
                     max_steps=job["max_steps"],
                     frame_skip=job["frame_skip"],
+                    obs_mode=job["obs_mode"],
                     random_directions=job["random_directions"],
                 )
             )
