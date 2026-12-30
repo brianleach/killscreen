@@ -1,5 +1,5 @@
-import pytest
 import numpy as np
+import pytest
 from test_pacman_turns import GAME, RING, RINGS, _state, _vram
 
 from killscreen.env import MAZE_VIEWS, maze_view_extends
