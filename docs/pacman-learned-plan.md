@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: search-free Pac-Man training is paused; the L21+ learned-prior plus Gumbel search prototype has started. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths. The canonical live-MAME deployment view is now the MAME-fallback view, with the retrained fallback checkpoint `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection clears, 0.70 lives). The Rust search prototype shares the board, has a parallel batch path, and a heuristic Gumbel search benchmark; the learned prior/value hookup is next.
+Status: Pac-Man work is paused. The L21+ learned-prior plus Gumbel search prototype failed its stop rule and is stopped. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths. The canonical live-MAME deployment view is now the MAME-fallback view, with the retrained fallback checkpoint `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection clears, 0.70 lives). The Rust search prototype shares the board, has a parallel batch path, and a heuristic Gumbel search benchmark; the learned prior/value hookup is next.
 
 ## Goal
 
@@ -303,6 +303,38 @@ old 150-value view.
   about 0.01 to 0.03 ms per decision at 8 to 32 simulations. The heuristic evaluator is a
   placeholder. Next is connecting the learned prior and a survival/progress value head, then
   applying the gate at 32 to 64 simulations on fresh L21 seeds.
+
+### Search prototype stop rule (December 30, 2026)
+
+Before running the learned-prior Gumbel search evaluation, the rule is:
+
+- Model: `data/checkpoints/pac21_spatial_prior_large.pt`.
+- Seeds: fresh diagnostics seeds 800020-800039 (20 games), level 21, sticky actions
+  0.25, start delay 0-30, greedy search, 5000-step cap.
+- Compare `--sims` 0, 16, 32 and 64 with the same seeds.
+- **Continue the search prototype only if** a 32 or 64 simulation setting clears at least
+  15 of 20 boards, loses at most 0.50 lives per board, and clearly improves over `0-sim`
+  (at least 5 more clears or at least half the lives lost).
+- **Otherwise stop** the search prototype and pause Pac-Man work. Passing this rule is only
+  permission to continue; the real gate before levels 1-20 or full games remains at most
+  0.05 deaths per board at 32-64 simulations on 300 fresh L21 seeds, with the `0-sim` result
+  reported beside it.
+
+**Stop-rule result (December 30, 2026).** On fresh diagnostics seeds 800020-800039 with the
+large spatial prior/value model (`data/checkpoints/pac21_spatial_prior_large.pt`, 89.6%
+held-out action accuracy):
+
+| simulations | clears | zero-death clears | mean lives lost | mean steps |
+|---:|---:|---:|---:|---:|
+| 0 | 1/20 | 0 | 2.95 | 1034 |
+| 16 | 0/20 | 0 | 3.00 | 720 |
+| 32 | 0/20 | 0 | 3.00 | 947 |
+| 64 | 0/20 | 0 | 3.00 | 1230 |
+
+The rule required at least 15/20 clears and at most 0.50 lives lost at 32 or 64 simulations,
+with a clear gain over 0-sim. It failed. The learned search prototype is stopped and Pac-Man
+work is paused. The new Rust leaf features, simulator observation mode, spatial prior/value
+model, training script and search evaluator remain in the codebase as negative-result tools.
 
 ### Stop rules
 

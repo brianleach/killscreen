@@ -406,3 +406,18 @@ class TurnsActionsHistoryBufferGridView(TurnsActionsHistoryBufferView):
                     value = 3.0
                 grid[3, row, col] = max(grid[3, row, col], value)
         return np.concatenate([base, grid.ravel()])
+
+
+SEARCH_SCALAR_DIM = 130
+
+
+def turns_actions_history_buffer_search_feature_count(game: GameDef) -> int:
+    return turns_actions_history_buffer_grid_feature_count(game) + SEARCH_SCALAR_DIM
+
+
+class TurnsActionsHistoryBufferSearchView(TurnsActionsHistoryBufferGridView):
+    """Grid view prefix for the simulator-only Rust search feature mode.
+
+    SimPacmanEnv appends the Rust scalar block after this view's grid values. The observation
+    therefore has 3772 grid values followed by 130 Rust-computed scalars.
+    """

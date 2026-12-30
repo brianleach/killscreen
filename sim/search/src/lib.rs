@@ -2,10 +2,14 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 
 pub mod batch;
+pub mod features;
 pub mod gumbel;
 pub mod rollout;
 
 pub use batch::BatchSim;
+pub use features::{
+    feature_bytes, feature_dim, features, scalar_bytes, ActionContext, GRID_CHANNELS, SCALAR_DIM,
+};
 pub use gumbel::{gumbel_action, Evaluator, GumbelConfig, GumbelResult, HeuristicEvaluator};
 pub use rollout::{
     best_candidate, evaluate_action_candidates, evaluate_tile_candidates, rollout_action_sequence,
@@ -648,10 +652,12 @@ mod tests {
             c_puct: 1.5,
             max_depth: 8,
         };
+        let context = ActionContext::default();
         let mut first_eval = HeuristicEvaluator::new(&board);
-        let first = gumbel_action(board.clone(), &state, 0, &config, &mut first_eval).unwrap();
+        let first =
+            gumbel_action(board.clone(), &state, context, &config, &mut first_eval).unwrap();
         let mut second_eval = HeuristicEvaluator::new(&board);
-        let second = gumbel_action(board, &state, 0, &config, &mut second_eval).unwrap();
+        let second = gumbel_action(board, &state, context, &config, &mut second_eval).unwrap();
         assert_eq!(first.action, second.action);
         assert_eq!(first.visits, second.visits);
         assert_eq!(first.simulations, 8);

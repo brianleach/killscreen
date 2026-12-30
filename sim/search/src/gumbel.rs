@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use killscreen_sim_core::{Action, Board, Event, Sim, State};
 
+use crate::features::ActionContext;
+
 /// Evaluator for a non-terminal state. Returns priors over requested actions 0..=4 and a
 /// value in [-1, 1] from Pac-Man's point of view.
 pub trait Evaluator {
-    fn evaluate(&mut self, sim: &Sim, last_action: u8) -> ([f32; 5], f32);
+    fn evaluate(&mut self, sim: &Sim, context: ActionContext) -> Result<([f32; 5], f32), String>;
 }
 
 #[derive(Clone, Debug)]
@@ -85,7 +87,7 @@ impl HeuristicEvaluator {
 }
 
 impl Evaluator for HeuristicEvaluator {
-    fn evaluate(&mut self, sim: &Sim, _last_action: u8) -> ([f32; 5], f32) {
+    fn evaluate(&mut self, sim: &Sim, _context: ActionContext) -> Result<([f32; 5], f32), String> {
         let state = &sim.state;
         let progress = if self.total_dots == 0 {
             0.0
@@ -103,13 +105,13 @@ impl Evaluator for HeuristicEvaluator {
         }
         let safety = (nearest / 160.0).clamp(0.0, 1.0);
         let value = (0.55 * progress + 0.35 * safety - 0.1).clamp(-1.0, 1.0);
-        ([0.2; 5], value)
+        Ok(([0.2; 5], value))
     }
 }
 
 struct Node {
     sim: Sim,
-    last_action: u8,
+    context: ActionContext,
     prior: [f32; 5],
     value: f32,
     visits: u32,
@@ -119,10 +121,10 @@ struct Node {
 }
 
 impl Node {
-    fn new(sim: Sim, last_action: u8, prior: [f32; 5], value: f32) -> Self {
+    fn new(sim: Sim, context: ActionContext, prior: [f32; 5], value: f32) -> Self {
         Self {
             sim,
-            last_action,
+            context,
             prior,
             value,
             visits: 0,
@@ -204,14 +206,24 @@ fn get_or_create_child<'a>(
     let result = child_sim.step(action, action_frames);
     if let Some(value) = step_terminal(&result) {
         // Terminal transitions are stored as a leaf with the terminal value.
-        let mut leaf = Node::new(child_sim, played, [0.2; 5], value);
+        let context = ActionContext {
+            requested,
+            played,
+            sticky_override: requested != played,
+        };
+        let mut leaf = Node::new(child_sim, context, [0.2; 5], value);
         leaf.visits = 1;
         node.children.push((requested, played, Box::new(leaf)));
         let index = node.children.len() - 1;
         return Ok(&mut node.children[index].2);
     }
-    let (prior, value) = evaluator.evaluate(&child_sim, played);
-    let mut leaf = Node::new(child_sim, played, prior, value);
+    let context = ActionContext {
+        requested,
+        played,
+        sticky_override: requested != played,
+    };
+    let (prior, value) = evaluator.evaluate(&child_sim, context)?;
+    let mut leaf = Node::new(child_sim, context, prior, value);
     leaf.visits = 1;
     node.children.push((requested, played, Box::new(leaf)));
     let index = node.children.len() - 1;
@@ -239,7 +251,7 @@ fn simulate(
         } else {
             current.puct_action(config.c_puct) as u8
         };
-        let played = played_action(requested, current.last_action, config.sticky_prob, rng);
+        let played = played_action(requested, current.context.played, config.sticky_prob, rng);
         let was_existing = current
             .children
             .iter()
@@ -289,7 +301,7 @@ fn simulate(
 pub fn gumbel_action(
     board: Arc<Board>,
     state: &State,
-    last_action: u8,
+    context: ActionContext,
     config: &GumbelConfig,
     evaluator: &mut dyn Evaluator,
 ) -> Result<GumbelResult, String> {
@@ -302,8 +314,8 @@ pub fn gumbel_action(
         });
     }
     let sim = Sim::from_shared(board, state.clone())?;
-    let (prior, value) = evaluator.evaluate(&sim, last_action);
-    let mut root = Node::new(sim, last_action, prior, value);
+    let (prior, value) = evaluator.evaluate(&sim, context)?;
+    let mut root = Node::new(sim, context, prior, value);
     let mut rng = Rng(config.seed.max(1));
     let gumbel: [f32; 5] = std::array::from_fn(|_| rng.gumbel());
     let mut remaining: Vec<usize> = (0..5).collect();
@@ -321,11 +333,13 @@ pub fn gumbel_action(
         if remaining.len() == 1 {
             break;
         }
+        let max_visits = root.action_visits.iter().copied().max().unwrap_or(0) as f32;
         remaining.sort_by(|&a, &b| {
             let score = |action: usize| {
                 let logit = root.prior[action].max(1e-6).ln();
                 let q = root.action_value(action);
-                gumbel[action] + logit + q
+                let sigma = (50.0 + max_visits) * q;
+                gumbel[action] + logit + sigma
             };
             score(b)
                 .partial_cmp(&score(a))
