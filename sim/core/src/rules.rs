@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::board::{Board, Tile};
 use crate::level::LevelParams;
 use crate::state::{
@@ -8,7 +10,7 @@ use crate::state::{
 /// Clean-room rules engine. A state is plain data, so cloning a `Sim` is a save state.
 #[derive(Clone, Debug)]
 pub struct Sim {
-    pub board: Board,
+    pub board: Arc<Board>,
     pub params: LevelParams,
     pub state: State,
     // Transient per-frame context used by the slot-ordered ghost phase.
@@ -405,6 +407,14 @@ impl Sim {
         display_level: u8,
         start: StartState,
     ) -> Result<Self, String> {
+        Self::new_with_shared(Arc::new(board), display_level, start)
+    }
+
+    fn new_with_shared(
+        board: Arc<Board>,
+        display_level: u8,
+        start: StartState,
+    ) -> Result<Self, String> {
         if board.tiles.len() != board.width as usize * board.height as usize {
             return Err("board tiles length does not match width * height".into());
         }
@@ -625,6 +635,10 @@ impl Sim {
     }
 
     pub fn from_state(board: Board, state: State) -> Result<Self, String> {
+        Self::from_shared(Arc::new(board), state)
+    }
+
+    pub fn from_shared(board: Arc<Board>, state: State) -> Result<Self, String> {
         if board.tiles.len() != board.width as usize * board.height as usize {
             return Err("board tiles length does not match width * height".into());
         }
@@ -2835,7 +2849,7 @@ impl Sim {
                         if let Some(tiles) = self.board.kill_screen_tiles.clone() {
                             if tiles.len() == self.board.width as usize * self.board.height as usize
                             {
-                                self.board.tiles = tiles;
+                                Arc::make_mut(&mut self.board).tiles = tiles;
                             }
                         }
                     }
@@ -4492,7 +4506,7 @@ mod tests {
         assert_eq!(sim.state.ghosts[0].planned_dir, Some(Direction::Up));
         assert_eq!(sim.state.ghosts[0].normal_pattern, 0xffff_ffff);
 
-        sim.board.tile_x_offset = -2;
+        Arc::make_mut(&mut sim.board).tile_x_offset = -2;
         let g = &mut sim.state.ghosts[0];
         g.x = 13;
         g.y = 44;
@@ -4531,9 +4545,10 @@ mod tests {
         assert_eq!(tile, (30, 5));
 
         let mut real_width = Sim::new(floor_board(28, 31), 21).unwrap();
-        real_width.board.tile_x_offset = -2;
-        real_width.board.tile_y_offset = -1;
-        real_width.board.tunnel = Some(crate::board::Tunnel {
+        let board = Arc::make_mut(&mut real_width.board);
+        board.tile_x_offset = -2;
+        board.tile_y_offset = -1;
+        board.tunnel = Some(crate::board::Tunnel {
             row: 14,
             left_col: 0,
             right_col: 27,

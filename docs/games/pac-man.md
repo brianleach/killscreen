@@ -774,6 +774,9 @@ any search rewrite.
 The ablation views (`maze_turns_actions_history_buffer_mame`, `..._zero`), grid view
 (`..._grid`), `--env-obs-mode` evaluation override, residual and hybrid encoders, and the
 pretrain options `--buffer-ablation`, `--feature-kind` and `--encoder` are in the codebase for
-future experiments. Pac-Man training remains paused.
+future experiments. The retrained live-MAME fallback checkpoint is kept as the canonical
+deployment prior at runtime `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection
+clears, 0.70 lives). Search-free training remains paused while the L21+ learned-prior plus
+Gumbel search prototype is developed; see [Headless simulator](../simulator.md).
 
 Plain-language definitions are in [Glossary](../glossary.md).
