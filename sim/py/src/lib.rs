@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use killscreen_sim_core::{Action, Board, Sim, StartState, State};
 use killscreen_sim_search::{
-    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, plan,
-    rollout_action_sequence, rollout_tile_path, CandidateScore, RolloutConfig, SearchConfig,
+    best_candidate, evaluate_action_candidates, evaluate_tile_candidates, gumbel_action, plan,
+    rollout_action_sequence, rollout_tile_path, BatchSim, CandidateScore, GumbelConfig,
+    HeuristicEvaluator, RolloutConfig, SearchConfig,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -224,6 +227,109 @@ impl PySim {
         );
         outcome_to_py(py, &outcome)
     }
+
+    /// Run the heuristic Gumbel search prototype from this sim's current state.
+    #[pyo3(signature = (last_action, sims=16, action_frames=4, sticky_prob=0.25, seed=1, c_puct=1.5, max_depth=24))]
+    fn gumbel_action(
+        &self,
+        py: Python<'_>,
+        last_action: u8,
+        sims: usize,
+        action_frames: u8,
+        sticky_prob: f64,
+        seed: u64,
+        c_puct: f32,
+        max_depth: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let config = GumbelConfig {
+            sims,
+            action_frames,
+            sticky_prob,
+            seed,
+            c_puct,
+            max_depth,
+        };
+        let result = py
+            .detach(|| {
+                let mut evaluator = HeuristicEvaluator::new(&self.inner.board);
+                gumbel_action(
+                    self.inner.board.clone(),
+                    &self.inner.state,
+                    last_action,
+                    &config,
+                    &mut evaluator,
+                )
+            })
+            .map_err(value_error)?;
+        let value = serde_json::json!({
+            "action": result.action,
+            "visits": result.visits,
+            "mean_values": result.mean_values,
+            "simulations": result.simulations,
+        });
+        json_to_py(py, &value)
+    }
+}
+
+/// Batched simulator over one shared board.
+#[pyclass]
+struct PyBatchSim {
+    inner: BatchSim,
+}
+
+#[pymethods]
+impl PyBatchSim {
+    #[new]
+    fn new(board_json: &str, level: u8, count: usize) -> PyResult<Self> {
+        let board = Arc::new(Board::from_json(board_json).map_err(value_error)?);
+        let inner = BatchSim::new_copies(board, level, count).map_err(value_error)?;
+        Ok(Self { inner })
+    }
+
+    fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    fn step_batch(&mut self, actions: Vec<u8>, frames: u8) -> PyResult<Vec<u8>> {
+        let results = self
+            .inner
+            .step_batch(&actions, frames)
+            .map_err(value_error)?;
+        Ok(results.iter().map(|r| u8::from(r.done)).collect())
+    }
+
+    fn lives(&self) -> Vec<u8> {
+        self.inner.sims.iter().map(|sim| sim.state.lives).collect()
+    }
+
+    /// Time `steps` parallel batch steps with pseudo-random actions, returning seconds.
+    fn bench_steps(
+        &mut self,
+        py: Python<'_>,
+        steps: usize,
+        frames: u8,
+        seed: u64,
+    ) -> PyResult<f64> {
+        py.detach(|| {
+            let began = std::time::Instant::now();
+            let n = self.inner.len();
+            let mut state = seed.max(1);
+            for _ in 0..steps {
+                let mut actions = Vec::with_capacity(n);
+                for _ in 0..n {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    actions.push((state % 5) as u8);
+                }
+                self.inner.reset_done();
+                self.inner
+                    .step_batch(&actions, frames)
+                    .map_err(value_error)?;
+            }
+            Ok(began.elapsed().as_secs_f64())
+        })
+    }
 }
 
 /// Standalone rollout/search engine that holds a board and evaluates candidates from state JSON.
@@ -309,5 +415,6 @@ impl PyRolloutEngine {
 fn killscreen_sim(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySim>()?;
     module.add_class::<PyRolloutEngine>()?;
+    module.add_class::<PyBatchSim>()?;
     Ok(())
 }

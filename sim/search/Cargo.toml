@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 killscreen-sim-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
+rayon = "1.12"

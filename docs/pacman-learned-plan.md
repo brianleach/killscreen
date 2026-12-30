@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: paused after the December 29 planner-guided learned runs and post-pause cheap gates. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Full-game chain, near-zero-death play, and live MAME validation remain open. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths.
+Status: search-free Pac-Man training is paused; the L21+ learned-prior plus Gumbel search prototype has started. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths. The canonical live-MAME deployment view is now the MAME-fallback view, with the retrained fallback checkpoint `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection clears, 0.70 lives). The Rust search prototype shares the board, has a parallel batch path, and a heuristic Gumbel search benchmark; the learned prior/value hookup is next.
 
 ## Goal
 
@@ -291,10 +291,18 @@ old 150-value view.
   beat scratch MLP/residual (9/20 versus 0/20 and 2/20), but fine-tuned vector MLP beat
   fine-tuned hybrid (17/20 and 0.95 lives versus 16/20 and 1.15). The cheap gate for pushing
   a spatial model is not met; do not start a search rewrite on this evidence.
-- **Next if reopened:** get the missing MAME fields or accept a retrained fallback policy;
-  try a much larger spatial dataset or a better spatial architecture only with a clear gate;
-  otherwise go straight to a small, benchmarked L21+ learned policy/value plus Gumbel search
-  prototype and report the `0-sim` curve separately.
+- **Next if reopened:** use the retrained MAME-fallback checkpoint as the canonical
+  live-MAME deployment prior (91/100 selection clears, 0.70 lives) instead of chasing the
+  missing RAM fields now. Try a much larger spatial dataset or a better spatial architecture
+  only with a clear gate; otherwise continue the small, benchmarked L21+ learned policy/value
+  plus Gumbel search prototype and report the `0-sim` curve separately.
+- **Search prototype (December 30, 2026):** `sim/core` now shares `Arc<Board>` across search
+  nodes; `sim/search` has a rayon `BatchSim` and a Gumbel/sequential-halving search with
+  explicit sticky chance branches and an `Evaluator` trait. Release benchmark on level 21:
+  1.12M to 1.38M simulator steps/s across 1 to 256 batch copies; heuristic Gumbel prototype
+  about 0.01 to 0.03 ms per decision at 8 to 32 simulations. The heuristic evaluator is a
+  placeholder. Next is connecting the learned prior and a survival/progress value head, then
+  applying the gate at 32 to 64 simulations on fresh L21 seeds.
 
 ### Stop rules
 

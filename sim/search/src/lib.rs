@@ -1,8 +1,12 @@
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
+pub mod batch;
+pub mod gumbel;
 pub mod rollout;
 
+pub use batch::BatchSim;
+pub use gumbel::{gumbel_action, Evaluator, GumbelConfig, GumbelResult, HeuristicEvaluator};
 pub use rollout::{
     best_candidate, evaluate_action_candidates, evaluate_tile_candidates, rollout_action_sequence,
     rollout_tile_path, CandidateScore, RolloutConfig, RolloutOutcome,
@@ -631,5 +635,36 @@ mod tests {
         frightened.ghosts[0].frightened = true;
         let edible = score_state(&board, &frightened, &distances, true);
         assert!(edible > dangerous);
+    }
+    #[test]
+    fn gumbel_prototype_is_deterministic_and_respects_sims() {
+        let board = std::sync::Arc::new(synthetic_board());
+        let state = synthetic_state(&board);
+        let config = GumbelConfig {
+            sims: 8,
+            action_frames: 4,
+            sticky_prob: 0.25,
+            seed: 7,
+            c_puct: 1.5,
+            max_depth: 8,
+        };
+        let mut first_eval = HeuristicEvaluator::new(&board);
+        let first = gumbel_action(board.clone(), &state, 0, &config, &mut first_eval).unwrap();
+        let mut second_eval = HeuristicEvaluator::new(&board);
+        let second = gumbel_action(board, &state, 0, &config, &mut second_eval).unwrap();
+        assert_eq!(first.action, second.action);
+        assert_eq!(first.visits, second.visits);
+        assert_eq!(first.simulations, 8);
+        assert!(first.action <= 4);
+    }
+
+    #[test]
+    fn batch_sim_steps_all_copies_on_one_board() {
+        let board = std::sync::Arc::new(synthetic_board());
+        let mut batch = BatchSim::new_copies(board, 1, 4).unwrap();
+        let results = batch.step_batch(&[3, 3, 3, 3], 4).unwrap();
+        assert_eq!(results.len(), 4);
+        batch.reset_done();
+        assert!(batch.sims.iter().all(|sim| sim.state.lives > 0));
     }
 }

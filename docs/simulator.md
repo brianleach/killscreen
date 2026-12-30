@@ -335,6 +335,34 @@ PYTHONPATH=src .venv/bin/python scripts/train_sim_ppo.py \
   --num-envs 4 --total-timesteps 500000 --out-dir runs/sim_l1_20
 ```
 
+## Search prototype and batch throughput
+
+The simulator core now stores its immutable `Board` behind an `Arc`, so search nodes clone only
+the state. `sim/search/src/batch.rs` adds a rayon-parallel `BatchSim` over one shared board,
+and `sim/py` exposes `PyBatchSim` for Python benchmarks and future batched rollouts. The
+`sim/py` binding releases the GIL around the Rust work.
+
+`sim/search/src/gumbel.rs` contains the first L21+ search prototype: root sequential halving
+with Gumbel noise, PUCT below the root, explicit sticky-action chance branches (requested
+action versus the previous played action), and an `Evaluator` trait returning five priors and
+a value. `PySim.gumbel_action(...)` currently uses a simple built-in heuristic evaluator as a
+placeholder; the learned buffer policy and a survival/progress value head are not wired into
+the search yet. No route files or early-turn heuristics are used by this search.
+
+Release-build microbenchmark on the local machine, level 21, four frames per step, from
+`scripts/bench_sim_search.py`:
+
+- `PyBatchSim` throughput: 1.12M simulator steps/s at one copy, 1.21M at 64 copies and 1.38M
+  at 256 copies. The parallel batch path is limited by the board-sharing and per-sim state,
+  not by the Python loop.
+- Heuristic Gumbel prototype: about 0.01 ms per decision at 8 or 16 simulations and about
+  0.03 ms at 32 simulations in this shallow microbenchmark. This measures search mechanics
+  only, not the learned evaluator cost.
+
+The next step is to connect a learned prior/value evaluator to the search and add the
+survival/progress value head; the cheap gates before that are documented in the learned-agent
+plan.
+
 ## Validation
 
 `sim/validation/validate.py` replays recorded routes, frame traces and step
