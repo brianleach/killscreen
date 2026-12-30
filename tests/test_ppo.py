@@ -10,7 +10,9 @@ torch = pytest.importorskip("torch")
 
 from killscreen.ppo import (  # noqa: E402
     ActorCritic,
+    HybridActorCritic,
     PPOConfig,
+    ResidualActorCritic,
     compute_gae,
     greedy_action,
     join_checkpoints,
@@ -63,6 +65,40 @@ def test_actor_critic_shapes_all_obs_modes():
         assert logprob.shape == (2,)
         assert entropy.shape == (2,)
         assert value.shape == (2,)
+
+
+def test_residual_and_hybrid_encoders_round_trip(tmp_path):
+    space = gym.spaces.Box(-np.inf, np.inf, shape=(3772,), dtype=np.float32)
+    obs = torch.rand(2, 3772)
+    vector_space = gym.spaces.Box(-np.inf, np.inf, shape=(300,), dtype=np.float32)
+    residual = ResidualActorCritic(vector_space, 5)
+    _, _, _, value = residual.get_action_and_value(
+        torch.rand(2, 300), torch.zeros(2, dtype=torch.long)
+    )
+    assert value.shape == (2,)
+    hybrid = HybridActorCritic(space, 5, vector_dim=300, spatial_shape=(4, 31, 28))
+    _, _, _, value = hybrid.get_action_and_value(obs, torch.zeros(2, dtype=torch.long))
+    assert value.shape == (2,)
+    meta = {
+        "game": "pacman",
+        "obs_mode": "maze_turns_actions_history_buffer_grid",
+        "encoder": "hybrid",
+        "frame_skip": 4,
+        "until_ready": False,
+        "stack_frames": 4,
+        "obs_size": [84, 84],
+        "downscale": "area",
+        "obs_shape": [3772],
+        "ram_dim": 0,
+        "n_actions": 5,
+        "vector_dim": 300,
+        "spatial_shape": [4, 31, 28],
+    }
+    path = tmp_path / "hybrid.pt"
+    save_checkpoint(str(path), hybrid, PPOConfig(), meta=meta)
+    loaded, loaded_meta = load_checkpoint(str(path))
+    assert isinstance(loaded, HybridActorCritic)
+    assert loaded_meta["encoder"] == "hybrid"
 
 
 def test_checkpoint_round_trip_and_greedy_action(tmp_path):

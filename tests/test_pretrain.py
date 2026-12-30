@@ -124,6 +124,20 @@ def test_buffer_level_view_is_derived_from_saved_buffer_rows(tmp_path):
     assert np.array_equal(view[:, :300], base)
     assert view[0, 300] == 1.0 and view[0, 321] == 1.0
     assert view[1, 320] == 1.0 and view[1, 321] == pytest.approx(121 / 244)
+    ablated = pretrain.load_game_rows(
+        folder,
+        game,
+        gamma=0.5,
+        rivet_screen=False,
+        elevator_screen=False,
+        conveyor_screen=False,
+        jr_screen=None,
+        barrel_view="dkong",
+        frogger_view="frogger",
+        buffer_ablation="zero",
+    )
+    assert ablated["maze_turns_actions_history_buffer_zero"].shape == (2, 300)
+    assert np.all(ablated["maze_turns_actions_history_buffer_zero"][:, 150:155] == 0.0)
 
 
 def test_explicit_live_and_level_masks_override_state_columns(tmp_path):

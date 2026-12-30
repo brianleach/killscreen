@@ -117,6 +117,149 @@ class ActorCritic(nn.Module):
         return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
 
 
+class _ResidualBlock(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.fc1 = nn.Linear(width, width)
+        self.norm1 = nn.LayerNorm(width)
+        self.fc2 = nn.Linear(width, width)
+        self.norm2 = nn.LayerNorm(width)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        y = torch.relu(self.norm1(self.fc1(x)))
+        y = self.norm2(self.fc2(y))
+        return torch.relu(x + y)
+
+
+class _ResidualEncoder(nn.Module):
+    def __init__(
+        self,
+        obs_space: gym.Space,
+        features_dim: int = 512,
+        width: int = 384,
+        blocks: int = 2,
+    ) -> None:
+        super().__init__()
+        if len(obs_space.shape or ()) != 1:
+            raise ValueError("the residual encoder needs a flat vector observation")
+        self.input = nn.Linear(obs_space.shape[0], width)
+        self.input_norm = nn.LayerNorm(width)
+        self.blocks = nn.ModuleList([_ResidualBlock(width) for _ in range(blocks)])
+        self.output = nn.Linear(width, features_dim)
+
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        x = torch.relu(self.input_norm(self.input(obs)))
+        for block in self.blocks:
+            x = block(x)
+        return self.output(x)
+
+
+class ResidualActorCritic(nn.Module):
+    """Separate residual-MLP actor and critic, for testing capacity on vector views."""
+
+    def __init__(self, obs_space: gym.Space, n_actions: int) -> None:
+        super().__init__()
+        self.actor = nn.Sequential(_ResidualEncoder(obs_space), nn.Linear(512, n_actions))
+        self.critic = nn.Sequential(_ResidualEncoder(obs_space), nn.Linear(512, 1))
+        for module in self.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.orthogonal_(module.weight, gain=np.sqrt(2))
+                nn.init.constant_(module.bias, 0.0)
+        nn.init.orthogonal_(self.actor[-1].weight, gain=0.01)
+        nn.init.orthogonal_(self.critic[-1].weight, gain=1.0)
+
+    def get_value(self, obs: Any) -> torch.Tensor:
+        return self.critic(obs).squeeze(-1)
+
+    def get_action_and_value(
+        self, obs: Any, action: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        logits = self.actor(obs)
+        dist = Categorical(logits=logits)
+        if action is None:
+            action = dist.sample()
+        return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
+
+
+class _HybridEncoder(nn.Module):
+    def __init__(
+        self,
+        obs_space: gym.Space,
+        features_dim: int = 512,
+        vector_dim: int = 300,
+        spatial_shape: tuple[int, int, int] = (4, 31, 28),
+    ) -> None:
+        super().__init__()
+        self.vector_dim = int(vector_dim)
+        self.spatial_shape = tuple(int(v) for v in spatial_shape)
+        channels, height, width = self.spatial_shape
+        self.spatial = nn.Sequential(
+            nn.Conv2d(channels, 24, 3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(24, 32, 3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(32, 32, 3, stride=2, padding=1),
+            nn.ReLU(),
+            nn.Flatten(),
+        )
+        with torch.no_grad():
+            spatial_out = self.spatial(torch.zeros(1, channels, height, width)).shape[1]
+        self.spatial_fc = nn.Sequential(nn.Linear(spatial_out, 256), nn.ReLU())
+        self.vector_fc = nn.Sequential(
+            nn.Linear(self.vector_dim, 256),
+            nn.ReLU(),
+            nn.Linear(256, features_dim),
+            nn.ReLU(),
+        )
+        self.fc = nn.Sequential(nn.Linear(256 + features_dim, features_dim), nn.ReLU())
+
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        vector = obs[:, : self.vector_dim]
+        spatial = obs[:, self.vector_dim :].reshape(-1, *self.spatial_shape)
+        return self.fc(
+            torch.cat([self.spatial_fc(self.spatial(spatial)), self.vector_fc(vector)], dim=1)
+        )
+
+
+class HybridActorCritic(nn.Module):
+    """Actor and critic over the 300-value vector plus a 4x31x28 spatial grid."""
+
+    def __init__(
+        self,
+        obs_space: gym.Space,
+        n_actions: int,
+        vector_dim: int = 300,
+        spatial_shape: tuple[int, int, int] = (4, 31, 28),
+    ) -> None:
+        super().__init__()
+        self.actor = nn.Sequential(
+            _HybridEncoder(obs_space, 512, vector_dim, spatial_shape),
+            nn.Linear(512, n_actions),
+        )
+        self.critic = nn.Sequential(
+            _HybridEncoder(obs_space, 512, vector_dim, spatial_shape),
+            nn.Linear(512, 1),
+        )
+        for module in self.modules():
+            if isinstance(module, (nn.Conv2d, nn.Linear)):
+                nn.init.orthogonal_(module.weight, gain=np.sqrt(2))
+                nn.init.constant_(module.bias, 0.0)
+        nn.init.orthogonal_(self.actor[-1].weight, gain=0.01)
+        nn.init.orthogonal_(self.critic[-1].weight, gain=1.0)
+
+    def get_value(self, obs: Any) -> torch.Tensor:
+        return self.critic(obs).squeeze(-1)
+
+    def get_action_and_value(
+        self, obs: Any, action: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        logits = self.actor(obs)
+        dist = Categorical(logits=logits)
+        if action is None:
+            action = dist.sample()
+        return action, dist.log_prob(action), dist.entropy(), self.critic(obs).squeeze(-1)
+
+
 def auto_device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -518,15 +661,25 @@ def save_checkpoint(
 
 def load_checkpoint(
     path: str, device: str = "cpu"
-) -> tuple[ActorCritic | NetsByTurn, dict[str, Any]]:
+) -> tuple[ActorCritic | ResidualActorCritic | NetsByTurn, dict[str, Any]]:
     ckpt = torch.load(path, map_location=device, weights_only=True)
     meta = ckpt.get("meta", {})
     # Checkpoints from before this setting were trained on nearest-pixel frames.
     meta.setdefault("downscale", "nearest")
     # And those from before this one were trained on steps of a fixed length.
     meta.setdefault("until_ready", False)
+    encoder = meta.get("encoder", "mlp")
     if isinstance(meta["obs_shape"], dict):
         model = NetsByTurn(meta["obs_shape"], meta["n_actions"]).to(device)
+    elif encoder == "residual":
+        model = ResidualActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
+    elif encoder == "hybrid":
+        model = HybridActorCritic(
+            _space_from_meta(meta),
+            meta["n_actions"],
+            vector_dim=int(meta["vector_dim"]),
+            spatial_shape=tuple(int(v) for v in meta["spatial_shape"]),
+        ).to(device)
     else:
         model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
     model.load_state_dict(ckpt["model_state_dict"])

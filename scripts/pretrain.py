@@ -51,9 +51,18 @@ from killscreen.features import (
     widens_to,
 )
 from killscreen.frogger_ahead import FROGGER_VIEWS
+from killscreen.pacman_turns_buffer import (
+    ABLATION_MODES,
+    ablate_action_hidden_rows,
+    grid_feature_count,
+    grid_shape,
+    turns_actions_history_buffer_feature_count,
+)
 from killscreen.ppo import (
     ActorCritic,
+    HybridActorCritic,
     PPOConfig,
+    ResidualActorCritic,
     _space_from_meta,
     auto_device,
     load_checkpoint,
@@ -234,6 +243,7 @@ def load_game_rows(
     elevator_screen: bool,
     conveyor_screen: bool,
     jr_screen: str | None,
+    buffer_ablation: str | None = None,
 ) -> dict[str, np.ndarray]:
     rows = {p.stem: np.load(p, mmap_mode="r") for p in folder.glob("*.npy")}
     keys = rows["keys"].tolist()
@@ -262,6 +272,20 @@ def load_game_rows(
             extra[at, np.clip(levels[at], 0, 20)] = 1.0
             extra[at, 21] = np.clip(dots[at], 0, 244) / 244.0
         rows["maze_turns_actions_history_buffer_level"] = np.concatenate([base, extra], axis=1)
+    if (
+        "maze_turns_actions_history_buffer" not in rows
+        and "maze_turns_actions_history_buffer_grid" in rows
+    ):
+        width = turns_actions_history_buffer_feature_count(game)
+        rows["maze_turns_actions_history_buffer"] = np.asarray(
+            rows["maze_turns_actions_history_buffer_grid"]
+        )[:, :width]
+    if buffer_ablation is not None and "maze_turns_actions_history_buffer" in rows:
+        key = f"maze_turns_actions_history_buffer_{buffer_ablation}"
+        if key not in rows:
+            rows[key] = ablate_action_hidden_rows(
+                rows["maze_turns_actions_history_buffer"], game, buffer_ablation
+            )
     rows.setdefault("scores", np.full((len(level), len(game.actions)), np.nan, np.float32))
     rows["whole"] = np.full(len(level), "learn" not in rows)
     rows.setdefault("learn", np.ones(len(level), dtype=bool))
@@ -631,6 +655,21 @@ def main() -> None:
         default="frogger",
         help="Frogger: view to train on",
     )
+    parser.add_argument(
+        "--buffer-ablation",
+        choices=ABLATION_MODES,
+        help="derive an ablated 300-value buffer view with the MAME-missing fields removed",
+    )
+    parser.add_argument(
+        "--feature-kind",
+        help="observation key to train on when several are present or derived",
+    )
+    parser.add_argument(
+        "--encoder",
+        choices=("mlp", "residual", "hybrid"),
+        default="mlp",
+        help="vector-view encoder: two-layer MLP, residual MLP or vector plus spatial grid",
+    )
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     if not 0.0 <= args.hard_share <= 1.0:
@@ -661,6 +700,7 @@ def main() -> None:
             elevator_screen=args.elevator_screen,
             conveyor_screen=args.conveyor_screen,
             jr_screen=args.jr_screen,
+            buffer_ablation=args.buffer_ablation,
         )
         for f in folders
     ]
@@ -676,6 +716,9 @@ def main() -> None:
     kinds = (
         "maze_turns_fake",
         "maze_turns_plus",
+        "maze_turns_actions_history_buffer_grid",
+        "maze_turns_actions_history_buffer_mame",
+        "maze_turns_actions_history_buffer_zero",
         "maze_turns_actions_history_buffer_level",
         "maze_turns_actions_history_buffer",
         "maze_turns_actions_history",
@@ -688,11 +731,18 @@ def main() -> None:
         *FROGGER_VIEWS,
         "qbert",
     )
-    feature_kind = next((k for k in kinds if k in games[0]), None)
-    if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
-        raise SystemExit(
-            f"examples mix {feature_kind}-view games and frame games: train on one kind"
-        )
+    if args.feature_kind is not None:
+        feature_kind = args.feature_kind
+        if feature_kind not in kinds:
+            raise SystemExit(f"unknown --feature-kind {feature_kind!r}")
+        if any(feature_kind not in g for g in games):
+            raise SystemExit(f"not every example has {feature_kind}")
+    else:
+        feature_kind = next((k for k in kinds if k in games[0]), None)
+        if any(next((k for k in kinds if k in g), None) != feature_kind for g in games):
+            raise SystemExit(
+                f"examples mix {feature_kind}-view games and frame games: train on one kind"
+            )
     copies = feature_kind in (*screens, *BARREL_VIEWS)
     columns = ("actions", "scores", "returns", "live", "level", "learn", "whole")
     weighted = "weight" in games[0]
@@ -711,6 +761,7 @@ def main() -> None:
     meta = {
         "game": args.game,
         "obs_mode": feature_kind or "pixels+ram",
+        "encoder": args.encoder,
         **view_timing(feature_kind or "pixels+ram"),
         "stack_frames": STACK,
         "obs_size": [84, 84] if feature_kind else list(data["frames"].shape[1:]),
@@ -721,7 +772,22 @@ def main() -> None:
     meta["obs_shape"] = (
         [data[feature_kind].shape[1]] if feature_kind else [STACK, *meta["obs_size"]]
     )
-    model = ActorCritic(_space_from_meta(meta), meta["n_actions"]).to(device)
+    if args.encoder == "hybrid":
+        if feature_kind != "maze_turns_actions_history_buffer_grid":
+            raise SystemExit("--encoder hybrid needs maze_turns_actions_history_buffer_grid rows")
+        spatial_shape = list(grid_shape(game))
+        vector_dim = int(data[feature_kind].shape[1]) - grid_feature_count(game)
+        meta["vector_dim"] = vector_dim
+        meta["spatial_shape"] = spatial_shape
+        model = HybridActorCritic(
+            _space_from_meta(meta),
+            meta["n_actions"],
+            vector_dim=vector_dim,
+            spatial_shape=tuple(spatial_shape),
+        ).to(device)
+    else:
+        model_class = ResidualActorCritic if args.encoder == "residual" else ActorCritic
+        model = model_class(_space_from_meta(meta), meta["n_actions"]).to(device)
     if args.resume:
         start, start_meta = load_checkpoint(str(args.resume), device=device)
         weights = start.state_dict()
@@ -745,6 +811,11 @@ def main() -> None:
         for key in ("obs_mode", "obs_shape", "downscale", "frame_skip", "until_ready"):
             if start_meta[key] != meta[key]:
                 raise SystemExit(f"checkpoint has {key}={start_meta[key]}, examples {meta[key]}")
+        if start_meta.get("encoder", "mlp") != meta["encoder"]:
+            raise SystemExit(
+                f"checkpoint has encoder={start_meta.get('encoder', 'mlp')}, "
+                f"examples {meta['encoder']}"
+            )
         model.load_state_dict(weights)
     base_model = None
     if args.kl_coef > 0:

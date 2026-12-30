@@ -732,4 +732,48 @@ spatial board-map network with separate levels 1-20 and 21+ nets and more teache
 learned policy and value network guiding a small Rust search (AlphaZero/MuZero style), which
 is search plus learning rather than a search-free learned policy.
 
+**Post-pause cheap gates (December 29, 2026).** We ran the cheap falsification tests before
+any search rewrite.
+
+1. **MAME-missing fields.** The selected checkpoint uses `pacman_desired`,
+   `pacman_corner_from` and `pacman_pause_frames`, which `games/pacman.toml` does not read.
+   On the same 100 selection seeds:
+   - original view: 98/100 clears, 63 zero-death, 0.52 lives lost;
+   - live-MAME fallback view (desired replaced by played action, pause and corner zero):
+     55/100, 23 zero-death, 1.86 lives;
+   - all three zeroed: 0/100, 0 zero-death, 3.00 lives.
+   Retraining on the live-MAME fallback view recovered to 91/100 clears, 58 zero-death and
+   0.70 lives; the zeroed retrain reached 18/20 clears and 0.75 lives on 20 selection seeds.
+   So these fields matter: dropping them costs about 7 clears and 0.18 lives even after
+   retraining. Live MAME validation needs RAM addresses for them, or must accept the lower
+   fallback score.
+
+2. **Death clustering.** The selected checkpoint and temp-0.5 checkpoint had strongly
+   correlated per-seed lives lost: Pearson 0.80 and Spearman 0.87 on selection 100, Pearson
+   0.88 and Spearman 0.96 on diagnostics 100. Zero-death overlaps were 60 of 63 and 72 of 75.
+   Baseline lives-lost counts were `{0: 63, 1: 24, 2: 11, 3: 2}` on selection and
+   `{0: 75, 1: 14, 2: 5, 3: 6}` on diagnostics. Failures are mostly hard seeds or shared
+   states, not independent policy-specific traps; the diagnostics failures also show real
+   seed-level overdispersion.
+
+3. **Residual MLP capacity.** On the original 1.34M buffer rows with 20k updates from scratch,
+   the residual MLP reached 16/20 selection clears, 14 zero-death and 0.75 lives, against
+   5/20 clears, 0 zero-death and 2.70 lives for the original MLP from scratch. Residual held-out
+   action loss was 0.4798 against 0.4918. It still trails the long-trained selected MLP
+   (19/20 clears, 0.45 lives on 20 seeds), so capacity helps optimization but is not a free win.
+
+4. **Spatial grid hybrid.** We recorded a matched 128-game teacher plus 128-game DAgger grid
+   dataset (225k rows) with four 31x28 planes (walls, dots, Pac-Man, ghosts) appended to the
+   300-value view. From scratch on 20 selection seeds: MLP 0/20 clears, residual 2/20, hybrid
+   9/20 with 2 zero-death and 2.05 lives. Fine-tuning 1000 updates from the selected checkpoint
+   gave 17/20 clears, 10 zero-death and 0.95 lives for the vector MLP, and 16/20 clears,
+   9 zero-death and 1.15 lives for the hybrid. The hybrid did not cut deaths and trained slowly
+   (about 75 minutes for 10k updates from scratch). The cheap gate is not passed; a spatial
+   grid alone does not fix the tail risk at this data and compute budget.
+
+The ablation views (`maze_turns_actions_history_buffer_mame`, `..._zero`), grid view
+(`..._grid`), `--env-obs-mode` evaluation override, residual and hybrid encoders, and the
+pretrain options `--buffer-ablation`, `--feature-kind` and `--encoder` are in the codebase for
+future experiments. Pac-Man training remains paused.
+
 Plain-language definitions are in [Glossary](../glossary.md).

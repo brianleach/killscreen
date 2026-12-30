@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: paused after the December 29 planner-guided learned runs. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Full-game chain, near-zero-death play, and live MAME validation remain open.
+Status: paused after the December 29 planner-guided learned runs and post-pause cheap gates. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Full-game chain, near-zero-death play, and live MAME validation remain open. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths.
 
 ## Goal
 
@@ -274,6 +274,27 @@ old 150-value view.
      learned-agent kill screen, but it is not a search-free learned policy.
 - Final-test seeds 800200-800299 were used once for the selected buffer checkpoint. Do not
   reuse them for selection. Do not claim a MAME result before live confirmation.
+
+### Post-pause gate results (December 29, 2026)
+
+- **MAME-missing fields matter.** Baseline selection was 98/100 clears and 0.52 lives.
+  The live-MAME fallback view scored 55/100 and 1.86 lives zero-shot; retraining on that view
+  recovered only to 91/100 and 0.70 lives. Zeroing the fields scored 0/100. Do not drop them
+  without RAM addresses or accepting the loss.
+- **Failures cluster by seed.** Selected and temp-0.5 checkpoints correlated strongly per
+  seed (Spearman 0.87 selection, 0.96 diagnostics). This is mostly shared hard states or
+  seeds, not independent policy-specific traps.
+- **Residual MLP helps from scratch, not enough.** Residual reached 16/20 selection clears
+  and 0.75 lives from scratch on the original buffer data, against 5/20 and 2.70 for the MLP,
+  but still trails the long-trained MLP (19/20 and 0.45 on 20 seeds).
+- **Simple spatial grid did not pass.** On a matched 225k-row grid dataset, scratch hybrid
+  beat scratch MLP/residual (9/20 versus 0/20 and 2/20), but fine-tuned vector MLP beat
+  fine-tuned hybrid (17/20 and 0.95 lives versus 16/20 and 1.15). The cheap gate for pushing
+  a spatial model is not met; do not start a search rewrite on this evidence.
+- **Next if reopened:** get the missing MAME fields or accept a retrained fallback policy;
+  try a much larger spatial dataset or a better spatial architecture only with a clear gate;
+  otherwise go straight to a small, benchmarked L21+ learned policy/value plus Gumbel search
+  prototype and report the `0-sim` curve separately.
 
 ### Stop rules
 
