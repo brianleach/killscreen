@@ -406,15 +406,17 @@ mod tests {
             }
         }
         let mut node = root();
-        let mut dead = Node::new(node.sim.clone(), node.context, [0.2; 5], -1.0);
-        dead.visits = 1;
-        dead.terminal = true;
-        node.children.push((0, 0, Box::new(dead)));
+        node.sim = Sim::new(synthetic_board(), 21).unwrap();
+        let (x, y) = (node.sim.state.pacman.x, node.sim.state.pacman.y);
+        let ghost = &mut node.sim.state.ghosts[0];
+        (ghost.x, ghost.y, ghost.in_house) = (x, y, false);
         let config = GumbelConfig {
             sticky_prob: 0.0,
             ..GumbelConfig::default()
         };
-        let value = simulate(&mut node, Some(0), &config, &mut Rng(1), &mut NoCalls);
-        assert_eq!(value, Ok(-1.0));
+        for _ in 0..2 {
+            let value = simulate(&mut node, Some(0), &config, &mut Rng(1), &mut NoCalls);
+            assert_eq!(value, Ok(-1.0));
+        }
     }
 }
