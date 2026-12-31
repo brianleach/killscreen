@@ -101,7 +101,7 @@ spray_x = { address = 0x181A, complement = 240 }
 spray_y = { address = 0x181B }
 # Bonus food shows while this is not 0, one down every 64 frames. It is worth 500 (ice cream,
 # stages 0 and 3), 1000 (coffee, 1 and 4) or 1500 (fries, 2 and 5) and one pepper, and lies at
-# (120, 80), (120, 112), (120, 112), (120, 32), (168, 64) and (120, 96) on stage 0-5.
+# one fixed place on each stage.
 food_timer = { address = 0xC4 }
 # 1 once it is taken, while its points show.
 food_taken = { address = 0x60 }
