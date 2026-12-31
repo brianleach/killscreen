@@ -395,7 +395,7 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
-- Best player (Dec 30, 2026): `checkpoints/dkong_level3_conv.pt`, six nets joined
+- Best player (Dec 30, 2026): `checkpoints/dkong_level3_conv.pt` (sha256 c9d72587...), six nets joined
   (`dkong_wide+dkong_levels+conveyors+elevators+rivets+later_rivets`: `dkong_barrels_best.pt`,
   `dkong_later_barrels_best.pt`, `dkong_nets/dkong_conveyors_l345.pt`, `dkong_nets/dkong_elevators_crossing.pt`,
   `dkong_rivets/rivets3_best.pt`, `dkong_rivets/dkong_later_rivets.pt`). Final test, run once on
@@ -1012,7 +1012,7 @@ Verified API details (0.289):
 
 ## Donkey Kong Jr. (level 3 cleared by five copied nets)
 
-- Best player (Dec 31, 2026): `checkpoints/dkongjr_level3_best.pt`,
+- Best player (Dec 31, 2026): `checkpoints/dkongjr_level3_best.pt` (sha256 29a5543e...),
   `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric`, joined from
   `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`, `dkongjr_springboard.pt`,
   `dkongjr_later_chains.pt` and `dkongjr_electric.pt`. Final test, run once on 668000-668099,

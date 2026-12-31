@@ -1,7 +1,7 @@
 # Donkey Kong Jr.
 
-An agent clears level 1 in 99 of 100, level 2 in 82 of 100 and level 3 in 67 of 100 fresh full
-games (Dec 31, 2026). It is five nets saved as one checkpoint
+In live MAME an agent clears level 1 in 99 of 100, level 2 in 82 of 100 and level 3 in 67 of 100
+fresh full games (Dec 31, 2026). It is five nets saved as one checkpoint
 (`checkpoints/dkongjr_level3_best.pt`), one for each screen it can play: the jungle, the chains,
 the springboard, the chains from level 2 on, and the electric screen. All five play from views
 made from the game's memory, not from the screen. Games stop when level 3 is cleared, because
@@ -13,7 +13,9 @@ The final test was run once on 100 games it had never played, seeds 668000-66809
 beforehand from 100 fresh practice games on seeds 667000-667099, which cleared level 3 in 65. The
 mark was that count less two standard errors, rounded down to a multiple of 5: 55. It cleared level
 3 in 67. The earlier four-net player cleared level 2 in 85 of 100 final-test games on seeds
-662000-662099 (practice 82 of 100 on 661000-661099).
+662000-662099 (practice 82 of 100 on 661000-661099). Every game, with its seed and the nets' hashes:
+[five nets](../../reports/dkongjr_level3_full_games.json),
+[four nets](../../reports/dkongjr_level2_full_games.json).
 
 | | final test | practice |
 |---|---:|---:|
@@ -34,13 +36,14 @@ mark was that count less two standard errors, rounded down to a multiple of 5: 5
   lives. Level 3's jungle was reached 82 times and cleared 73, losing 52 lives; the electric
   screen was reached 73 times and cleared 68, losing 35 lives; level 3's chains were reached 68
   times and cleared 67, losing 9 lives.
-- **Where the lives go:** level 2's jungle took 85 of the 100 final-test games' lost lives and 16
-  games ended there; level 3's jungle took 52. The electric screen took 35 lives and ended 5 games.
+- **Where the lives go:** level 2's jungle took 85 of the 223 lives lost in the final test, in 49
+  games, and 16 games ended there; level 3's jungle took 52. The electric screen took 35 lives and ended 5 games.
 - **A random policy** scored 0 in all 20 games.
 
 ## The springboard, the later chains and the electric screen
 
-These screens were played by hand-written rules first and then copied by nets.
+These screens were played by hand-written rules first and then copied by nets. The direct starts are in
+[`reports/dkongjr_direct_starts.json`](../../reports/dkongjr_direct_starts.json).
 
 - **The springboard** (`killscreen.dkongjr_spring_route`, `dkongjr_spring_rules`): the platform,
   the ropes and the birds follow fixed courses read from the game's code. The rules wait for a
@@ -56,7 +59,7 @@ These screens were played by hand-written rules first and then copied by nets.
   snapjaws and sparks. Their view `jr_later_chains` has 221 values, pinned by a fixture. The rules
   cleared 200 of 200 direct starts on seeds 652000-652199 with 13 lives lost. The net
   `checkpoints/dkongjr_nets/dkongjr_later_chains.pt` cleared 165 of 165 direct starts on seeds
-  656000-656164 with 3 lives lost.
+  656000-656164 with 3 lives lost, a run planned for 200 games and stopped early.
 - **The electric screen** (`dkongjr_electric_route`, `dkongjr_electric_rules`): Junior climbs the
   side vines and crosses the four electric beams by stretching off a vine and falling onto the
   next one, then jumps to the key vine from the top beam. Five sparks follow fixed rectangles.
@@ -179,8 +182,8 @@ tests use a new MAME process for each game.
   ends. The level 2 springboard rules now return false on other levels so the player stands still
   there instead of crashing; games stop when level 3 is cleared.
 - No screen from level 4 on was trained, and none of the training was on a level above 3.
-- Level 2's jungle still takes most of the lost lives: 85 of the 100 final-test games lost a life
-  there, and 16 ended there. Level 3's jungle took 52 lives and ended 9 games.
+- Level 2's jungle still takes the most lives: 49 of the 100 final-test games lost 85 there, and 16
+  ended there. Level 3's jungle took 52 lives and ended 9 games.
 - Each kept net is from one training run. No reinforcement learning and no text view, and the
   reward weights are untested.
 - `killscreen.dkongjr_jungle_planner` tries moves out in MAME (`plan_games.py --game dkongjr`). The

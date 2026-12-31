@@ -33,14 +33,14 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong Jr.</h1>
-    <p>Junior climbs vines and chains to free his father, whom Mario has locked in a cage. In a final test on 100 fresh games, our agent cleared level 1 in 99, level 2 in 82 and level 3 in 67. It is five nets, one for each screen it can play. Games stop when level 3 is cleared, because level 4's springboard has other platform and rope ends and no net yet.</p>
-    <p class="note">Results as of Dec 31, 2026.</p>
+    <p>Junior climbs vines and chains to free his father, whom Mario has locked in a cage. In a final test on 100 fresh games in live MAME, our agent cleared level 1 in 99, level 2 in 82 and level 3 in 67. It is five nets, one for each screen it can play. Games stop when level 3 is cleared, because level 4's springboard has other platform and rope ends and no net yet.</p>
+    <p class="note">Results as of Dec 31, 2026. Every score on this page was measured in live MAME.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
   <h2>Level 3 in 67 of 100 games</h2>
-  <p>The final test was 100 games the agent had never played, seeds 668000-668099, run once. The mark was set beforehand from 100 fresh practice games, seeds 667000-667099, which cleared level 3 in 65. The mark was that count less two standard errors, rounded down to a multiple of 5: 55. It cleared level 3 in 67. Games stopped when level 3 was cleared.</p>
+  <p>The final test was 100 games the agent had never played, seeds 668000-668099, run once. The mark was set beforehand from 100 fresh practice games, seeds 667000-667099, which cleared level 3 in 65. The mark was that count less two standard errors, rounded down to a multiple of 5: 55. It cleared level 3 in 67. Games stopped when level 3 was cleared. <a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_level3_full_games.json">Every game, with its seed</a>.</p>
   <table>
     <thead><tr><th></th><th>final test</th><th>practice</th></tr></thead>
     <tbody>
@@ -66,7 +66,7 @@
       <tr><td>level 3 chains</td><td data-l="reached">68</td><td data-l="cleared">67</td><td data-l="lives lost there">9</td></tr>
     </tbody>
   </table>
-  <p>Most of the lost lives are in level 2's jungle (85, and 16 games ended there) and level 3's jungle (52, and 9 ended there). The electric screen lost 35 lives and ended 5 games. The earlier four-net player cleared level 2 in 85 of 100 final-test games on seeds 662000-662099 and practice gave 82 on 661000-661099.</p>
+  <p>Most of the lost lives are in level 2's jungle (85, and 16 games ended there) and level 3's jungle (52, and 9 ended there). The electric screen lost 35 lives and ended 5 games. The earlier four-net player cleared level 2 in 85 of 100 final-test games on seeds 662000-662099 and practice gave 82 on 661000-661099 (<a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_level2_full_games.json">every game</a>).</p>
 </div></section>
 
 <section class="band soft"><div class="in">
@@ -97,8 +97,9 @@
   <p>On level 1 the agent uses two nets, one for each screen. Each copied a set of hand-written rules. The jungle's rules look about 2.7 seconds ahead and weigh every way to go against where the snapjaws may be by then. The rules for the chains take the shortest way to push all six keys up, and dodge when an enemy will be in the way. No reinforcement learning was used.</p>
   <p>The level 1 nets are not better than the rules they copied. In the jungle the net cleared 199 of 200 games and lost 35 lives, and the rules cleared 200 and lost 32. On the chains the net cleared 199 and the rules 200, with 28 lives lost each.</p>
   <p><b>The springboard</b> has its own rules and net. The platforms, ropes and birds follow fixed courses, so the rules wait for a moment from which the platform or a rope carries Junior on, then weigh every way over the vines and top floor against the birds and eggs. On direct starts with three lives the rules and the net each cleared 200 of 200 games on seeds 647000-647199, with 24 lives lost. The net also cleared 200 of 200 on seeds 646000-646199, with 18 lives lost.</p>
-  <p><b>The chains from level 2 on</b> have a second set of rules and net: level 1's plain way rests where the birds' last rows pass and clears 0 of 20 tries. The later rules weigh every way over the next 240 frames backwards against birds, snapjaws and sparks. They cleared 200 of 200 direct starts on seeds 652000-652199 with 13 lives lost. The net cleared 165 of 165 on seeds 656000-656164 with 3 lives lost.</p>
+  <p><b>The chains from level 2 on</b> have a second set of rules and net: level 1's plain way rests where the birds' last rows pass and clears 0 of 20 tries. The later rules weigh every way over the next 240 frames backwards against birds, snapjaws and sparks. They cleared 200 of 200 direct starts on seeds 652000-652199 with 13 lives lost. The net cleared 165 of 165 on seeds 656000-656164 with 3 lives lost, a run planned for 200 games and stopped early.</p>
   <p><b>The electric screen</b> has its own rules and net. Five sparks follow fixed rectangles and blue sparks drop between the beams through one of four gaps, with even odds at the first three. The rules forecast those tracks and weigh every move against them. On direct starts with three lives the rules cleared 50 of 50 on seeds 663000-663049 with 18 lives lost, and the net cleared 50 of 50 on seeds 665000-665049 with 21 lives lost.</p>
+  <p class="note"><a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_direct_starts.json">Every direct start on these three screens, with its seed</a>.</p>
   <h3>What the agent sees</h3>
   <p>It plays from numbers worked out from the game's memory, not from the screen. There is one view for each screen it can play: the jungle, the chains, the springboard, the chains from level 2 on and the electric screen. Most of the vine values already include what the rules think of each move, so those nets have little left to work out by themselves.</p>
   <p>It knows some things a player cannot see: when Junior's next move on a vine can start, the game's difficulty setting, the level, whether a snapjaw going left is a slow one, how high each bird will turn, the clocks of the springboard's platform and ropes, and the sparks' places and active state on the electric screen. It does not see the game's random number or which way a snapjaw will turn.</p>

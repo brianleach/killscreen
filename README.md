@@ -65,8 +65,8 @@ the training page has CUDA and macOS install notes.
 
 ## Results
 
-Each agent played its final test once, on games it had never seen, with random delays and sticky
-actions on.
+Each agent played its final test once, in live MAME, on games it had never seen, with random delays
+and sticky actions on.
 
 | game | test games | games that cleared each level | how it learned |
 |---|---:|---|---|
@@ -77,10 +77,11 @@ actions on.
 | [Donkey Kong Jr.](docs/games/donkey-kong-jr.md) | 100 | level 1: 99, level 2: 82, level 3: 67 | five nets that copied hand-written rules |
 
 - Donkey Kong cleared level 3 in 66 of 200 test games and 62 of 200 fresh practice games, so expect
-  about 1 in 3.
+  about 1 in 3 ([every game](reports/dkong_level3_conv_full_games.json)).
 - Frogger games stop once level 15 is cleared, so the test does not say how far that agent can get.
 - Donkey Kong Jr. cleared level 3 in 67 of 100 fresh final-test games and 65 of 100 practice games.
-  Games stopped there because level 4's springboard has other platform and rope ends and no net yet.
+  Games stopped there because level 4's springboard has other platform and rope ends and no net yet
+  ([every game](reports/dkongjr_level3_full_games.json)).
 - On December 28, 2026, the model-based planner in the headless simulator reached Pac-Man's
   level-256 kill screen under sticky actions 0.25, including a full-boot live MAME run (seed
   760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4

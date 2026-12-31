@@ -3,6 +3,7 @@
 import json
 import re
 import struct
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -207,3 +208,128 @@ def test_the_home_page_gives_the_learned_scores_that_are_on_file():
     full = json.loads((DOCS.parent / "reports" / "pacman_full_game_final_test.json").read_text())
     level_2, level_5 = full["games_that_cleared_level"]["2"], full["games_that_cleared_level"]["5"]
     assert f"level 2 in {level_2} of 100 test games and level 5 in {level_5}" in home
+
+
+def _runs(name: str) -> list[dict]:
+    return json.loads((DOCS.parent / "reports" / f"{name}.json").read_text())["runs"]
+
+
+def _by_screen(run: dict) -> dict[tuple[str, int], tuple[int, int, int]]:
+    """Games that reached and cleared each visit of a screen, and the lives lost on the screen."""
+    reached, cleared, lost = Counter(), Counter(), Counter()
+    for _, _, _, played, lives, *over in run["games"]:
+        screens, visits = played.split(), Counter()
+        lost.update(lives.split())
+        for i, screen in enumerate(screens, 1):
+            visits[screen] += 1
+            reached[screen, visits[screen]] += 1
+            cleared[screen, visits[screen]] += i < len(screens) or over == [False]
+    return {at: (n, cleared[at], lost[at[0]]) for at, n in reached.items()}
+
+
+SCREEN_ROW = re.compile(
+    r"<tr><td>(?:<b>)?level (\d) (\w+)(?:, (\w+) times?)?(?:</b>)?</td>"
+    r'<td data-l="reached">(\d+)</td><td data-l="cleared">(?:<b>)?(\d+)(?:</b>)?</td>'
+    r'<td data-l="lives lost there">(?:in the )?(\d+)',
+    re.I,
+)
+
+
+@pytest.mark.parametrize(
+    ("page", "report", "screens", "rows"),
+    [
+        (
+            "donkey-kong.html",
+            "dkong_level3_conv_full_games",
+            {"barrels": 1, "conveyors": 2, "elevators": 3, "rivets": 4},
+            16,
+        ),
+        (
+            "donkey-kong-jr.html",
+            "dkongjr_level3_full_games",
+            {"springboard": 1, "jungle": 2, "chains": 3, "electric": 4},
+            8,
+        ),
+    ],
+)
+def test_the_screens_of_the_final_tests_are_those_on_file(page, report, screens, rows):
+    final = _runs(report)[0]
+    assert final["kind"] == "final test"
+    on_page = {
+        (f"{level}-{screens[screen]}", 2 if visit == "second" else 1): tuple(map(int, counts))
+        for level, screen, visit, *counts in SCREEN_ROW.findall((DOCS / page).read_text())
+    }
+    assert len(on_page) == rows
+    assert on_page == _by_screen(final)
+
+
+def _levels(run: dict) -> list[int]:
+    """How many games cleared levels 1, 2, 3 and so on: they got to the next, or ended there."""
+    tops = [int(g[3].split()[-1][0]) - 1 + (g[5:] == [False]) for g in run["games"]]
+    return [sum(top >= level for top in tops) for level in range(1, max(tops) + 1)]
+
+
+def test_the_donkey_kong_scores_are_on_file_and_say_live_mame():
+    final, practice, _ = _runs("dkong_level3_conv_full_games")
+    (_, _, level_3, level_4), games = _levels(final), len(final["games"])
+    for name in ("index.html", "donkey-kong.html"):
+        html = (DOCS / name).read_text(encoding="utf-8")
+        claims = [text for text in re.findall(r"<p>(.*?)</p>", html) if "full test games" in text]
+        claim = next(text for text in claims if f"level 3 in {level_3} of {games}" in text)
+        assert f"level 4 in {level_4}" in claim and "live MAME" in claim
+        assert f"gave {_levels(practice)[2]} of {games} on level 3" in html
+    page = (DOCS / "donkey-kong.html").read_text(encoding="utf-8")
+    scores = [score for _, score, *_ in final["games"]]
+    assert f"scored {int(sum(scores) / games):,} on average and {max(scores):,} at best" in page
+
+
+def test_the_donkey_kong_jr_scores_are_on_file_and_say_live_mame():
+    page = (DOCS / "donkey-kong-jr.html").read_text(encoding="utf-8")
+    final, practice = _runs("dkongjr_level3_full_games")
+    one, two, three = _levels(final)
+    hero = re.search(r"<p>(Junior climbs.*?)</p>", page).group(1)
+    assert f"level 1 in {one}, level 2 in {two} and level 3 in {three}" in hero
+    assert "100 fresh games in live MAME" in hero
+    assert f"cleared level 3 in {_levels(practice)[2]}" in page
+
+
+def test_the_readme_gives_the_final_tests_on_file():
+    readme = (DOCS.parent / "README.md").read_text(encoding="utf-8")
+    assert "final test once, in live MAME" in readme
+    for name in ("dkong_level3_conv_full_games", "dkongjr_level3_full_games"):
+        levels = _levels(_runs(name)[0])
+        assert ", ".join(f"level {i}: {n}" for i, n in enumerate(levels, 1)) in readme
+
+
+def _cleared(run: dict) -> str:
+    return f"{sum(game[1] for game in run['games'])} of {len(run['games'])}"
+
+
+def test_the_direct_starts_on_the_pages_are_on_file():
+    page = (DOCS / "donkey-kong.html").read_text(encoding="utf-8")
+    old, new = [], []
+    for run in _runs("dkong_conveyors_direct_starts"):
+        (new if "l345" in run["net"] else old).append(sum(game[1] for game in run["games"]))
+    assert "{}, {} and {} of 100 direct starts".format(*new) in page
+    assert "against {}, {} and {} for the old net".format(*old) in page
+    visits = [
+        sum(g[1] for g in run["games"]) for run in _runs("dkong_later_barrel_visits_direct_starts")
+    ]
+    assert "{} of 100 direct starts, and level 5's second and third in {} and {}".format(
+        *visits
+    ) in page
+
+    page = (DOCS / "donkey-kong-jr.html").read_text(encoding="utf-8")
+    for run in _runs("dkongjr_direct_starts"):
+        cleared, lost = _cleared(run), sum(game[2] for game in run["games"])
+        # Two runs are not on the page by seeds: an earlier version of the springboard's rules,
+        # and level 1's rules on a later level.
+        if run["seeds"] == "642000-642199":
+            continue
+        if cleared.startswith("0 "):
+            assert f"clears {cleared} tries" in page
+            continue
+        (text,) = {t for t in re.findall(r"<p>(.*?)</p>", page) if run["seeds"] in t}
+        assert re.search(
+            rf"cleared {cleared}[^.]* seeds {run['seeds']},? with {lost} lives lost", text
+        )

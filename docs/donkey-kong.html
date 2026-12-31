@@ -33,14 +33,14 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong</h1>
-    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. Our best player clears level 3 in 66 of 200 full test games, and level 4 in 6. It is six nets, switched by level and screen. Fresh practice games gave 62 of 200 on level 3, so expect about 1 in 3.</p>
-    <p class="note">Results as of Dec 30, 2026. Donkey Kong is in progress.</p>
+    <p>Donkey Kong is the second game. Its kill screen is level 22, where a one-byte bonus calculation overflows. In live MAME, our best player clears level 3 in 66 of 200 full test games, and level 4 in 6. It is six nets, switched by level and screen. Fresh practice games gave 62 of 200 on level 3, so expect about 1 in 3.</p>
+    <p class="note">Results as of Dec 30, 2026. Every score on this page was measured in live MAME. Donkey Kong is in progress.</p>
   </div>
 </div></section>
 
 <section class="band" id="level-3"><div class="in">
   <h2>Level 3 falls in 66 of 200 games</h2>
-  <p>The final test was 200 full games from level 1 that the nets had never played, run once on Dec 30, 2026. The 200 fresh practice games before it cleared level 3 in 62. Together they are 128 of 400.</p>
+  <p>The final test was 200 full games from level 1 that the nets had never played, run once on Dec 30, 2026. The 200 fresh practice games before it cleared level 3 in 62. Together they are 128 of 400. <a href="https://github.com/brianleach/killscreen/blob/master/reports/dkong_level3_conv_full_games.json">Every game, with its seed</a>.</p>
   <table>
     <thead><tr><th>screen</th><th>reached</th><th>cleared</th><th>lives lost there</th></tr></thead>
     <tbody>
@@ -63,8 +63,8 @@
     </tbody>
   </table>
   <p>It scored 39,809 on average and 89,400 at best. Level 4 shows the barrels twice, before its conveyors and again before its elevators, and the second time stopped 13 of the 28 games that got there. The 6 games that cleared level 4 all ended on level 5.</p>
-  <p><b>The new conveyor net is the change.</b> In 200 fresh practice games, it cleared level 3's conveyors in 124 of 143 arrivals against 111 of 143 for the old net, and lost 66 lives there against 98. It raised level 4 arrivals from 57 to 62 games. Level 4 was cleared in 5 of those 200 against 6 with the old net, which is within chance. Direct starts on levels 4 and 5 went from 85 and 76 of 100 clears to 90 and 84.</p>
-  <p><b>Level 1 is cleared in about 92 of 100 games.</b> The final test gave 186 of 200.</p>
+  <p><b>The new conveyor net is the change.</b> In 200 fresh practice games, it cleared level 3's conveyors in 124 of 143 arrivals against 111 of 143 for the old net, and lost 66 lives there against 98. Over whole games the gain is not shown: level 3 was cleared in 62 of those 200 games against 57, and level 4 in 5 against 6, both within chance. Direct starts on levels 4 and 5 went from 85 and 76 of 100 clears to 90 and 84.</p>
+  <p><b>Level 1 is cleared in about 93 of 100 games.</b> The final test gave 186 of 200, and practice 188.</p>
   <h3>One practice game, up to level 5</h3>
   <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the elevator screen on level 4, with Mario on the top ledge next to the last ladder, and a spring in the air just ahead of him" src="img/donkey-kong-level-4-ledge.png"><b>Level 4, the top ledge</b><span>Mario walks to the last ladder while springs cross the ledge.</span></li>
@@ -103,7 +103,7 @@
       <tr><td>Level 5</td><td data-l="cleared"><b>174 of 200</b></td><td data-l="mark set beforehand">100</td><td data-l="no life lost">103</td></tr>
     </tbody>
   </table>
-  <p class="note">The final test, run once on Dec 23, 2026. The second and third barrel visits of levels 4 and 5 cleared 86, 81 and 77 of 100 direct starts later.</p>
+  <p class="note">The final test, run once on Dec 23, 2026. Measured later, on Dec 30: level 4's second barrel screen was cleared in 86 of 100 direct starts, and level 5's second and third in 81 and 77 (<a href="https://github.com/brianleach/killscreen/blob/master/reports/dkong_later_barrel_visits_direct_starts.json">every game</a>).</p>
   <p>The net that knows only level 1 cleared 50 of 100 practice starts on level 2 and none on levels 3 to 5, where the first wild barrel took every life. The new net copied some planner games and was then trained on the later levels. The last 6 million steps of that took level 3 from 50 to 93 of 100 practice starts and level 4 from 30 to 80.</p>
   <h3>The elevators</h3>
   <table>
@@ -115,7 +115,7 @@
   </table>
   <p class="note">Run once on Dec 23, 2026. The difference in lives lost is within chance.</p>
   <p>This is the older elevator net. On level 3 it cleared 35 of 40. On level 4 springs come faster, and it cleared 1 of 40.</p>
-  <p>The net that plays now gets past them. In its final test on Dec 24, 2026, started directly on level 4's elevators with one life, it cleared 182 of 200. The mark set beforehand was 160. The way over the top ledge is worked out from the springs on the screen, and the net is shown what each move is worth. In the full test games it cleared them 14 times out of 14.</p>
+  <p>The net that plays now gets past them. In its final test on Dec 24, 2026, started directly on level 4's elevators with one life, it cleared 182 of 200. The mark set beforehand was 160. The way over the top ledge is worked out from the springs on the screen, and the net is shown what each move is worth. In the full test games it cleared them 14 times out of 15.</p>
   <h3 id="conveyors">The conveyors</h3>
   <table>
     <thead><tr><th>level 3 conveyors</th><th>cleared</th><th>lives lost</th></tr></thead>
@@ -126,7 +126,7 @@
   </table>
   <p class="note">Run once on Dec 23, 2026. The difference in clears is within chance. The net does lose fewer lives.</p>
   <p>The net copied a look-ahead planner and is given the move of the rules, which do most of the work here too.</p>
-  <p>A new conveyor net, trained on levels 3 to 5, cleared 93, 90 and 84 of 100 direct starts on those levels against 93, 85 and 76 for the old net. In full games it cleared level 3's conveyors in 124 of 143 arrivals against 111, and lost 66 lives there against 98.</p>
+  <p>A new conveyor net, trained on levels 3 to 5, cleared 93, 90 and 84 of 100 direct starts on those levels against 93, 85 and 76 for the old net (<a href="https://github.com/brianleach/killscreen/blob/master/reports/dkong_conveyors_direct_starts.json">every game</a>). In full games it cleared level 3's conveyors in 124 of 143 arrivals against 111, and lost 66 lives there against 98.</p>
   <p>Joined with the nets of the four-net player, it cleared level 3 in 15 of its first 100 full practice games.</p>
   <ul class="shots">
     <li><img width="224" height="256" alt="Donkey Kong screenshot: the conveyor screen on level 3, with Mario on the left ladder just below the top belt, Kong and a fireball above him and pies on the belts" src="img/donkey-kong-conveyor-ladder.png"><b>Waiting under Kong</b><span>Mario waits on the left moving ladder, just below Kong.</span></li>
