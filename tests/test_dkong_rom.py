@@ -80,14 +80,41 @@ def test_a_scene_gets_the_tables_unless_it_brings_its_own(monkeypatch):
     assert with_tables({"tables": "its own"}) == {"tables": "its own"}
 
 
+def _spells_out(text: str, values: list[int]) -> bool:
+    """Whether the numbers of `text` hold the values in order, with up to 3 others between two."""
+    numbers = [int(n, 0) % 256 for n in re.findall(r"-?\b(?:0x[0-9a-fA-F]+|[1-9]\d*|0)\b", text)]
+    ends = {at for at, n in enumerate(numbers) if n == values[0] % 256}
+    for value in values[1:]:
+        near = {at + step for at in ends for step in range(1, 5)}
+        ends = {at for at in near if at < len(numbers) and numbers[at] == value % 256}
+    return bool(ends)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[10, 200, 10, 150, 20, 90]",
+        "Lift::new(1, 10, 200), Lift::new(1, 10, 150), Lift::new(1, 20, 90)",
+        "Lift { status: 1, x: 0x0A, y: 0xC8 }, Lift { status: 1, x: 0x0A, y: 0x96 }, (20, 90)",
+        "(10, -56), (10, -106), (20, 90)",
+    ],
+)
+def test_a_table_is_found_however_it_is_written(text):
+    assert _spells_out(text, [10, 200, 10, 150, 20, 90])
+    assert not _spells_out(text, [10, 200, 10, 151, 20, 90])
+
+
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 def test_none_of_the_tables_is_written_in_the_repository():
     tables = read_tables(os.environ["KILLSCREEN_ROM_PATH"])
-    lifts = [value for lift in tables["lift_starts"] for value in lift]
-    wanted = [list(tables[name]) for name in tables if name != "lift_starts"] + [lifts]
-    names = subprocess.check_output(["git", "ls-files", "*.py", "*.rs", "*.json"], cwd=ROOT)
-    for name in names.decode().split():
-        numbers = [int(n) for n in re.findall(r"-?\b\d+\b", (ROOT / name).read_text())]
-        for values in wanted:
-            size = len(values)
-            assert all(numbers[at : at + size] != values for at in range(len(numbers))), name
+    lifts = tables["lift_starts"]
+    wanted = [list(tables[name]) for name in tables if name != "lift_starts"]
+    wanted += [[value for lift in lifts for value in lift], [y for _, y in lifts]]
+    kinds = "*.py", "*.rs", "*.json", "*.toml", "*.md", "*.html"
+    names = subprocess.check_output(["git", "ls-files", *kinds], cwd=ROOT)
+    found = [
+        name
+        for name in names.decode().split()
+        if any(_spells_out((ROOT / name).read_text(), values) for values in wanted)
+    ]
+    assert not found

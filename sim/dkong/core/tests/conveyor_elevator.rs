@@ -229,8 +229,8 @@ fn elevator_death_clears_resets_and_starts_the_life_state() {
     assert_eq!(sim.state.difficulty, 2);
     assert_eq!(sim.state.fire_counter, 1);
     assert_eq!(sim.state.difficulty_counter, 1);
-    assert_eq!(sim.state.lifts[0], LiftState::new(1, 55, 230));
-    assert_eq!(sim.state.lifts[5], LiftState::new(1, 119, 210));
+    assert_eq!(sim.state.lifts[0], LiftState::new(1, 60, 230));
+    assert_eq!(sim.state.lifts[5], LiftState::new(1, 125, 210));
     assert_eq!(sim.state.fireballs[0].status, 1);
     assert_eq!(sim.state.fireballs[0].x, 88);
     assert_eq!(sim.state.fireballs[0].base, 128);
@@ -476,4 +476,24 @@ fn a_fireball_bobs_as_the_scene_says() {
     };
     sim.step_frame(Action::Noop);
     assert_eq!(sim.state.fireballs[0].y, 231);
+}
+
+#[test]
+fn an_elevator_screen_after_another_starts_its_lifts_from_its_own_scene() {
+    let mut sim = sim_for(elevator_scene(4));
+    let mut next = elevator_scene(4);
+    next.tables.lift_starts = [(30, 201), (31, 202), (32, 203), (33, 204), (34, 205), (35, 206)];
+    let starts = next.tables.lift_starts;
+    sim.state.phase = Phase::ScreenClear;
+    sim.state.transition_step = 22;
+    sim.state.screen_position = 2; // level 4's next screen is its elevators
+    while sim.state.transition_step == 22 {
+        sim.step_frame(Action::Noop);
+    }
+    assert_eq!(sim.state.screen, ScreenKind::Elevators);
+    sim.set_scene(next).expect("valid synthetic scene");
+    while sim.state.transition_step != 11 {
+        sim.step_frame(Action::Noop);
+    }
+    assert_eq!(sim.state.lifts, starts.map(|(x, y)| LiftState { status: 1, x, y }));
 }
