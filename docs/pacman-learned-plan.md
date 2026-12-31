@@ -114,8 +114,9 @@ simulator or MAME.
 
 ## Results so far (December 28-29, 2026)
 
-All numbers below are greedy play at level 21, sticky actions 0.25, start delay 0-30, on
-simulator seeds. The final test block 800200-800299 has not been used.
+All numbers below are greedy play in the simulator at level 21, sticky actions 0.25, start delay
+0-30, except where live MAME is named. The final test block 800200-800299 was used once, for the
+selected buffer checkpoint.
 
 - **Old learned baseline** (`checkpoints/pac21_sticky_best.pt`): 32 of 100 selection seeds
   cleared, 2.63 lives lost per game, 228.3 dots, 3,491 score, 1,494 steps. This checkpoint
@@ -140,8 +141,8 @@ simulator seeds. The final test block 800200-800299 has not been used.
   played actions, sticky override, pause, cornering, and a 6-step action history. The best
   checkpoint, `pac21_guided_history_round12.pt`, cleared 82 of 100 selection seeds with 44
   zero-death clears, 1.09 lives lost per game, 239.2 dots, 2,615.5 score, and 956 steps.
-  This is a guided learned policy, not planner play at evaluation time. The final test block
-  and live MAME validation are still untouched. Lives lost is still above the 0.50 target.
+  This is a guided learned policy, not planner play at evaluation time. It never played the
+  final test block or live MAME. Lives lost is still above the 0.50 target.
 - **PPO fine-tune from round 12** (500k steps, game reward only, near-deaths 0.8): best
   checkpoint `step_0102400.pt` cleared 83 of 100 selection seeds with 1.13 lives lost and 38
   zero-death clears. Later checkpoints collapsed to 0-7 diagnostics clears. This did not
@@ -151,13 +152,14 @@ simulator seeds. The final test block 800200-800299 has not been used.
   `maze_turns_actions_history_buffer` view (576/576 cleared), then eight buffer-view DAgger
   rounds of 128 games each. The default score temperature 4.0 reached 88/100 selection clears
   with 0.86 lives lost. Sharpening the planner-score softmax temperature on the same data
-  gave the best result at temperature 1.0: 98/100 selection clears, 63 zero-death, 0.52
-  lives lost, 242.4 dots, 2,598.6 score and 881 steps. On untouched final-test seeds
-  800200-800299 it cleared 93/100 with 61 zero-death clears and 0.62 lives lost. Temperature
-  0.5 was close (96/100, 0.54 lives lost); temperatures 2.0 and later DAgger rounds were
+  gave the best result at temperature 1.0, all in the simulator: 98/100 selection clears, 63
+  zero-death, 0.52 lives lost, 242.4 dots, 2,598.6 score and 881 steps. On untouched final-test seeds
+  800200-800299, also in the simulator, it cleared 93/100 with 61 zero-death clears and 0.62
+  lives lost. Temperature 0.5 was close (96/100, 0.54 lives lost); temperatures 2.0 and later DAgger rounds were
   worse. The selected checkpoint is runtime `data/checkpoints/pac21_guided_buffer_best.pt`.
-  Clear-rate targets were exceeded; lives lost is still slightly above 0.50. Live MAME
-  validation has not been run because `KILLSCREEN_ROM_PATH` is unset.
+  Clear-rate targets were exceeded; lives lost is still slightly above 0.50. In live
+  MAME it cleared 83 of 100 other games, where the simulator gave 91
+  ([table](games/pac-man.md#the-same-games-in-live-mame)).
 - **Negative guided results**: hard-example weighting on the 280-value history view regressed
   versus round 12 (50% hard share: 4/20 diagnostics, 10/20 selection clears; 15%: 14/20 and
   16/20). A first full-game chain copy used 32 chain teacher games (32/32 cleared levels 1 to
@@ -239,13 +241,14 @@ old 150-value view.
 ### Step 3: RL fine-tuning and ablation
 
 - Status: Steps 1 and 2 are working. The guided buffer copy has passed the selection and
-  final-test clear targets (98/100 and 93/100) with 0.52 and 0.62 lives lost.
+  final-test clear targets (98/100 and 93/100, in the simulator) with 0.52 and 0.62 lives lost.
 - PPO fine-tuning from the earlier round-12 copy did not clearly reduce lives lost. A
   bounded PPO or correction attempt from the selected buffer copy is still an option if lives
   lost needs to fall below 0.50, but the main remaining gaps are the full-game chain and live
   MAME, where the selected copy clears 83 of 100 against 91 for the same games in the simulator.
-- Report three separate numbers: pure RL from scratch (1 of 100), planner-guided copy (98 of
-  100 selection, 93 of 100 final test), and guided copy plus RL if run.
+- Report three separate numbers, and say which are from the simulator: pure RL from scratch (1 of
+  100), planner-guided copy (98 of 100 selection, 93 of 100 final test, both in the simulator),
+  and guided copy plus RL if run.
 - Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
   selection at evaluation time.
 - Stop spending compute on from-scratch PPO and on LLM training. The LLM and Fireworks PRs
@@ -259,7 +262,7 @@ old 150-value view.
   mean highest level 2.25 and 1.25 levels cleared on 20 diagnostics chain games; single-level
   diagnostics cleared levels 1, 2 and 3 in 15/20 each with 1.6 to 1.75 lives lost. Level-split
   and ensemble policy adapters were added, but ensembles did not beat the single temp-1.0
-  checkpoint on selection seeds (0.53 and 0.55 lives lost versus 0.52).
+  checkpoint on selection seeds (0.53 and 0.55 lives lost versus 0.52, in the simulator).
 - A 322-value level/dots view scored 1.6 mean highest level, and chain-only training scored
   1.75, both worse than the mixed chain copy.
 - The gap is fundamental: surviving 235 boards with three lives needs near-planner zero-death
@@ -277,8 +280,8 @@ old 150-value view.
 
 ### Post-pause gate results (December 29, 2026)
 
-- **MAME-missing fields matter.** Baseline selection was 98/100 clears and 0.52 lives.
-  The live-MAME fallback view scored 55/100 and 1.86 lives zero-shot; retraining on that view
+- **MAME-missing fields matter.** In the simulator, baseline selection was 98/100 clears and 0.52
+  lives. The live-MAME fallback view scored 55/100 and 1.86 lives zero-shot; retraining on that view
   recovered only to 91/100 and 0.70 lives. Zeroing the fields scored 0/100. Do not drop them
   without RAM addresses or accepting the loss.
 - **Failures cluster by seed.** Selected and temp-0.5 checkpoints correlated strongly per
@@ -292,8 +295,8 @@ old 150-value view.
   fine-tuned hybrid (17/20 and 0.95 lives versus 16/20 and 1.15). The cheap gate for pushing
   a spatial model is not met; do not start a search rewrite on this evidence.
 - **Next if reopened:** use the retrained MAME-fallback checkpoint as the canonical
-  live-MAME deployment prior (91/100 selection clears, 0.70 lives) instead of chasing the
-  missing RAM fields now. Try a much larger spatial dataset or a better spatial architecture
+  live-MAME deployment prior (91/100 selection clears, 0.70 lives, in the simulator) instead of
+  chasing the missing RAM fields now. Try a much larger spatial dataset or a better spatial architecture
   only with a clear gate; otherwise continue the small, benchmarked L21+ learned policy/value
   plus Gumbel search prototype and report the `0-sim` curve separately.
 - **Search prototype (December 30, 2026):** `sim/core` now shares `Arc<Board>` across search
@@ -332,10 +335,16 @@ held-out action accuracy):
 | 64 | 0/20 | 0 | 3.00 | 1230 |
 
 The search was wrong when these four rows were measured: below the root, the exploration term
-multiplied a move's value instead of its prior, and the search played on after a game over. On December 31, 2026 the
-corrected search played the same seeds until the rule could no longer be met: it cleared 0 of the
-first 9 games at 32 simulations and 0 of the first 6 at 64, with 3 lives lost in each. So at most
-14 of 20 were left, and the search stays stopped.
+multiplied a move's value instead of its prior, and the search played on after a game over. On
+December 31, 2026 the corrected search played the same seeds until the rule could no longer be met:
+it cleared 0 of the first 9 games at 32 simulations and 0 of the first 6 at 64, with 3 lives lost
+in each. So at most 14 of 20 were left, and the search stays stopped. The result files of that
+partial rerun were not kept. The table's own are in `reports/pac21_search_stop_rule.json`.
+
+Both the table and the rerun used a root schedule that is not the published one. Sequential halving
+shares the simulations evenly over its rounds. Here every round shares out all that are left, so the
+first round, over all five moves, spends 30 of 32 or 60 of 64, and the later rounds that compare the
+best moves get 2 or 4. The results are for this search, not for the published one.
 
 The rule required at least 15/20 clears and at most 0.50 lives lost at 32 or 64 simulations,
 with a clear gain over 0-sim. It failed. The learned search prototype is stopped and Pac-Man

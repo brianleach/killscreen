@@ -674,7 +674,7 @@ Eight buffer-view DAgger rounds followed (128 games each, seeds 840600-841927 an
 The round-3 to round-8 recordings cleared 121 to 128 of 128 games. Training used planner
 scores as soft targets; the default score temperature was 4.0 dots.
 
-| policy | selection clears | zero-death | lives lost | dots | score | steps |
+| policy | selection clears, simulator | zero-death | lives lost | dots | score | steps |
 |---|---:|---:|---:|---:|---:|---:|
 | action-history round 12 (280 values) | 82/100 | 44 | 1.09 | 239.2 | 2,615.5 | 956 |
 | buffer round 6, default temperature 4.0 | 88/100 | 54 | 0.86 | 241.2 | 2,636.9 | 967 |
@@ -707,7 +707,12 @@ level 21, greedy, sticky actions 0.25, start delay 0-30, 100 games each.
 
 The 98/100 and 93/100 above are simulator scores. In live MAME the selected checkpoint does worse,
 because `games/pacman.toml` does not read three of the values it was trained on. The retrained one
-does not use them. To run it again:
+does not use them.
+
+The selection scores of both nets are kept game by game in `reports/pac21_selection_simulator.json`
+and `reports/pac21_fallback_selection_simulator.json`. The result files of the final test and of the
+four December 31 runs in the table were not kept, so those numbers rest on this page alone until
+they are run again:
 
 ```sh
 KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_mame_learned.py \
@@ -747,8 +752,8 @@ Single-level diagnostics for copy 3 cleared levels 1, 2 and 3 in 15/20 each, wit
 1.75 lives lost per game. A 322-value view adding a level bucket and `dots_remaining` scored
 1.6 mean highest level, and chain-only training scored 1.75. Ensembles of the strongest
 level-21 checkpoints did not beat the single temp-1.0 checkpoint: temp-1.0 + temp-0.5 +
-temp-2.0 reached 96/100 selection clears with 0.53 lives lost, and temp-1.0 + temp-0.5 reached
-95/100 with 0.55 lives, against 98/100 and 0.52 for temp-1.0 alone.
+temp-2.0 reached 96/100 selection clears in the simulator with 0.53 lives lost, and temp-1.0 +
+temp-0.5 reached 95/100 with 0.55 lives, against 98/100 and 0.52 for temp-1.0 alone.
 
 A chain model needs near-planner zero-death play on every board to survive 235 boards with
 three lives; the current 2-layer MLP on local scalar features is far from that. Training on
@@ -762,7 +767,7 @@ any search rewrite.
 
 1. **MAME-missing fields.** The selected checkpoint uses `pacman_desired`,
    `pacman_corner_from` and `pacman_pause_frames`, which `games/pacman.toml` does not read.
-   On the same 100 selection seeds:
+   On the same 100 selection seeds, in the simulator:
    - original view: 98/100 clears, 63 zero-death, 0.52 lives lost;
    - live-MAME fallback view (desired replaced by played action, pause and corner zero):
      55/100, 23 zero-death, 1.86 lives;
