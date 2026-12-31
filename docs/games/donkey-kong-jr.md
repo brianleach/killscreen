@@ -105,7 +105,7 @@ uv run python scripts/record_plain.py --screen jr_jungle --seeds 616000-616199 \
   --out data/jr_jungle/plain --random-share 0.2
 uv run python scripts/pretrain.py --game dkongjr --jr-screen jr_jungle \
   --examples data/jr_jungle/plain --holdout $(seq 616180 616199) --updates 8000 --batch 1024 \
-  --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/jungle.pt
+  --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/dkongjr_jungle.pt
 uv run python scripts/record_plain.py --screen jr_chains --seeds 622000-622299 \
   --out data/jr_chains/plain --random-share 0.2
 uv run python scripts/pretrain.py --game dkongjr --jr-screen jr_chains \
@@ -117,7 +117,7 @@ uv run python scripts/record_plain.py --screen jr_chains --seeds 623000-623199 \
 uv run python scripts/pretrain.py --game dkongjr --jr-screen jr_chains \
   --examples data/jr_chains/plain data/jr_chains/round1 \
   --holdout $(seq 622270 622299) $(seq 623180 623199) --updates 12000 --batch 1024 \
-  --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/chains.pt
+  --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/dkongjr_chains.pt
 
 # the springboard and the chains from level 2 on
 uv run python scripts/record_plain.py --screen jr_springboard --seeds 643000-643299 \
@@ -127,8 +127,8 @@ uv run python scripts/record_plain.py --screen jr_later_chains --seeds 653000-65
 
 # all four as one player
 uv run python scripts/join_nets.py --jr checkpoints/dkongjr_nets/jungle.pt \
-  checkpoints/dkongjr_nets/chains.pt checkpoints/dkongjr_nets/springboard.pt \
-  checkpoints/dkongjr_nets/later_chains.pt --out checkpoints/dkongjr_level2_best.pt
+  checkpoints/dkongjr_nets/chains.pt checkpoints/dkongjr_nets/dkongjr_springboard.pt \
+  checkpoints/dkongjr_nets/dkongjr_later_chains.pt --out checkpoints/dkongjr_level2_best.pt
 ```
 
 The springboard and later-chains nets were trained from those recordings with
