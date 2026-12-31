@@ -7,8 +7,10 @@ JSON, route, recording or network call is used.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -313,6 +315,30 @@ def test_load_api_key_reads_env_file_without_printing(
     captured = capsys.readouterr()
     assert "fw-secret-test" not in captured.out
     assert "fw-secret-test" not in captured.err
+
+
+def test_without_a_key_or_env_file_it_says_what_to_give(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FIREWORKS_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="Set it, or pass --env-file"):
+        load_api_key(None)
+    with pytest.raises(RuntimeError, match="not in .*none.env"):
+        load_api_key(tmp_path / "none.env")
+
+
+@pytest.mark.parametrize("name", ["train", "eval", "promote"])
+def test_the_runner_scripts_assume_no_env_file(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    script = importlib.import_module(f"{name}_fireworks_rl")
+    assert script.parser().get_default("env_file") is None
+
+
+def test_no_tracked_file_names_a_home_folder() -> None:
+    found = subprocess.run(
+        ["git", "grep", "-IlE", "/(home|Users)/[a-z]+/"], cwd=ROOT, capture_output=True, text=True
+    )
+    assert found.stdout == ""
 
 
 def test_dry_run_cli_is_local_and_writes_summary(

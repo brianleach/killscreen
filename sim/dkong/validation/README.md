@@ -22,7 +22,8 @@ tile past the drawn ends for barrel movement, as the game does.
 Replay a recorded frame-level trace:
 
 ```bash
-PYTHONPATH=src .venv/bin/python sim/dkong/validation/replay.py \
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src \
+  .venv/bin/python sim/dkong/validation/replay.py \
   --scene data/sim/dkong/barrel_level1.json \
   --trace data/sim/dkong/trace_net_frame_seed999001.npz \
   --max-frames 2445
@@ -39,7 +40,8 @@ speed/launch/air/foot/last-girder-y of all ten barrel slots.
 Replay a frame-level rivet trace:
 
 ```bash
-PYTHONPATH=src .venv/bin/python sim/dkong/validation/replay_rivet.py \
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src \
+  .venv/bin/python sim/dkong/validation/replay_rivet.py \
   --trace data/sim/dkong/rivet_frames/130002.npz
 ```
 
@@ -93,7 +95,7 @@ KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src \
   .venv/bin/python sim/dkong/validation/extract_scene.py \
   --out data/sim/dkong/barrel_level1.json
 
-PYTHONPATH=src .venv/bin/python - <<'PY'
+KILLSCREEN_ROM_PATH=/path/to/roms PYTHONPATH=src .venv/bin/python - <<'PY'
 import json
 from killscreen.dkong_sim_play import run_playthrough
 
@@ -106,7 +108,9 @@ all runtime scene data out of the repository. One verified run reached level 22 
 after 254,150 frames and 116 screen transitions, score 722,300: one death on level 12 rivets
 and three level-22 bonus-timeout deaths at frames 251808, 252832 and 253856. The controllers
 are scripted Python rule/lookahead planners, not a learned policy, and this is a simulator
-playthrough, not a live MAME playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed,
+playthrough, not a live MAME playthrough. The barrel screens have no fireballs or hammers in the
+simulator, and the controllers look ahead by cloning it, random numbers included, so they see
+exactly what will happen. Caveat: the simulator keeps `rng.idle_loops` fixed,
 and the driver forces its parity to odd at level 22 or above; with an even byte the barrel
 throw window closes at half bonus and the level-22 kill screen would never make its fourth
 throw or time out. The real game's idle-loop count changes from frame to frame.

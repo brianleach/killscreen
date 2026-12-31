@@ -1,3 +1,6 @@
+mod common;
+
+use common::made_up_tables;
 use killscreen_dkong_core::{
     fx_px, fx_to_px, Action, FireballState, Item, Ladder, Phase, Platform, Point, RngState, Scene,
     ScreenKind, Sim,
@@ -29,6 +32,7 @@ fn rivet_scene() -> Scene {
         extra_life_score: 7000,
         rng: RngState::default(),
         barrel: None,
+        tables: made_up_tables(),
     }
 }
 

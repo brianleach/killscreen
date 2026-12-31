@@ -1,6 +1,6 @@
 use crate::rivet::{
     floor_at_y, floor_index, ladders, rivet_bit, update_mask, FireballState, HammerState,
-    BOUNCE_TABLE, FIRE_HIT_X, FIRE_HIT_Y, FIRE_X, FLOOR_Y, GAP_LEFT, GAP_RIGHT, HAMMER_HIT_DX,
+    FIRE_HIT_X, FIRE_HIT_Y, FIRE_X, FLOOR_Y, GAP_LEFT, GAP_RIGHT, HAMMER_HIT_DX,
     HAMMER_HIT_DY, HAMMER_POS, HAMMER_SMASH_FREEZE, HAMMER_TICKS, KONG_X, PICK_EVERY, RIVET_X,
     SPAWN_LEFT_X, SPAWN_RIGHT_X,
 };
@@ -370,7 +370,7 @@ impl Sim {
             }
             _ => {}
         }
-        fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+        fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
         self.state.fireballs[index] = fireball;
     }
 

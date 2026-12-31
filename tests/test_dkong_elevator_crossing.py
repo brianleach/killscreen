@@ -93,6 +93,7 @@ def test_a_move_into_a_spring_or_off_an_end_is_worth_nothing():
     assert _worths(_at(173, 112, quiet), "left")["left"] == 0
 
 
+@pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 def test_the_values_stay_as_they_are():
     # Nets are trained on them.
     foot = [crossing_table(offset)[0, _on(FLOOR, FOOT_X), 0].mean() for offset in range(4)]

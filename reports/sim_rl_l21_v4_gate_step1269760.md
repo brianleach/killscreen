@@ -1,7 +1,7 @@
 # Champion/candidate gate
 
-- candidate: /home/bleach/code/killscreen/runs/sim_rl_l21_v4/step_1269760.pt
-- champion: /tmp/opencode/pr-pacman-local/checkpoints/pacman_sim_rl_champion.pt
+- candidate: runs/sim_rl_l21_v4/step_1269760.pt
+- champion: checkpoints/pacman_sim_rl_champion.pt
 - seeds: 20 held-out episodes (800100..800119)
 - levels: 21
 - mode: greedy

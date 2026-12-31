@@ -703,11 +703,17 @@ drives `PySim` across screens, swapping in the runtime scene for each screen, le
 position. One verified run reached level 22 and game over after 254,150 frames and 116 screen
 transitions, score 722,300: one death on level 12 rivets and three level-22 bonus-timeout
 deaths at frames 251808, 252832 and 253856. This is a simulator playthrough, not a live MAME
-playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver forces its
-parity to odd at level 22 or above; with an even byte the barrel throw window closes at half
+playthrough.
+
+Two things make it easier than the real game. The simulator's barrel screens have no fireballs and
+no hammers, at any level. And the controllers look ahead by cloning the simulator, random numbers
+included, so they try each plan against exactly what will happen next, which no player can do.
+
+Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver forces its parity to odd at level 22 or above; with an even byte the barrel throw window closes at half
 bonus and the level-22 kill screen would never make its fourth throw or time out. The real
-game's idle-loop count changes from frame to frame. Runtime scene data stays under gitignored
-`data/` or `/tmp`; the command is in `sim/dkong/validation/README.md`.
+game's idle-loop count changes from frame to frame. The motion tables come from your own ROM
+(`KILLSCREEN_ROM_PATH`). Runtime scene data stays under gitignored `data/` or `/tmp`; the command
+is in `sim/dkong/validation/README.md`.
 
 ## Adding the game
 

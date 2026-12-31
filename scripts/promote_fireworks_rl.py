@@ -5,13 +5,13 @@ training session checkpoints, promotes the final sampler snapshot (or a named
 checkpoint) to ``--output-model-id``, and writes ``promoted.json``.
 
 List checkpoints without promoting:
-  PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-      /tmp/opencode/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
+  PYTHONPATH=src:/path/to/fireworks-cookbook \
+      /path/to/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
       --run-dir runs/fireworks_pacman_pilot --list
 
 Promote and release the free-tier session slot:
-  PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-      /tmp/opencode/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
+  PYTHONPATH=src:/path/to/fireworks-cookbook \
+      /path/to/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
       --run-dir runs/fireworks_pacman_pilot \
       --output-model-id pacman-rl-pilot-1 \
       --delete-session
@@ -26,8 +26,6 @@ from pathlib import Path
 from typing import Any
 
 from killscreen.fireworks_env import load_api_key
-
-DEFAULT_ENV_FILE = "/home/bleach/code/insert-coin/.env"
 
 
 def normalize_session_name(fw: Any, session: str) -> str:
@@ -124,7 +122,7 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--output-model-id", default=None)
     out.add_argument("--base-model", default=None)
     out.add_argument("--checkpoint-name", default=None)
-    out.add_argument("--env-file", default=DEFAULT_ENV_FILE)
+    out.add_argument("--env-file", help="file with FIREWORKS_API_KEY, if it is not set")
     out.add_argument("--list", action="store_true")
     out.add_argument("--delete-session", action="store_true")
     return out

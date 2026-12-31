@@ -9,6 +9,7 @@ import pytest
 
 pytest.importorskip("killscreen_dkong_sim")
 
+from killscreen.dkong_rom import motion_tables  # noqa: E402
 from killscreen.dkong_sim_play import (  # noqa: E402
     BarrelController,
     BarrelMap,
@@ -41,6 +42,7 @@ def synthetic_barrel_scene(level: int = 1) -> dict:
         "fall_death_px": 15,
         "extra_life_score": 7000,
         "rng": {"random": 0, "frame_clock": 0, "idle_loops": 0},
+        "tables": motion_tables(),
         "barrel": {
             "girders": [
                 {"segments": [{"x0": 16, "y0": 240, "x1": 239, "y1": 240}]},

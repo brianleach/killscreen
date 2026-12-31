@@ -136,7 +136,8 @@ SPOTS = _spots()
 WAYS = _ways()
 
 
-def _spring_spots() -> np.ndarray:
+@lru_cache
+def spring_spots() -> np.ndarray:
     """x and y of a spring, by where it came in and its age in frames."""
     spots = np.full((ENTRIES, RECENT * GAP + STEP, 2), -999.0)
     for entry in range(ENTRIES):
@@ -146,9 +147,6 @@ def _spring_spots() -> np.ndarray:
     return spots
 
 
-SPRING_SPOTS = _spring_spots()
-
-
 def _lives(since: int, ways: np.ndarray) -> np.ndarray:
     """Whether he gets through a step on each of `ways`, by which spring (the last, which came
     `since` frames ago, or the one before) and where it came in."""
@@ -156,7 +154,7 @@ def _lives(since: int, ways: np.ndarray) -> np.ndarray:
     for back in range(RECENT):
         for frame in range(STEP):
             age = back * GAP + since + frame + 1
-            apart = np.abs(SPOTS[ways[frame], None] - SPRING_SPOTS[:, age])
+            apart = np.abs(SPOTS[ways[frame], None] - spring_spots()[:, age])
             lives[back] &= ~((apart[..., 0] < HIT_X) & (apart[..., 1] < HIT_Y))
     return lives
 
