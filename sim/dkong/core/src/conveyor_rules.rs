@@ -1,10 +1,10 @@
 use crate::conveyor::{
     conveyor_belt_at, conveyor_floor_at, fire_floor_at, fire_floor_name_index,
-    fire_ladder_for_floor, fireball_active, mario_fire_floor_y, SideLadderState, EMERGE_Y,
+    fire_ladder_for_floor, fireball_active, mario_fire_floor_y, SideLadderState,
     FIRE_FLOORS, FIRE_REACH_ABOVE, FIRE_REACH_BELOW, FIRE_REACH_X, PIE_LIMIT, PIE_REACH_ABOVE,
     PIE_REACH_BELOW, PIE_REACH_X, PIE_TIMER_RELOAD, SIDE_LADDER_X,
 };
-use crate::rivet::{FireballState, BOUNCE_TABLE};
+use crate::rivet::FireballState;
 use crate::rules::Sim;
 use crate::scene::ScreenKind;
 use crate::state::{fx_px, fx_to_px, Event, Phase};
@@ -277,8 +277,9 @@ impl Sim {
             fireball.emerge_step = fireball.emerge_step.saturating_add(1);
             fireball.x -= 1;
             let step = fireball.emerge_step as usize;
-            fireball.y = EMERGE_Y[step.min(EMERGE_Y.len() - 1)] as i16;
-            if step >= EMERGE_Y.len() - 1 {
+            if let Some(&y) = self.scene.tables.fireball_emerge.get(step) {
+                fireball.y = y as i16;
+            } else {
                 fireball.emerging = false;
                 fireball.base = 120;
                 fireball.y = 120;
@@ -305,7 +306,7 @@ impl Sim {
                     fireball.wait -= 1;
                 }
             }
-            fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+            fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
             self.state.fireballs[index] = fireball;
             return;
         }
@@ -320,7 +321,7 @@ impl Sim {
                     fireball.wait -= 1;
                 }
             }
-            fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+            fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
             self.state.fireballs[index] = fireball;
             return;
         }
@@ -428,7 +429,7 @@ impl Sim {
             }
             _ => {}
         }
-        fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+        fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
         self.state.fireballs[index] = fireball;
     }
 

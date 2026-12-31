@@ -14,6 +14,8 @@ from pathlib import Path
 import killscreen_dkong_sim
 import numpy as np
 
+from killscreen.dkong_rom import with_tables
+
 FIELDS = [
     "score",
     "lives",
@@ -342,7 +344,7 @@ def initial_state(scene: dict, trace_ram: np.ndarray, start_row: int = 0) -> dic
 
 
 def replay(scene_path: Path, trace_path: Path, max_frames: int | None, start_row: int) -> dict:
-    scene = json.loads(scene_path.read_text())
+    scene = with_tables(json.loads(scene_path.read_text()))
     trace = np.load(trace_path)
     ram_rows = trace["ram"]
     actions = trace["actions"]

@@ -1,10 +1,10 @@
 use crate::elevator::{
     elevator_bonus_reload, elevator_fireball_active, fire_floor_index, fire_floors,
     fire_ladder_for, SpringState, LIFT_DOWN_X, LIFT_LAND_MAX, LIFT_LAND_MIN, LIFT_TOP, LIFT_UP_X,
-    LIFT_X_MAX, LIFT_X_MIN, SPRING_BOUNCE, SPRING_DROP_FROM, SPRING_END, SPRING_HIT_X,
+    LIFT_X_MAX, LIFT_X_MIN, SPRING_DROP_FROM, SPRING_END, SPRING_HIT_X,
     SPRING_HIT_Y, SPRING_TABLE_LOW, SPRING_TOP,
 };
-use crate::rivet::{FireballState, BOUNCE_TABLE};
+use crate::rivet::FireballState;
 use crate::rules::Sim;
 use crate::scene::ScreenKind;
 use crate::state::{fx_px, fx_to_px, Event, Phase};
@@ -157,18 +157,9 @@ impl Sim {
         self.state.difficulty = self.state.level.clamp(1, 5);
         self.state.fire_counter = 0;
         self.state.difficulty_counter = 0;
-        let initial = [
-            (55, 244),
-            (55, 192),
-            (55, 140),
-            (119, 112),
-            (119, 164),
-            (119, 216),
-        ];
-        for (index, (x, y)) in initial.into_iter().enumerate() {
-            if let Some(lift) = self.state.lifts.get_mut(index) {
-                *lift = crate::elevator::LiftState::new(1, x, y);
-            }
+        let starts = self.scene.tables.lift_starts;
+        for (lift, (x, y)) in self.state.lifts.iter_mut().zip(starts) {
+            *lift = crate::elevator::LiftState { status: 1, x, y };
         }
         for fireball in &mut self.state.fireballs {
             *fireball = FireballState::default();
@@ -259,6 +250,7 @@ impl Sim {
     }
 
     fn elevator_update_springs(&mut self) {
+        let bounce = &self.scene.tables.spring_arc;
         for spring in &mut self.state.springs {
             if spring.status != 1 {
                 continue;
@@ -270,11 +262,11 @@ impl Sim {
                 spring.y += 3;
             } else {
                 spring.x = (spring.x + 2) & 0xFF;
-                if (at as usize) >= SPRING_BOUNCE.len() {
+                if (at as usize) >= bounce.len() {
                     spring.arc = SPRING_TABLE_LOW;
                     falling = spring.x >= SPRING_DROP_FROM as i16 && spring.x < 240;
                 } else {
-                    spring.y += SPRING_BOUNCE[at as usize] as i16;
+                    spring.y += bounce[at as usize] as i16;
                     spring.arc = spring.arc.wrapping_add(1);
                 }
             }
@@ -392,7 +384,7 @@ impl Sim {
                     fireball.wait -= 1;
                 }
             }
-            fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+            fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
             self.state.fireballs[index] = fireball;
             return;
         }
@@ -407,7 +399,7 @@ impl Sim {
                     fireball.wait -= 1;
                 }
             }
-            fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+            fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
             self.state.fireballs[index] = fireball;
             return;
         }
@@ -522,7 +514,7 @@ impl Sim {
             }
             _ => {}
         }
-        fireball.y = fireball.base + BOUNCE_TABLE[fireball.bob as usize] as i16;
+        fireball.y = fireball.base + self.scene.tables.fireball_bob[fireball.bob as usize] as i16;
         self.state.fireballs[index] = fireball;
     }
 

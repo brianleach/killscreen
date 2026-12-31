@@ -7,6 +7,7 @@ MAME 0.289; x and y are Mario's RAM position.
 
 from __future__ import annotations
 
+from killscreen.dkong_rom import motion_tables
 from killscreen.dkong_route import CLEARED, LOST, State, playing
 
 ELEVATOR_SCREEN = 3
@@ -204,9 +205,9 @@ def elevator_reward(before: State, state: State) -> tuple[float, bool]:
 
 # -- springs ---------------------------------------------------------------
 
-# A spring moves 2 px right a frame and adds these to its y, again and again, until it comes
-# down at x 183 or more; then it drops 3 px a frame. (The game's table at $39AA.)
-BOUNCE = (-3, -3, -3, -2, -2, -2, -2, -1, -1, 0, -1, 0, 0, 1, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3)
+# A spring moves 2 px right a frame and bounces, again and again, until it comes
+# down at x 183 or more; then it drops 3 px a frame. The changes of y are the game's table at
+# $39AA, which `dkong_rom` reads from the ROM.
 TABLE_LOW = 0xAA
 SPRING_TOP = 80  # y at the foot of a bounce
 DROP_FROM = 183
@@ -220,6 +221,7 @@ Path = list[tuple[float, float]]
 
 def spring_path(x: int, y: int, arc: int) -> Path:
     """Where a spring will be, frame by frame, until it leaves the screen."""
+    bounce = motion_tables()["spring_arc"]
     at = (arc - TABLE_LOW) % 256
     # New ones come in at x 248 to 7, so one at the start of a bounce here is about to drop.
     falling = y > SPRING_TOP + 2 or (at == 0 and DROP_FROM <= x < 240)
@@ -229,10 +231,10 @@ def spring_path(x: int, y: int, arc: int) -> Path:
             y += 3
         else:
             x = (x + 2) % 256
-            if at >= len(BOUNCE):
+            if at >= len(bounce):
                 at, falling = 0, DROP_FROM <= x < 240
             else:
-                y += BOUNCE[at]
+                y += bounce[at]
                 at += 1
         if y > SPRING_END:
             break

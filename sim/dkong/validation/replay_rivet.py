@@ -12,6 +12,8 @@ from pathlib import Path
 import killscreen_dkong_sim
 import numpy as np
 
+from killscreen.dkong_rom import with_tables
+
 FLOOR_Y = (240, 200, 160, 120, 80)
 FLOOR_X = ((21, 234), (21, 234), (28, 226), (36, 218), (44, 210))
 LADDERS = ((27, 123, 227), (35, 91, 163, 219), (43, 123, 211), (51, 83, 171, 203), ())
@@ -266,7 +268,7 @@ def initial_state(scene: dict, ram: bytes) -> dict:
 
 
 def replay_frame_trace(trace_path: Path, max_frames: int | None = None) -> dict:
-    scene = rivet_scene()
+    scene = with_tables(rivet_scene())
     scene_json = json.dumps(scene)
     trace = np.load(trace_path)
     ram_rows = trace["ram"]

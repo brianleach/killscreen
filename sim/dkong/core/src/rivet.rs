@@ -17,9 +17,6 @@ pub const HAMMER_HIT_DX: i32 = 9;
 pub const HAMMER_HIT_DY: i32 = 5;
 pub const FIRE_HIT_X: i32 = 8;
 pub const FIRE_HIT_Y: i32 = 7;
-pub const BOUNCE_TABLE: [i8; 18] = [
-    -1, 0, -1, -1, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -1, -1, 0,
-];
 pub const PICK_EVERY: u8 = 42;
 
 pub fn ladders(floor: usize) -> &'static [i32] {

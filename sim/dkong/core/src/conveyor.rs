@@ -44,11 +44,6 @@ pub const FIRE_FLOORS: [(&str, i32, i32, i32); 8] = [
     ("TOP", 80, 16, 239),
 ];
 
-pub const EMERGE_Y: [i32; 24] = [
-    128, 123, 120, 118, 116, 115, 114, 113, 112, 112, 111, 111, 111, 112, 112, 113, 114, 115, 116,
-    117, 118, 119, 120, 120,
-];
-
 pub const PIE_TIMER_RELOAD: u8 = 124;
 pub const PIE_REACH_X: i32 = 12;
 pub const PIE_REACH_ABOVE: i32 = 8;

@@ -22,6 +22,7 @@ from killscreen.dkong_elevator_route import (
     spring_path,
     spring_paths,
 )
+from killscreen.dkong_rom import motion_tables
 from killscreen.dkong_route import DYING, PLAYING
 from killscreen.dkong_start import ELEVATORS, start_at
 from killscreen.env import KillscreenEnv, resolve_game
@@ -75,14 +76,14 @@ def test_the_way_gets_shorter_from_ledge_to_ledge():
 def test_a_spring_bounces_on_and_drops_past_the_top_ledge():
     # It comes in at x 3, and is at the foot of a bounce every 50 px.
     path = spring_path(3, 80, TABLE_LOW)
-    assert path[0] == (5, 77)
+    assert path[0] == (5, 80 + motion_tables()["spring_arc"][0])
     assert [x for x, y in path if y == 80 and x < 200][:4] == [51, 53, 101, 103]
     assert path[99:103] == [(203, 80), (203, 83), (203, 86), (203, 89)]
 
 
 def test_a_spring_seen_on_its_last_frame_on_the_ledge_drops():
     assert spring_path(203, 80, TABLE_LOW)[:2] == [(203, 83), (203, 86)]
-    assert spring_path(3, 80, TABLE_LOW)[0] == (5, 77)
+    assert spring_path(3, 80, TABLE_LOW)[0] == (5, 80 + motion_tables()["spring_arc"][0])
 
 
 def test_a_way_is_clear_when_the_springs_miss_it_however_late_he_starts():

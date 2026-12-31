@@ -12,6 +12,8 @@ from pathlib import Path
 import killscreen_dkong_sim
 import numpy as np
 
+from killscreen.dkong_rom import with_tables
+
 LEDGES = {
     "A0": (224, 21, 43),
     "A1": (184, 21, 43),
@@ -341,7 +343,7 @@ def replay_frame_trace(trace_path: Path, max_frames: int | None = None) -> dict:
         else np.zeros(len(ram_rows) - 1, np.uint8)
     )
     level = int(ram_rows[0][0x229])
-    scene = elevator_scene(level)
+    scene = with_tables(elevator_scene(level))
     scene_json = json.dumps(scene)
     state = initial_state(scene, bytes(ram_rows[0]))
     sim = killscreen_dkong_sim.PySim.from_json(scene_json, json.dumps(state))

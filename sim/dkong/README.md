@@ -2,8 +2,8 @@
 
 Headless Rust rules engine for research on Donkey Kong, with PyO3 bindings and a CLI. Read
 `CLEAN_ROOM.md` first: this tree is an independent clean-room reimplementation, ships no ROM
-code or assets, and loads real screen geometry only at runtime from the user's own MAME
-session.
+code or assets, and reads the barrel screen's geometry and the game's motion tables only at
+runtime, from the user's own MAME session and ROM.
 
 ## Layout
 
@@ -35,6 +35,11 @@ A scene JSON is runtime data with functional geometry only: world bounds, spawn 
 platforms (including slopes), ladders, items (hazard, collectible, goal), bonus and RNG
 starting values. Real scene packs are never committed. Committed tests use
 `validation/synthetic_scene.json`, a tiny made-up scene.
+
+Every scene also needs `tables`: the game's four motion tables. None is in this repository.
+`killscreen.dkong_rom.with_tables(scene)` adds them from the `dkong` set in
+`KILLSCREEN_ROM_PATH`; `SimDkongEnv`, the playthrough driver and the replay tools call it, so a
+scene saved before this still works there. The synthetic scene brings made-up ones.
 
 ## State
 
@@ -125,7 +130,9 @@ rule/lookahead controllers for the barrel, conveyor, elevator and rivet screens.
 and game over after 254,150 frames and 116 screen transitions, score 722,300: one death on
 level 12 rivets and three level-22 bonus-timeout deaths at frames 251808, 252832 and 253856.
 This is a rules-engine playthrough by scripted controllers, not a learned-agent result or a
-live MAME playthrough. Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver
+live MAME playthrough. Two things make it easier than the real game: the barrel screens have no
+fireballs or hammers at any level, and the controllers look ahead by cloning the simulator,
+random numbers included, so they see exactly what will happen. Caveat: the simulator keeps `rng.idle_loops` fixed, and the driver
 forces its parity to odd at level 22 or above; with an even byte the barrel throw window closes
 at half bonus and the level-22 kill screen would never make its fourth throw or time out. The
 real game's idle-loop count changes from frame to frame.

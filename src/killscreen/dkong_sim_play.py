@@ -21,6 +21,8 @@ from typing import Any
 
 import killscreen_dkong_sim
 
+from killscreen.dkong_rom import with_tables
+
 NOOP, LEFT, RIGHT, UP, DOWN, JUMP, JUMP_LEFT, JUMP_RIGHT = range(8)
 ACTION_IDS = {
     "noop": NOOP,
@@ -62,7 +64,7 @@ class SceneProvider:
                 f"barrel scene not found: {self.barrel_path}; extract one from MAME into "
                 "gitignored data/ or pass --barrel-scene"
             )
-        self.barrel_template = json.loads(self.barrel_path.read_text())
+        self.barrel_template = with_tables(json.loads(self.barrel_path.read_text()))
         _validation_dir()
         import replay_conveyor
         import replay_elevator
@@ -103,6 +105,7 @@ class SceneProvider:
             scene["difficulty"] = min(max(level, 1), 5)
         else:
             raise ValueError(f"unknown screen {screen!r}")
+        scene["tables"] = self.barrel_template["tables"]
         self._cache[key] = scene
         return scene
 

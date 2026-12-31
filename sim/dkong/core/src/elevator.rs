@@ -12,9 +12,6 @@ pub const LIFT_LAND_MIN: i32 = 7 * 256 + 128;
 pub const LIFT_LAND_MAX: i32 = 10 * 256;
 
 pub const SPRING_TABLE_LOW: u8 = 0xAA;
-pub const SPRING_BOUNCE: [i8; 24] = [
-    -3, -3, -3, -2, -2, -2, -2, -1, -1, 0, -1, 0, 0, 1, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3,
-];
 pub const SPRING_TOP: i32 = 80;
 pub const SPRING_DROP_FROM: i32 = 183;
 pub const SPRING_END: i32 = 246;

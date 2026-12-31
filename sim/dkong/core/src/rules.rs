@@ -157,14 +157,8 @@ impl Sim {
             wave_clock: 0,
             conveyor_extra_spawned: false,
             lifts: if elevators {
-                vec![
-                    LiftState::new(1, 55, 244),
-                    LiftState::new(1, 55, 192),
-                    LiftState::new(1, 55, 140),
-                    LiftState::new(1, 119, 112),
-                    LiftState::new(1, 119, 164),
-                    LiftState::new(1, 119, 216),
-                ]
+                let starts = scene.tables.lift_starts;
+                starts.map(|(x, y)| LiftState { status: 1, x, y }).to_vec()
             } else {
                 Vec::new()
             },
