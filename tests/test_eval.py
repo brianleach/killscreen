@@ -728,6 +728,11 @@ def test_a_game_that_starts_past_level_one_counts_for_no_level_one_or_two_clear(
     assert set(headline_metrics([episode]).values()) == {0}
 
 
+def test_an_old_result_without_lives_by_level_still_counts_its_level_two_clear():
+    episode = _summary_episode() | {"highest_level": 3}
+    assert headline_metrics([episode])["level2_clears"] == 1
+
+
 def test_the_last_screen_counts_as_cleared_when_the_level_went_up():
     played = {"screens_played": ["1-1", "1-4"]}
     stopped = _summary_episode() | played | {"highest_level": 2}

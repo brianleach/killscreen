@@ -261,3 +261,29 @@ def test_closed_loop_records_first_mismatch_and_stops(tmp_path: Path) -> None:
     assert result["levels"][-1]["exact_state_rate"] == 0.5
     assert result["levels"][-1]["mismatched_steps"] == 1
     assert result["levels"][-1]["mismatch_substates"] == {"3": 1}
+
+
+def test_a_closed_loop_without_a_stop_level_reports_the_level_it_ended_on(tmp_path: Path) -> None:
+    board = _one_dot_board()
+    root = tmp_path / "sim_routes"
+    _write_routes(root, board)
+    settings = {"level": 1, "sticky_action_prob": 0.0, "start_delay_max_frames": 0}
+    fake_mame = SimPacmanEnv(board, obs_mode="maze", end_on_level_clear=False, **settings)
+    mirror = SimPacmanEnv(board, obs_mode="maze", end_on_level_clear=False, **settings)
+    fake_mame.reset(seed=5)
+    mirror.reset(seed=5)
+    try:
+        result = harness.play_closed_loop(
+            fake_mame,
+            mirror,
+            make_planner=_make_planner(mirror, board, 5),
+            route_dir_for=lambda level: root / f"L{level}",
+            start_level=1,
+            stop_level=None,
+            max_steps=70,
+        )
+    finally:
+        mirror.close()
+        fake_mame.close()
+    assert [(row["level"], row["cleared"]) for row in result["levels"]] == [(1, True), (2, False)]
+    assert sum(row["states_compared"] for row in result["levels"]) == result["states_compared"]
