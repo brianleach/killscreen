@@ -346,6 +346,30 @@ def test_the_gate_plays_a_pacman_level_start_at_that_level(run, tmp_path, monkey
     assert saved["start_level"] == 21
 
 
+def test_a_full_game_gate_starts_a_level_21_champion_on_level_one(run, tmp_path, monkeypatch):
+    monkeypatch.setattr(train_ppo, "ROOT", tmp_path)
+    started = []
+
+    def evaluate(game, policy, seeds, *, start_level, **kw):
+        started.append(start_level)
+        metrics = ("highest_level", "screens_cleared", "score", "dots_eaten", "ghosts_eaten")
+        return {f"mean_{name}": 1.0 for name in metrics}
+
+    monkeypatch.setattr(train_ppo, "evaluate_policy", evaluate)
+    meta = {"game": "pacman", "obs_mode": "maze_turns", "obs_shape": [150], "frame_skip": 4}
+    meta |= {"stack_frames": 4, "obs_size": [84, 84], "downscale": "area", "n_actions": 5}
+    net = ActorCritic(_space_from_meta(meta), 5)
+    champion = tmp_path / "CHECKPOINT_DIR" / "pacman_champion.pt"
+    champion.parent.mkdir(exist_ok=True)
+    save_checkpoint(str(champion), net, PPOConfig(), meta=meta | {"start_level": 21})
+
+    def reach_a_checkpoint(on_checkpoint, **kw):
+        on_checkpoint(100, net, PPOConfig())
+
+    run("--obs-mode", "maze_turns", "--run-name", "p", during=reach_a_checkpoint)
+    assert started == [None, None]
+
+
 def test_no_gate_only_saves_checkpoints(run, monkeypatch):
     saved = []
     monkeypatch.setattr(train_ppo, "save_checkpoint", lambda path, *a, **kw: saved.append(path))

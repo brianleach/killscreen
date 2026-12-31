@@ -236,11 +236,14 @@ def run_episode(
 
 def headline_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, int]:
     """Level-1/level-2 outcomes. Lives are counted as those of the start less those lost on
-    level 1, so an extra life won there does not hide a lost one."""
+    level 1, so an extra life won there does not hide a lost one. A game that started past
+    level 1 adds to none of them."""
     reached = two_plus = clean = level2_clears = 0
     for episode in episodes:
         by_level = {int(k): v for k, v in (episode.get("lives_by_level") or {}).items()}
         rounds = episode.get("rounds_per_level", 1)
+        if by_level and 1 not in by_level:
+            continue
         if by_level.get(1 + rounds) is not None:
             reached += 1
             by_round = {int(k): v for k, v in episode["lives_lost_by_level"].items()}
@@ -307,13 +310,18 @@ class Mark:
 
 def screen_metrics(episodes: Sequence[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """Games that reached and that cleared each "level-screen" of Donkey Kong. A level that shows
-    a screen more than once counts it at its first clear."""
+    a screen more than once counts it at its first clear. The last screen of a game was cleared
+    if the level went up after it, as when the game was stopped there."""
     played = [e.get("screens_played", []) for e in episodes]
+    cleared = [
+        screens if screens and e["highest_level"] > int(screens[-1].split("-")[0]) else screens[:-1]
+        for e, screens in zip(episodes, played, strict=True)
+    ]
     names = sorted({name for screens in played for name in screens})
     return {
         "reached_by_screen": {name: sum(name in screens for screens in played) for name in names},
         "cleared_by_screen": {
-            name: sum(name in screens[:-1] for screens in played) for name in names
+            name: sum(name in screens for screens in cleared) for name in names
         },
     }
 

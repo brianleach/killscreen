@@ -716,3 +716,20 @@ def test_evaluate_policy_is_deterministic():
     b = evaluate_policy("pacman", lambda seed: random_policy(5, seed=seed), [3, 4], **kwargs)
     assert np.allclose(a["mean_score"], b["mean_score"])
     assert [e["score"] for e in a["episodes"]] == [e["score"] for e in b["episodes"]]
+
+
+@pytest.mark.parametrize("start", [2, 3, 21])
+def test_a_game_that_starts_past_level_one_counts_for_no_level_one_or_two_clear(start):
+    episode = _summary_episode() | {
+        "highest_level": start + 1,
+        "lives_by_level": {start: 3, start + 1: 3},
+        "lives_lost_by_level": {start: 0, start + 1: 0},
+    }
+    assert set(headline_metrics([episode]).values()) == {0}
+
+
+def test_the_last_screen_counts_as_cleared_when_the_level_went_up():
+    played = {"screens_played": ["1-1", "1-4"]}
+    stopped = _summary_episode() | played | {"highest_level": 2}
+    lost = _summary_episode() | played | {"highest_level": 1}
+    assert summarize([stopped, lost])["cleared_by_screen"] == {"1-1": 2, "1-4": 1}

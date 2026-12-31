@@ -170,6 +170,13 @@ selected buffer checkpoint.
 
 ### Diagnosis
 
+The four pure RL runs above had a fault in the trainer, found in review on December 31, 2026 and
+mended since. It subtracted the running mean from every reward. In v2 to v4 that mean was negative, so
+a step in which nothing happened was paid, and surviving forever was worth as much as a clear or
+more. Their scores are what those nets really did, but they do not show what recurrent PPO can do
+with the reward as it was meant. None has been trained again. The `--critic-warmup` of v3 also
+changed the policy, which it should have left alone; that is mended too.
+
 - Pure RL does learn to survive longer and eat more dots, but it is still far below the old
   warm-started baseline and the 80 of 100 success bar.
 - The policy oscillates and buffers blocked directions much more than the old baseline:
@@ -178,7 +185,8 @@ selected buffer checkpoint.
   low survival.
 - Recurrence is doing real work; resetting the GRU hidden state every step lowers dots.
 - The new action-state observation and the reward/discount changes did not close the gap in
-  2M to 3M steps. More blind PPO tuning is not justified.
+  2M to 3M steps. More blind PPO tuning is not justified by these runs, nor ruled out: see the fault
+  above.
 
 ### LLM and Fireworks side track
 

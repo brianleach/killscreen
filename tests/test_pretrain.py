@@ -1147,3 +1147,16 @@ def test_a_screen_of_donkey_kong_jr_trains_from_states_and_held_actions(
     assert "2 games, 4 training steps, 4 test steps" in capsys.readouterr().out
     _, meta = load_checkpoint(str(tmp_path / "out.pt"))
     assert (meta["obs_mode"], meta["obs_shape"]) == ("jr_chains", [chains_feature_count()])
+
+
+def test_an_ablation_of_grid_recordings_is_what_the_net_trains_on(tmp_path, monkeypatch):
+    from killscreen.ppo import load_checkpoint
+
+    _hard_maze_examples(tmp_path / "games", resolve_game("pacman"))
+    for name in ("a", "b"):
+        grid = np.full((4, 310), 0.5, dtype=np.float32)
+        np.save(tmp_path / "games" / name / "maze_turns_actions_history_buffer_grid.npy", grid)
+    _pretrain(monkeypatch, tmp_path, None, extra=["--buffer-ablation", "zero"])
+    _, meta = load_checkpoint(str(tmp_path / "out.pt"))
+    assert meta["obs_mode"] == "maze_turns_actions_history_buffer_zero"
+    assert meta["obs_shape"] == [300]

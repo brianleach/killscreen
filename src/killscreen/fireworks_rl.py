@@ -216,6 +216,7 @@ async def play_episode(
             last_prompt_tokens = len(prompt_ids)
             completion = await sample_fn(prompt_ids, **sample_kwargs)
             if completion is None:
+                error = "no completion"
                 break
             try:
                 out_tokens, out_logprobs, finish_reason = completion_tokens(completion)
@@ -223,6 +224,7 @@ async def play_episode(
                 error = str(exc)
                 break
             if not out_tokens:
+                error = "empty completion"
                 break
             last_completion_tokens = len(out_tokens)
             try:

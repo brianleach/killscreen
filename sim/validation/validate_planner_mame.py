@@ -303,9 +303,7 @@ def play_closed_loop(
             route_hits += planner.route_hits
             adaptive_plans += getattr(planner, "adaptive_plans", 0)
         now = time.perf_counter()
-        completed = bool(level_records) and (
-            stop_level is None or level_records[-1]["level"] >= stop_level
-        )
+        completed = stop_level is not None and current_level > stop_level
         if not completed:
             level_states = states_compared_total - level_start_states
             level_exact = exact_states_total - level_start_exact

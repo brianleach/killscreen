@@ -478,7 +478,7 @@ def parser() -> argparse.ArgumentParser:
         "--normalize-rewards",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="normalize rewards with a running mean and standard deviation",
+        help="divide rewards by their running standard deviation",
     )
     out.add_argument("--reward-scale", type=float, default=1.0)
     out.add_argument("--reward-clip", type=float, default=10.0)

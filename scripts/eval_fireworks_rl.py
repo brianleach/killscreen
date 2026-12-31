@@ -33,6 +33,26 @@ def load_random_directions(path: str | Path | None) -> Any:
     return np.asarray(np.load(path)).reshape(-1)
 
 
+def totals(summaries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Means over the games that were played out; a game the sampler broke off only counts as
+    failed."""
+    played = [s for s in summaries if "error" not in s]
+
+    def mean(key: str) -> float:
+        return sum(s[key] for s in played) / len(played) if played else 0.0
+
+    return {
+        "games": len(played),
+        "failed_games": len(summaries) - len(played),
+        "mean_reward": mean("reward"),
+        "mean_score": mean("score"),
+        "mean_steps": mean("steps"),
+        "mean_parse_failures": mean("parse_failures"),
+        "level_display_reached": max((s["level_display"] for s in played), default=0),
+        "seeds": [s["seed"] for s in summaries],
+    }
+
+
 async def evaluate(args: argparse.Namespace, config: EpisodeConfig) -> dict[str, Any]:
     from fireworks.training.sdk import FiretitanServiceClient
     from training.utils import build_renderer
@@ -104,19 +124,7 @@ async def evaluate(args: argparse.Namespace, config: EpisodeConfig) -> dict[str,
             out.write_text(
                 "\n".join(json.dumps(summary) for summary in summaries) + "\n"
             )
-        total = len(summaries)
-        aggregate = {
-            "games": total,
-            "mean_reward": sum(s["reward"] for s in summaries) / total if total else 0.0,
-            "mean_score": sum(s["score"] for s in summaries) / total if total else 0.0,
-            "mean_steps": sum(s["steps"] for s in summaries) / total if total else 0.0,
-            "mean_parse_failures": (
-                sum(s["parse_failures"] for s in summaries) / total if total else 0.0
-            ),
-            "level_display_reached": max((s["level_display"] for s in summaries), default=0),
-            "model_path": args.model_path,
-            "seeds": [s["seed"] for s in summaries],
-        }
+        aggregate = totals(summaries) | {"model_path": args.model_path}
         print(json.dumps(aggregate, indent=2), flush=True)
         return aggregate
     finally:
