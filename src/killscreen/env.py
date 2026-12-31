@@ -100,15 +100,18 @@ MAZE_VIEWS = {
         turns_actions_history_buffer_grid_feature_count,
         "blinky_sprite",
     ),
+    "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
+    "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
+}
+MAZE_MODES = tuple(MAZE_VIEWS)
+# The simulator's views: those above, and one whose last values only its Rust engine works out.
+SIM_MAZE_VIEWS = MAZE_VIEWS | {
     "maze_turns_actions_history_buffer_search": (
         TurnsActionsHistoryBufferSearchView,
         turns_actions_history_buffer_search_feature_count,
         "blinky_sprite",
     ),
-    "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
-    "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
-MAZE_MODES = tuple(MAZE_VIEWS)
 # Each maze view here starts with all the values of the view named before it, in order.
 MAZE_VIEW_BASES = {
     "maze_ahead": "maze",

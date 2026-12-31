@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from killscreen.env import MAZE_VIEWS, KillscreenEnv, resolve_game
+from killscreen.env import MAZE_VIEWS, SIM_MAZE_VIEWS, KillscreenEnv, resolve_game
 from killscreen.maze import Maze
 from killscreen.planner import Planner, follow
 
@@ -174,6 +174,12 @@ def test_every_load_runs_its_frame_holding_the_live_action():
         assert all(calls[i - 1] == (held, 1) for i in loads)
     finally:
         env.close()
+
+
+def test_the_live_game_refuses_the_view_only_the_simulator_can_fill():
+    (view,) = set(SIM_MAZE_VIEWS) - set(MAZE_VIEWS)
+    with pytest.raises(ValueError, match="obs_mode must be one of"):
+        KillscreenEnv("pacman", obs_mode=view)
 
 
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")

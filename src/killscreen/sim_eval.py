@@ -409,10 +409,10 @@ def load_policy_adapter(
 
 
 def env_config_from_meta(meta: dict[str, Any], frame_skip: int | None = None) -> dict[str, Any]:
-    from killscreen.env import MAZE_VIEWS
+    from killscreen.env import SIM_MAZE_VIEWS
 
     obs_mode = meta.get("obs_mode")
-    if obs_mode not in MAZE_VIEWS:
+    if obs_mode not in SIM_MAZE_VIEWS:
         raise ValueError(f"simulator evaluation supports maze views, not {obs_mode!r}")
     if meta.get("until_ready"):
         raise ValueError("SimPacmanEnv does not support until_ready checkpoints")
