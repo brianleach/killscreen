@@ -36,9 +36,8 @@ def load_api_key(
                 if value:
                     os.environ[env_var] = value
                     return value
-    raise RuntimeError(
-        f"{env_var} is not set and was not found in {env_file if env_file else 'an env file'}"
-    )
+    looked = f" and not in {env_file}" if env_file else ""
+    raise RuntimeError(f"{env_var} is not set{looked}. Set it, or pass --env-file PATH.")
 
 
 def append_extra_site_packages() -> None:

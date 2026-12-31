@@ -22,7 +22,6 @@ from killscreen.fireworks_rl import (
     play_episode,
 )
 
-DEFAULT_ENV_FILE = "/home/bleach/code/insert-coin/.env"
 DEFAULT_BOARD = "data/sim/board_l21.json"
 
 
@@ -144,7 +143,7 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--num-games", type=int, default=4)
     out.add_argument("--seed-base", type=int, default=920000)
     out.add_argument("--out-jsonl", default=None)
-    out.add_argument("--env-file", default=DEFAULT_ENV_FILE)
+    out.add_argument("--env-file", help="file with FIREWORKS_API_KEY, if it is not set")
     return out
 
 

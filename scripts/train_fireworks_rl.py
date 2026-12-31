@@ -11,11 +11,11 @@ Dry run, local and network-free:
       --board data/sim/board_l21.json
 
 Real free-tier pilot (use the Fireworks venv and cookbook):
-  PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-      /tmp/opencode/fireworks-venv/bin/python -u scripts/train_fireworks_rl.py \
+  PYTHONPATH=src:/path/to/fireworks-cookbook \
+      /path/to/fireworks-venv/bin/python -u scripts/train_fireworks_rl.py \
       --board data/sim/board_l21.json \
       --random-directions /path/to/runtime_rng_cand.npy \
-      --env-file /home/bleach/code/insert-coin/.env \
+      --env-file /path/to/.env \
       --base-model accounts/fireworks/models/inkling-2-small \
       --tokenizer-model thinkingmachines/Inkling-2-Small \
       --renderer-name inkling2_disable_thinking \
@@ -49,7 +49,6 @@ from killscreen.fireworks_rl import (
     validate_trace_prefixes,
 )
 
-DEFAULT_ENV_FILE = "/home/bleach/code/insert-coin/.env"
 DEFAULT_BOARD = "data/sim/board_l21.json"
 
 
@@ -306,7 +305,7 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--max-concurrency-rollout-sample", type=int, default=8)
     out.add_argument("--snapshot-prefix", default="pacman-rl")
     out.add_argument("--run-dir", default=f"./fireworks_pacman_rl_{int(time.time())}")
-    out.add_argument("--env-file", default=DEFAULT_ENV_FILE)
+    out.add_argument("--env-file", help="file with FIREWORKS_API_KEY, if it is not set")
     out.add_argument("--wandb-entity", default=None)
     out.add_argument("--wandb-project", default="pacman-fireworks-rl")
     out.add_argument("--wandb-run-name", default=None)

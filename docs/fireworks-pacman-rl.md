@@ -60,16 +60,15 @@ The real board JSON and frightened-turn table are runtime paths, for example
 traces, states, routes, recordings or checkpoints. Unit tests build a made-up
 28 by 31 board in a temporary directory and make no network calls.
 
-The Fireworks venv is `/tmp/opencode/fireworks-venv` and the cookbook is
-`/tmp/opencode/fireworks-cookbook`. That venv does not contain gymnasium or the
-compiled `killscreen_sim` extension, so set `KILLSCREEN_SITE_PACKAGES` to the
+The commands below use a Fireworks venv in `/path/to/fireworks-venv` and the
+cookbook in `/path/to/fireworks-cookbook`: put your own paths there. That venv
+does not contain gymnasium or the compiled `killscreen_sim` extension, so set `KILLSCREEN_SITE_PACKAGES` to the
 project venv site-packages directory. The helper appends it after the Fireworks
 site-packages, so Fireworks, torch and transformers stay from the Fireworks
 venv.
 
-The API key is read at runtime from `FIREWORKS_API_KEY` or from the env file
-under `--env-file` (default `/home/bleach/code/insert-coin/.env`). It is never
-printed.
+The API key is read at runtime from `FIREWORKS_API_KEY`, or from the file given
+with `--env-file`. There is no default file, and the key is never printed.
 
 ## Dry run
 
@@ -80,7 +79,7 @@ is not importable. With the Fireworks venv it uses the real Inkling tokenizer
 and renderer when cached.
 
 ```bash
-PYTHONPATH=src /home/bleach/code/killscreen/.venv/bin/python \
+PYTHONPATH=src .venv/bin/python \
   scripts/train_fireworks_rl.py --dry-run \
   --board data/sim/board_l21.json \
   --run-dir runs/fireworks_dry_run
@@ -89,9 +88,9 @@ PYTHONPATH=src /home/bleach/code/killscreen/.venv/bin/python \
 Or with the real renderer:
 
 ```bash
-KILLSCREEN_SITE_PACKAGES=/home/bleach/code/killscreen/.venv/lib/python3.12/site-packages \
-PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-/tmp/opencode/fireworks-venv/bin/python \
+KILLSCREEN_SITE_PACKAGES=$PWD/.venv/lib/python3.12/site-packages \
+PYTHONPATH=src:/path/to/fireworks-cookbook \
+/path/to/fireworks-venv/bin/python \
   scripts/train_fireworks_rl.py --dry-run \
   --board data/sim/board_l21.json \
   --run-dir runs/fireworks_dry_run
@@ -109,12 +108,12 @@ Inkling 2 Small with `thinkingmachines/Inkling-2-Small` and renderer
 `inkling2_disable_thinking`.
 
 ```bash
-KILLSCREEN_SITE_PACKAGES=/home/bleach/code/killscreen/.venv/lib/python3.12/site-packages \
-PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-/tmp/opencode/fireworks-venv/bin/python -u scripts/train_fireworks_rl.py \
+KILLSCREEN_SITE_PACKAGES=$PWD/.venv/lib/python3.12/site-packages \
+PYTHONPATH=src:/path/to/fireworks-cookbook \
+/path/to/fireworks-venv/bin/python -u scripts/train_fireworks_rl.py \
   --board data/sim/board_l21.json \
   --random-directions /path/to/runtime_rng_cand.npy \
-  --env-file /home/bleach/code/insert-coin/.env \
+  --env-file /path/to/.env \
   --base-model accounts/fireworks/models/inkling-2-small \
   --tokenizer-model thinkingmachines/Inkling-2-Small \
   --renderer-name inkling2_disable_thinking \
@@ -141,8 +140,8 @@ release the free-tier slot.
 List the session checkpoints first if needed:
 
 ```bash
-PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-/tmp/opencode/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
+PYTHONPATH=src:/path/to/fireworks-cookbook \
+/path/to/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
   --run-dir runs/fireworks_pacman_pilot --list
 ```
 
@@ -150,8 +149,8 @@ Promote the final sampler snapshot to a model ID. `--delete-session` closes the
 session after promotion and releases the free-tier slot:
 
 ```bash
-PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-/tmp/opencode/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
+PYTHONPATH=src:/path/to/fireworks-cookbook \
+/path/to/fireworks-venv/bin/python scripts/promote_fireworks_rl.py \
   --run-dir runs/fireworks_pacman_pilot \
   --output-model-id pacman-rl-pilot-1 \
   --delete-session
@@ -197,9 +196,9 @@ The simulator eval helper uses the same text observation, action parser and
 episode loop as training:
 
 ```bash
-KILLSCREEN_SITE_PACKAGES=/home/bleach/code/killscreen/.venv/lib/python3.12/site-packages \
-PYTHONPATH=src:/tmp/opencode/fireworks-cookbook \
-/tmp/opencode/fireworks-venv/bin/python scripts/eval_fireworks_rl.py \
+KILLSCREEN_SITE_PACKAGES=$PWD/.venv/lib/python3.12/site-packages \
+PYTHONPATH=src:/path/to/fireworks-cookbook \
+/path/to/fireworks-venv/bin/python scripts/eval_fireworks_rl.py \
   --model-path "$(python -c 'import json; print(json.load(open("runs/fireworks_pacman_pilot/result.json"))["final_sampler_snapshot"])')" \
   --board data/sim/board_l21.json \
   --random-directions /path/to/runtime_rng_cand.npy \
