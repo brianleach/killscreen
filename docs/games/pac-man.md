@@ -557,8 +557,8 @@ Simulator results before the early-turn buffering change below:
   candidate, so this is a planner result, not a learned policy. Early-turn buffering below
   lowers this to 0.01 lives lost per board and reaches the kill screen under sticky actions.
 - The older learned policy cleared 35/100 level-21 boards with 2.61 lives lost. The
-  planner-guided DAgger copy below now clears 98/100 selection seeds with 0.52 lives lost.
-  A mixed-level checkpoint improves lower levels but regresses level 21.
+  planner-guided DAgger copy below now clears 98/100 selection seeds with 0.52 lives lost in
+  the simulator. A mixed-level checkpoint improves lower levels but regresses level 21.
 - Intermission cutscene actor positions and timers are not frame-exact; live play and level
   transitions match MAME. The simulator stops after a level clear, so training and evaluation
   end an episode at the clear. Continued play on the level-256 kill screen is also not
@@ -690,8 +690,33 @@ gitignored). On the untouched final-test seeds 800200-800299 it cleared 93/100 b
 were exceeded (selection 98/100, final test 93/100 against 80/100 and a 95/100 stretch goal),
 while lives lost is slightly above the 0.50 target on both blocks. All evaluations are in
 the simulator, greedy, sticky actions 0.25, start delay 0-30, with the learned network acting
-alone and no planner loaded. Live MAME validation has not been run because
-`KILLSCREEN_ROM_PATH` is unset on this machine.
+alone and no planner loaded.
+
+### The same games in live MAME
+
+On December 31, 2026 the selected checkpoint and the one retrained for live MAME (see "MAME-missing
+fields" below) each played seeds 955000-955099 twice, once in the simulator and once in live MAME:
+level 21, greedy, sticky actions 0.25, start delay 0-30, 100 games each.
+
+| policy | played in | clears | zero-death | lives lost |
+|---|---|---:|---:|---:|
+| `pac21_guided_buffer_best.pt` (selected) | simulator | 91/100 | 72 | 0.52 |
+| `pac21_guided_buffer_best.pt` (selected) | live MAME | 83/100 | 18 | 1.42 |
+| `pac21_mame_fallback_best.pt` | simulator | 93/100 | 58 | 0.67 |
+| `pac21_mame_fallback_best.pt` | live MAME | 93/100 | 58 | 0.67 |
+
+The 98/100 and 93/100 above are simulator scores. In live MAME the selected checkpoint does worse,
+because `games/pacman.toml` does not read three of the values it was trained on. The retrained one
+does not use them. To run it again:
+
+```sh
+KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_mame_learned.py \
+    --policy data/checkpoints/pac21_guided_buffer_best.pt --seeds 955000-955099 --levels 21 \
+    --sticky 0.25 --delay 30 --workers 5 --out-dir data/eval_mame
+uv run python scripts/eval_sim_learned.py --policy data/checkpoints/pac21_guided_buffer_best.pt \
+    --board data/sim/board_l21.json --random-directions data/sim/random_directions.npy \
+    --seeds 955000-955099 --levels 21 --sticky 0.25 --delay 30 --workers 5 --out data/eval_sim.json
+```
 
 Negative results kept for the record:
 
@@ -744,9 +769,8 @@ any search rewrite.
    - all three zeroed: 0/100, 0 zero-death, 3.00 lives.
    Retraining on the live-MAME fallback view recovered to 91/100 clears, 58 zero-death and
    0.70 lives; the zeroed retrain reached 18/20 clears and 0.75 lives on 20 selection seeds.
-   So these fields matter: dropping them costs about 7 clears and 0.18 lives even after
-   retraining. Live MAME validation needs RAM addresses for them, or must accept the lower
-   fallback score.
+   So these fields matter: on these simulator seeds, dropping them costs about 7 clears and 0.18
+   lives even after retraining.
 
 2. **Death clustering.** The selected checkpoint and temp-0.5 checkpoint had strongly
    correlated per-seed lives lost: Pearson 0.80 and Spearman 0.87 on selection 100, Pearson
@@ -776,7 +800,7 @@ The ablation views (`maze_turns_actions_history_buffer_mame`, `..._zero`), grid 
 pretrain options `--buffer-ablation`, `--feature-kind` and `--encoder` are in the codebase for
 future experiments. The retrained live-MAME fallback checkpoint is kept as the canonical
 deployment prior at runtime `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection
-clears, 0.70 lives). Search-free training remains paused while the L21+ learned-prior plus
-Gumbel search prototype is developed; see [Headless simulator](../simulator.md).
+clears, 0.70 lives, in the simulator). The L21+ learned-prior plus Gumbel search prototype is
+stopped; see [Headless simulator](../simulator.md).
 
 Plain-language definitions are in [Glossary](../glossary.md).

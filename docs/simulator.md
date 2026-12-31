@@ -165,8 +165,9 @@ cannot be transformed into the new view: recorded simulator rows keep only the
 observation vector and eight scalar state fields, not the Pac-Man/ghost positions,
 sprites and clocks needed to recompute the forecast. Re-record rows with
 `record_sim_dagger.py --obs-mode maze_turns_actions_history_buffer`. Guided learning with
-this view reached 98/100 selection clears and 93/100 final-test clears at level 21 with 0.52
-and 0.62 lives lost; see [Pac-Man](games/pac-man.md).
+this view reached 98/100 selection clears and 93/100 final-test clears at level 21 in the
+simulator with 0.52 and 0.62 lives lost; in live MAME it cleared 83 of 100 other games. See
+[Pac-Man](games/pac-man.md#the-same-games-in-live-mame).
 
 A recurrent memory alternative already exists: `killscreen.ppo_recurrent` and
 `scripts/train_sim_rl.py` provide a GRU recurrent PPO policy with hidden state
@@ -364,7 +365,9 @@ games with Rust-computed leaf features (four planes plus 130 scalars covering ac
 sub-tile positions, ghost headings and status, timers and ghost-house counters). It reached
 89.6% held-out action accuracy but failed the search stop rule: on seeds 800020-800039 it
 cleared 1/20 boards at 0 simulations and 0/20 at 16, 32 and 64 simulations, all with about
-3 lives lost. The learned search prototype is stopped; details are in the learned-agent plan.
+3 lives lost. The search formula below the root was wrong in that test. Corrected on December 31, 2026, it still
+cleared none of the first 9 games at 32 simulations and none of the first 6 at 64, so it stays
+stopped; details are in the learned-agent plan.
 
 ## Validation
 

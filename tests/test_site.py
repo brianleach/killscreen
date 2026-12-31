@@ -1,5 +1,6 @@
 """The results site in docs/ is hand-written HTML: check that its pages hold together."""
 
+import re
 import struct
 from html.parser import HTMLParser
 from pathlib import Path
@@ -177,3 +178,19 @@ def test_hidden_games_stay_reachable_but_are_not_advertised():
         for page in PAGES:
             assert name not in Page(page).menu_links
     assert not any(name in Page("index.html").cards for name in HIDDEN_GAMES)
+
+
+def _blocks_with_the_level_21_score() -> list[tuple[str, str]]:
+    readme = (DOCS.parent / "README.md").read_text(encoding="utf-8")
+    texts = [("README.md", " ".join(item.split())) for item in re.split(r"\n- |\n\n", readme)]
+    for name in PAGES:
+        html = (DOCS / name).read_text(encoding="utf-8")
+        texts += [(name, text) for text in re.findall(r"<p[^>]*>(.*?)</p>", html, re.S)]
+    return [(name, text) for name, text in texts if "98 of 100" in text and "level-21" in text]
+
+
+def test_the_learned_agents_level_21_score_says_where_it_was_measured():
+    blocks = _blocks_with_the_level_21_score()
+    assert {name for name, _ in blocks} == {"README.md", "index.html", "pac-man.html"}
+    for name, text in blocks:
+        assert "in our simulator" in text and "83 of 100" in text and "live MAME" in text, name

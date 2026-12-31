@@ -1,6 +1,6 @@
 # Returning to Pac-Man: learned-agent plan
 
-Status: Pac-Man work is paused. The L21+ learned-prior plus Gumbel search prototype failed its stop rule and is stopped. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds with 0.52 and 0.62 lives lost. Clear targets passed; lives lost is close to but above 0.50. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths. The canonical live-MAME deployment view is now the MAME-fallback view, with the retrained fallback checkpoint `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection clears, 0.70 lives). The Rust search prototype shares the board, has a parallel batch path, and a heuristic Gumbel search benchmark; the learned prior/value hookup is next.
+Status: Pac-Man work is paused. The L21+ learned-prior plus Gumbel search prototype failed its stop rule and is stopped. The blocked-direction buffer view cleared 98/100 selection seeds and 93/100 untouched final-test seeds in the simulator with 0.52 and 0.62 lives lost, and 83 of 100 other games in live MAME ([table](games/pac-man.md#the-same-games-in-live-mame)). Clear targets passed; lives lost is close to but above 0.50. Post-pause gates showed the MAME-missing fields matter, failures cluster by seed, a residual MLP helps from scratch but does not beat the selected MLP, and a simple spatial-grid hybrid did not reduce deaths. The canonical live-MAME deployment view is now the MAME-fallback view, with the retrained fallback checkpoint `data/checkpoints/pac21_mame_fallback_best.pt` (91/100 selection clears, 0.70 lives, in the simulator).
 
 ## Goal
 
@@ -243,7 +243,7 @@ old 150-value view.
 - PPO fine-tuning from the earlier round-12 copy did not clearly reduce lives lost. A
   bounded PPO or correction attempt from the selected buffer copy is still an option if lives
   lost needs to fall below 0.50, but the main remaining gaps are the full-game chain and live
-  MAME validation.
+  MAME, where the selected copy clears 83 of 100 against 91 for the same games in the simulator.
 - Report three separate numbers: pure RL from scratch (1 of 100), planner-guided copy (98 of
   100 selection, 93 of 100 final test), and guided copy plus RL if run.
 - Keep the planner out of evaluation. No planner rollouts, labels, routes, or scripted action
@@ -330,6 +330,12 @@ held-out action accuracy):
 | 16 | 0/20 | 0 | 3.00 | 720 |
 | 32 | 0/20 | 0 | 3.00 | 947 |
 | 64 | 0/20 | 0 | 3.00 | 1230 |
+
+The search was wrong when these four rows were measured: below the root, the exploration term
+multiplied a move's value instead of its prior, and the search played on after a game over. On December 31, 2026 the
+corrected search played the same seeds until the rule could no longer be met: it cleared 0 of the
+first 9 games at 32 simulations and 0 of the first 6 at 64, with 3 lives lost in each. So at most
+14 of 20 were left, and the search stays stopped.
 
 The rule required at least 15/20 clears and at most 0.50 lives lost at 32 or 64 simulations,
 with a clear gain over 0-sim. It failed. The learned search prototype is stopped and Pac-Man
