@@ -128,8 +128,9 @@ def _air(terrain: Terrain, start: Stand, move: Move) -> list[tuple[int, int, int
 def _fall(terrain: Terrain, place: Place, move: Move) -> list[tuple[int, int, int]]:
     """The way of a let go of a vine."""
     (x, y), (_, to_y) = terrain.position(place), terrain.position(move.to)
+    body = getattr(terrain, "fall_body", NEITHER)
     looks = range(SLICE, int(move.frames) + SLICE, SLICE)
-    return [(x, min(to_y, y + (to_y - y) * f // int(move.frames)), 0) for f in looks]
+    return [(x, min(to_y, y + (to_y - y) * f // int(move.frames)), body) for f in looks]
 
 
 def chains(terrain: Terrain, node: Node) -> Iterator[Chain]:
@@ -430,7 +431,7 @@ class Rules:
     def worths(self, state: State) -> dict[str, float]:
         """Frames to the key, with a life lost counted as DEATH, by the best way that begins with
         each action. Empty where nothing can be chosen."""
-        return self._kept(tuple(state[field] for field in self.fields))
+        return self._kept(tuple(state.get(field, 0) for field in self.fields))
 
     def open_worths(self, state: State, last: str) -> dict[str, float]:
         """The worths of what he can do, given the action the game was last given."""

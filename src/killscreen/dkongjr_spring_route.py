@@ -42,7 +42,10 @@ FLOORS = (
 
 PLATFORM_Y = 196  # Junior's on the small platform
 PLATFORM = 1  # its slot in the block records; the ropes hang from slots 3 and 4
+# Level 2's platform and first rope go from these ends to the other and back. From level 4 on
+# the springboard has shorter ends.
 PLATFORM_ENDS, ROPE_ENDS = (96, 128), (58, 106)
+LATER_PLATFORM_ENDS, LATER_ROPE_ENDS = (111, 122), (64, 99)
 ROPE_GAP = 48  # from the first rope to the second
 ROPE_HIGH, ROPE_LOW, SECOND_ROPE_Y = 165, 170, 179
 MOVE_FRAMES = 4  # a pixel of a platform or a rope
@@ -61,24 +64,31 @@ THROW += (36, 36, 35, 34, 33, 32, 31, 30)
 
 
 def on_springboard(state: State) -> bool:
-    """Whether Junior can be moved on level 2's springboard. With the key in his hand it plays
-    itself. From level 4 on the springboard has other platform and rope ends, which these rules
-    do not cover."""
-    return (
-        state["screen"] == SPRINGBOARD
-        and state["level"] == 2
-        and in_play(state)
-        and not state["junior_has_key"]
-    )
+    """Whether Junior can be moved on this screen. With the key in his hand it plays itself."""
+    return state["screen"] == SPRINGBOARD and in_play(state) and not state["junior_has_key"]
+
+
+def on_springboard_level2(state: State) -> bool:
+    return state["level"] == 2 and on_springboard(state)
+
+
+def on_springboard_later(state: State) -> bool:
+    return state["level"] != 2 and on_springboard(state)
 
 
 @cache
-def _terrain(vines: tuple[Vine, ...]) -> Terrain:
-    return Terrain(vines, FLOORS)
+def _terrain(vines: tuple[Vine, ...], later: bool) -> Terrain:
+    terrain = Terrain(vines, FLOORS)
+    if later:
+        # In the air he takes hits as though he hung on both sides of a vine, and the bottom
+        # five pixels below a vine are not a place he can climb back from.
+        terrain.fall_body = 2
+        terrain.spans = [(high, low - 2) for high, low in terrain.spans]
+    return terrain
 
 
 def springboard(state: State) -> Terrain:
-    return _terrain(vines_of(state))
+    return _terrain(vines_of(state), state["level"] != 2)
 
 
 class Course(NamedTuple):
@@ -92,17 +102,23 @@ class Course(NamedTuple):
         return self.rope[frame] + ROPE_GAP
 
 
-def _slide(state: State, slot: int, ends: tuple[int, int], frames: int) -> list[int]:
+def _slide(
+    state: State, slot: int, ends: tuple[int, int], frames: int, shift: int = 0
+) -> list[int]:
     low, high = ends
     x, tick = state[f"block_{slot}_x"], state[f"block_{slot}_tick"]
     there = high - low
     # How far it is on its way there and back. The ropes begin a little before it.
     done = x - low if state[f"block_{slot}_way"] == 1 else 2 * there - (x - low)
-    way = (done + (tick + frame) // MOVE_FRAMES for frame in range(frames))
+    way = (done + (tick + frame + shift) // MOVE_FRAMES for frame in range(frames))
     return [low + (now if now < 0 else there - abs(there - now % (2 * there))) for now in way]
 
 
 def course(state: State, frames: int) -> Course:
+    if state["level"] == 2:
+        platform_ends, rope_ends, shift = PLATFORM_ENDS, ROPE_ENDS, 0
+    else:
+        platform_ends, rope_ends, shift = LATER_PLATFORM_ENDS, LATER_ROPE_ENDS, -1
     y, count, phase = state["rope_0_y"], state["rope_0_count"], state["rope_0_phase"]
     heights = [y]
     for _ in range(frames - 1):
@@ -116,8 +132,8 @@ def course(state: State, frames: int) -> Course:
                 y += 1
         heights.append(y)
     return Course(
-        _slide(state, PLATFORM, PLATFORM_ENDS, frames),
-        _slide(state, 3, ROPE_ENDS, frames),
+        _slide(state, PLATFORM, platform_ends, frames, shift),
+        _slide(state, 3, rope_ends, frames, shift),
         heights,
     )
 

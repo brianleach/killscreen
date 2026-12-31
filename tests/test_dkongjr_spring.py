@@ -15,7 +15,10 @@ from killscreen.dkongjr_spring_route import (
     frames_left,
     jump_ends,
     on_springboard,
+    on_springboard_later,
+    on_springboard_level2,
     spring_reward,
+    springboard,
     throw_ends,
 )
 from killscreen.dkongjr_spring_rules import (
@@ -27,6 +30,7 @@ from killscreen.dkongjr_spring_rules import (
     forecast,
     lands_on_platform,
     rows_of,
+    spawn_threshold,
     spring_way,
 )
 from killscreen.dkongjr_spring_view import HELD, PARTS, SpringView, spring_feature_count
@@ -73,7 +77,7 @@ def bird(slot, x, y):
 
 def test_on_the_springboard_until_he_has_the_key():
     assert on_springboard(spring_state())
-    for change in ({"screen": 2}, {"step": 13}, {"junior_alive": 0}, {"junior_has_key": 1}, {"level": 4}):
+    for change in ({"screen": 2}, {"step": 13}, {"junior_alive": 0}, {"junior_has_key": 1}):
         assert not on_springboard(spring_state(**change))
         assert not SpringView().observe(spring_state(**change), "up").any()
 
@@ -276,6 +280,46 @@ def test_the_view_shows_what_carries_him():
     birds = part("birds", on_vine(115, 104, **bird(0, 150, 104), **bird(1, 174, 70)))
     assert birds[0] == birds[8] == 1 and birds[5:8] == [0, 0, 1] and birds[13:16] == [0, 1, 0]
     assert part("eggs", on_vine(187, 104, bird_3_egg=1, bird_3_egg_y=104))[5] == 1
+
+
+def test_the_later_springboard_has_its_own_rules():
+    assert (spawn_threshold(2), spawn_threshold(4), spawn_threshold(5)) == (54, 44, 39)
+    late = spring_state(level=4)
+    assert on_springboard_level2(spring_state()) and not on_springboard_later(spring_state())
+    assert on_springboard_later(late) and not on_springboard_level2(late)
+    terrain = springboard(late)
+    assert terrain.fall_body == 2 and terrain.spans[1] == (30, 51)
+    # The shorter rope is taken by swinging to its left side, then waiting for reach.
+    center = on_rope(74, 176, level=4, rope_0_x=74, block_3_x=74)
+    left = on_rope(62, 176, level=4, rope_0_x=74, block_3_x=74)
+    reach = on_rope(59, 176, level=4, rope_0_x=70, block_3_x=70)
+    assert spring_way(center, "noop") == "left"
+    assert spring_way(left, "noop") == "noop"
+    assert spring_way(reach, "noop") == "left"
+    # The start floor from level 4 on walks to 47 and lets the next step carry him to 48.
+    assert spring_way(spring_state(44, 224, level=4), "noop") == "right"
+    assert spring_way(spring_state(46, 224, level=4), "right") == "noop"
+    assert spring_way(spring_state(47, 224, level=4), "right") == "noop"
+    assert spring_way(spring_state(50, 224, level=4), "right") == "left"
+
+
+def test_a_later_bird_comes_when_the_counter_and_timer_allow():
+    state = spring_state(level=4, bonus_timer=59, bird_spawn_counter=50, bird_spawn_flag=1)
+    _, _, tracks = forecast(state)
+    # A set flag fills slot 0 on the next frame, and the counter is already over 44.
+    assert any(
+        abs(tracks[k, 0, 1] - 79) < 1 and abs(tracks[k, 1, 1] - 66) < 1 for k in range(len(tracks))
+    )
+    # With the counter below 44 the flag is spent without a bird; the next wrap fills slot 0.
+    slow = state | {"bird_spawn_counter": 10}
+    _, _, tracks = forecast(slow)
+    assert not any(
+        abs(tracks[k, 0, 1] - 79) < 1 and abs(tracks[k, 1, 1] - 66) < 1 for k in range(len(tracks))
+    )
+    assert any(
+        abs(tracks[k, 0, 15] - 76) < 1 and abs(tracks[k, 1, 15] - 66) < 1
+        for k in range(len(tracks))
+    )
 
 
 def test_the_values_are_the_same_to_the_last_bit():

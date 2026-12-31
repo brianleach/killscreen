@@ -1008,17 +1008,27 @@ Verified API details (0.289):
 - The random policy scored 98 ± 35 over 20 games (seeds 50000-50019) and cleared no level.
 - 168 of the 419 state fields are the map and do not change within a level.
 
-## Donkey Kong Jr. (level 3 cleared by five copied nets)
+## Donkey Kong Jr. (level 4 cleared by six copied nets)
 
-- Best player (Dec 31, 2026): `checkpoints/dkongjr_level3_best.pt`,
-  `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric`, joined from
-  `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`, `dkongjr_springboard.pt`,
-  `dkongjr_later_chains.pt` and `dkongjr_electric.pt`. Final test, run once on 668000-668099,
-  whole games with a new MAME process per game, stopped when level 3 is cleared (level 4 begins):
-  level 1 cleared in 99 of 100, level 2 in 82 of 100, level 3 in 67 of 100 (mark 55, set from
-  practice 667000-667099 which gave 65). Mean score 35,356. Screens: 1-2 100/100, 1-3 100/99, 2-2
-  99/83, 2-1 83/82, 2-3 82/82, 3-2 82/73, 3-4 electric 73/68, 3-3 chains 68/67; lives lost 15, 12,
-  85, 13, 2, 52, 35 and 9. Do not use those seeds again.
+- Best player (Dec 31, 2026): `checkpoints/dkongjr_level4_best.pt`,
+  `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric+jr_springboard_later`, joined
+  from `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`,
+  `dkongjr_springboard.pt`, `dkongjr_later_chains.pt`, `dkongjr_electric.pt` and
+  `dkongjr_springboard_later.pt`. Final test, run once on 673000-673099, whole games with a new
+  MAME process per game, through level 4: level 1 cleared in 100 of 100, level 2 in 82, level 3 in
+  63 (mark 55, passed), level 4 in 13 (mark 15, missed by 2); mean score 41,585. Screens
+  reached/cleared: 1-2 100/100 (11 lives lost), 1-3 100/100 (11), 2-2 100/82 (102), 2-1 82/82 (11),
+  2-3 82/82 (6), 3-2 82/70 (70), 3-4 electric 70/63 (29), 3-3 63/63 (1), 4-2 63/48 (40), 4-1
+  springboard 48/20 (59), 4-4 electric 20/13 (12), 4-3 chains 13/13 (1). The marks were set
+  beforehand from the earlier practice count 65 for level 3 and 15 for level 4. Do not use those
+  seeds again. A 20-game smoke on 674000-674019 cleared levels 1 to 4 in 20, 17, 11 and 2.
+- Earlier five-net player `checkpoints/dkongjr_level3_best.pt`,
+  `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric`, joined from the same first five
+  nets. Final test, run once on 668000-668099, stopped when level 3 is cleared: level 1 cleared in
+  99 of 100, level 2 in 82, level 3 in 67 (mark 55, set from practice 667000-667099 which gave 65).
+  Mean score 35,356. Screens: 1-2 100/100, 1-3 100/99, 2-2 99/83, 2-1 83/82, 2-3 82/82, 3-2 82/73,
+  3-4 electric 73/68, 3-3 chains 68/67; lives lost 15, 12, 85, 13, 2, 52, 35 and 9. Those seeds
+  are spent.
 - Earlier four-net player `checkpoints/dkongjr_level2_best.pt`: final test 662000-662099 gave
   level 1 100 of 100, level 2 85 of 100 (mark 70; practice 661000-661099 gave 82), level 3 0; mean
   score 26,237. Springboard reached/cleared 85/85 (11 lives lost), level 2 jungle 100/85 (87),
@@ -1029,6 +1039,18 @@ Verified API details (0.289):
   over vines and the top floor against birds and eggs. Direct starts with three lives: rules
   200/200 with 17 lives lost on 642000-642199; rules and net `dkongjr_springboard.pt` both 200/200
   with 24 lives lost on 647000-647199 (net also 200/200 with 18 lost on 646000-646199).
+- Springboard from level 4 on (`jr_springboard_later`, 119 values): platform ends 111/122 and
+  first rope 64/99 instead of 96/128 and 58/106, with the slide shifted one frame. Birds come
+  from the game's code: bonus timer wrap every 60 frames sets the spawn flag 0x6396; the counter
+  0x6AA4 increments each frame capped at 0x70; the first free slot is filled only if the counter
+  exceeds the level threshold (44 on level 4), otherwise the flag is spent. The rope is taken by
+  a step left to its left side, then waiting for x <= 59. The start floor launches only from x
+  48-50 (rules walk to 47, let the last pixel carry them to 48). For this level's terrain the fall
+  hit box uses both-sides reach and the vine hang range ends two pixels higher. Direct starts:
+  rules 13/20 with 28 lives lost on 474000-474019; recorded 300 games on 670000-670299 (rules
+  cleared 177); net `dkongjr_springboard_later.pt` 66/100 on practice 671000-671099 (164 lives
+  lost) and 68/100 on final test 672000-672099 (mark 55, 152 lives lost), held-out loss best at
+  update 9500 (0.0423, 98.7%). The level 2 fixture and values are unchanged.
 - Later chains rules (`dkongjr_later_chains.later_way`, `dkongjr_later_view`, 221 values, fixture
   pinned): level 1's `plain_walk` clears 0 of 20 on level 2's chains; the new rules reckon every
   way over 240 frames backwards against birds, snapjaws and sparks. Direct starts with three lives:
@@ -1047,19 +1069,22 @@ Verified API details (0.289):
   lives lost against rules 200 and 32 (619000-619199); chains net 199 and 28 against rules 200 and
   28 (626000-626199); jungle rules 199 of 200 (615000-615199). One training run for each kept net.
 - `obs_mode="jr_jungle"` (96), `"jr_chains"` (200), `"jr_springboard"` (119),
-  `"jr_later_chains"` (221) and `"jr_electric"` (162); new values only as a part at the end.
-  Joined with `+`, where two views are in play the later one in `JR_SCREENS` gets the turn, so
-  `jr_later_chains` plays level 2+'s chains and `jr_chains` plays level 1's; `jr_electric` is last.
-  The jungle view holds the rules' worth of every move and costs about 25 ms a state. Not on
-  screen: `junior_wait`, `difficulty`, level, springboard clocks, bird rows, and blue sparks'
-  active state while off screen; left out of all views: the random number and snapjaws' turns.
-- `on_springboard` is true only on level 2 now: from level 4 the springboard has other platform
-  and rope ends, which its rules do not cover; without the guard the joined player crashed on
-  level 4 springboard. Games for level 3 stop at level 4.
+  `"jr_later_chains"` (221), `"jr_electric"` (162) and `"jr_springboard_later"` (119); new values
+  only as a part at the end. Joined with `+`, where two views are in play the later one in
+  `JR_SCREENS` gets the turn, so `jr_later_chains` plays level 2+'s chains and `jr_chains` plays
+  level 1's; `jr_electric` is fifth and `jr_springboard_later` last, so older joined checkpoints
+  keep their turns. The jungle view holds the rules' worth of every move and costs about 25 ms a
+  state. Not on screen: `junior_wait`, `difficulty`, level, springboard clocks, bird rows, and
+  blue sparks' active state while off screen; left out of all views: the random number and
+  snapjaws' turns.
+- `on_springboard` is true on any level; `JR_SCREENS["jr_springboard"].in_play` is level 2 only
+  and `JR_SCREENS["jr_springboard_later"].in_play` is level 4 and up. Old five-net checkpoints
+  therefore stand still on level 4 springboard, as before.
 - To add a screen: a route module with who is in play and the reward, rules to copy, a view that
   is all zeros off its screen, one line at the end of `dkongjr_views.JR_SCREENS` and one in
   `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`, `join_nets.py --jr` and the env then
-  take it. The springboard from level 4 on comes next, then the electric screen there.
+  take it. `pretrain.py` also loads a saved `<view>.npy` in each game folder if present, so a slow
+  view can be cached; the level 4 springboard cache script is scratch only.
 - `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) searches in MAME and taught nothing. A planner for the chains was
   taken out again, as only its tests used it (`dkongjr_chains_planner.py`, last in commit 0a745ca): on 621000-621029 it cleared 30 of
   30 and lost 2 lives without the luck and 3 with it, `plain_walk` 30 and 2. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
@@ -1076,17 +1101,22 @@ Verified API details (0.289):
 - Seeds spent: 600000-600099, 615000-615199, 619000-619199, 621000-621029, 626000-626199,
   630000-630199, 660000-660001 (smoke), 661000-661099 (practice), 662000-662099 (final test),
   642000-642199, 646000-646199, 647000-647199, 652000-652199, 656000-656164 (screen direct
-  tests). Used to build or choose: 614000-614107, 618000-618199, 620000-620503, 625000-625199,
-  643000-643399 and 653000-653299 (recorded), 640000-640483 (early springboard tests),
-  663000-663049 (electric rules direct), 664000-664299 (electric recorded), 665000-665049
-  (electric net direct), 666000-666001 (smoke), 667000-667099 (level 3 practice). Tries:
+  tests), 668000-668099 (level 3 final), 671000-671099 (level 4 springboard practice),
+  672000-672099 (level 4 springboard final), 673000-673099 (level 4 full final), 674000-674019
+  (level 4 smoke), 474000-474019 (level 4 springboard development). Used to build or choose:
+  614000-614107, 618000-618199, 620000-620503, 625000-625199, 643000-643399 and 653000-653299
+  (recorded), 640000-640483 (early springboard tests), 663000-663049 (electric rules direct),
+  664000-664299 (electric recorded), 665000-665049 (electric net direct), 666000-666001 (smoke),
+  667000-667099 (level 3 practice), 670000-670299 (level 4 springboard recorded). Tries:
   629900-629999, 631000-631020.
 
 - `games/dkongjr.toml` holds the RAM map, read out of the game's Z80 code. Score, level and
   bonus matched the digits on the screen in all 1,967 sampled frames from five starts, on all
   four screens. Snapjaws, platforms, ropes, keys and fruit always matched the sprites. Junior
   was off in 53 of 3,921 samples (1 to 3 px in the ones looked at), birds in 14 of 4,775, eggs
-  in 39 of 461 and what Mario releases in 8 of 8,179.
+  in 39 of 461 and what Mario releases in 8 of 8,179. `bird_spawn_counter` (0x6AA4) and
+  `bird_spawn_flag` (0x6396) were added Dec 31, 2026 for the level 4 springboard; old recorded
+  states lack them and `Rules.worths` reads missing fields as 0.
 - `screen` is 1 springboard, 2 jungle, 3 chains, 4 electric. Level 1 is jungle, chains; level 2
   jungle, springboard, chains; level 3 jungle, electric, chains; from level 4 all four.
   `level` goes up only after the chains, so `level_clear_bonus` pays only there.

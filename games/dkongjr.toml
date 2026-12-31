@@ -136,6 +136,10 @@ fruit_hits = { address = 0x6A9C }
 spring_pose = { address = 0x6667 }
 
 # Snapjaws that patrol the jungle and the chains. dir: 1 right, 0 or 2 left, 4 down, 8 up.
+# Springboard birds: how many frames since the last one came (counts to 0x70) and a flag the
+# game sets every time the bonus timer runs out (3) and clears when it fills a free slot.
+bird_spawn_counter = { address = 0x6AA4 }
+bird_spawn_flag = { address = 0x6396 }
 [[ram_records]]
 name = "snapjaw"
 base = 0x6400

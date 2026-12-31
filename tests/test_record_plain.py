@@ -43,6 +43,7 @@ def test_a_policy_needs_a_share_and_the_view(monkeypatch, tmp_path, capsys):
         ("jr_springboard", on_springboard, spring_way),
         ("jr_later_chains", on_later_chains, later_way),
         ("jr_electric", on_electric, electric_way),
+        ("jr_springboard_later", on_springboard, spring_way),
     ],
 )
 def test_the_label_is_the_plain_ways_move_whoever_plays(tmp_path, view, in_play, way):

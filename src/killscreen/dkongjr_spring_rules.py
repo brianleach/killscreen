@@ -41,7 +41,8 @@ ROWS = (
 )
 SEEKER = 3  # this one turns a pixel above Junior's height if he is between the rows then,
 CLOSE = 40  # and for so many frames after it he has no time to get out of its row
-NEXT_BIRD = 100  # frames between two
+NEXT_BIRD = 100  # frames between two on level 2
+LATER_TIMER = 60  # frames the bonus timer and bird spawn flag take from level 4 on
 LAYERS = (1, 3)  # slots whose bird lets go of an egg where it turns
 EGG_X, EGG_GONE = 182, 202
 EGG_FROM = 67  # but not with Junior above this
@@ -113,17 +114,54 @@ class Ways:
         return gone
 
 
+def spawn_threshold(level: int) -> int:
+    """How many frames must pass after a bird comes before the next can on that level."""
+    a = 0x40
+    for _ in range(level):
+        a -= 5
+        if a < 0x2A:
+            break
+    return a
+
+
 def forecast(state: State) -> Forecast:
     """The ways of the birds and eggs, those still to come too."""
-    ways, free = Ways(state["junior_y"]), dict.fromkeys(range(BIRDS), 0)
+    ways = Ways(state["junior_y"])
     for slot in range(BIRDS):
         if state[f"bird_{slot}_egg"]:
             ways.egg(1.0, 0, min(state[f"bird_{slot}_egg_y"], EGG_GONE - 1))
-        if state[f"bird_{slot}_active"]:
-            free[slot] = ways.bird(slot, state[f"bird_{slot}_x"], state[f"bird_{slot}_y"], 0)
-    for begins in range(state["bonus_timer"], LOOK, NEXT_BIRD):
-        slot = next(slot for slot, frame in free.items() if frame <= begins)
-        free[slot] = ways.bird(slot, HAND_X, FLIGHT_Y, begins)
+    if state["level"] == 2:
+        free = dict.fromkeys(range(BIRDS), 0)
+        for slot in range(BIRDS):
+            if state[f"bird_{slot}_active"]:
+                free[slot] = ways.bird(slot, state[f"bird_{slot}_x"], state[f"bird_{slot}_y"], 0)
+        for begins in range(state["bonus_timer"], LOOK, NEXT_BIRD):
+            slot = next(slot for slot, frame in free.items() if frame <= begins)
+            free[slot] = ways.bird(slot, HAND_X, FLIGHT_Y, begins)
+    else:
+        gone: dict[int, int] = {}
+        for slot in range(BIRDS):
+            if state[f"bird_{slot}_active"]:
+                gone[slot] = ways.bird(slot, state[f"bird_{slot}_x"], state[f"bird_{slot}_y"], 0)
+        counter = state["bird_spawn_counter"]
+        flag = state["bird_spawn_flag"] & 1
+        timer = state["bonus_timer"]
+        threshold = spawn_threshold(state["level"])
+        for frame in range(1, LOOK):
+            counter = min(counter + 1, 0x70)
+            slot = next(
+                (slot for slot in range(BIRDS) if slot not in gone or gone[slot] < frame),
+                None,
+            )
+            if flag and slot is not None:
+                flag = 0
+                if counter > threshold:
+                    counter = 0
+                    gone[slot] = ways.bird(slot, HAND_X, FLIGHT_Y, frame)
+            timer -= 1
+            if timer <= 0:
+                flag = 1
+                timer = LATER_TIMER
     return (
         np.array(ways.odds),
         np.array(ways.reach).reshape(-1, 4, 4),
@@ -135,7 +173,10 @@ VINE_RULES = Rules(
     springboard,
     forecast,
     (
+        "level",
         "bonus_timer",
+        "bird_spawn_counter",
+        "bird_spawn_flag",
         *(
             f"bird_{slot}_{part}"
             for slot in range(BIRDS)
@@ -144,11 +185,14 @@ VINE_RULES = Rules(
     ),
 )
 
-READY = 39, 49  # where he jumps from on the start floor
+READY = 39, 49  # where he jumps from on the start floor on level 2
+READY_LATER = 47, 49  # and on the shorter springboard from level 4 on
 BACK = 86, 95  # and on the pillar, to get back there
 TURN = 6  # pixels to spare from the end of that before he turns round
 FAR_AHEAD = 480  # frames a course is followed
-LETS_GO = 64  # the first rope is left of this when he lets go of it to catch the vine
+LETS_GO = 64  # the first rope is left of this when he lets go of it to catch the vine, level 2
+LETS_GO_LOW, LETS_GO_HIGH = 68, 78  # rope positions to swing to its left side from
+LETS_GO_LATER = 59  # on that side, this close to the vine he takes it
 SAFE_Y = 176  # high enough on that rope
 SPOTS = range(-4, 3)  # from the platform's middle, where he may wait on it
 
@@ -177,9 +221,19 @@ def spot_to_wait(off: int, ahead: Course) -> int | None:
     return None
 
 
-def lets_go(ahead: Course) -> bool:
+def lets_go(ahead: Course, level: int = 2) -> bool:
     """Whether a Junior who lets go of the first rope now catches the vine over the ledge."""
-    return max(ahead.rope[12:45]) <= LETS_GO
+    return max(ahead.rope[12:45]) <= (LETS_GO if level == 2 else LETS_GO_LATER)
+
+
+def rope_go(state: State, ahead: Course) -> bool:
+    """Whether the move on the first rope now is the step to the left."""
+    if state["level"] == 2:
+        return lets_go(ahead)
+    x, rope = state["junior_x"], state["rope_0_x"]
+    if x <= rope - 4:
+        return x <= LETS_GO_LATER
+    return LETS_GO_LOW <= rope <= LETS_GO_HIGH
 
 
 def lands_on_platform(x: int, y: int, ahead: Course) -> bool:
@@ -193,10 +247,25 @@ def _toward(x: int, low: int, high: int) -> str | None:
     return "right" if x < low else "left" if x > high else None
 
 
-def _on_floor(x: int, right: bool, last: str, ahead: Course) -> str:
+def _on_floor(x: int, right: bool, last: str, ahead: Course, level: int) -> str:
     """The move on the start floor or the pillar."""
     on_start = x <= FLOORS[START].right
-    low, high = READY if on_start else BACK
+    if on_start and level > 2:
+        # The shorter platform can only be reached from x 48, and a held right step carries
+        # him 3 pixels. Approach to 47 facing right, let the last pixel take him to 48, wait
+        # there, and turn back safely if a repeated step leaves him facing the other way.
+        if x < 45:
+            return "right"
+        if x < 48:
+            return "noop" if right else "right"
+        if x == 48:
+            if not right:
+                return "left"
+            if last == "noop" and throw_ends(x, ahead, 0):
+                return "jump_right"
+            return "noop"
+        return "left"
+    low, high = (READY if level == 2 else READY_LATER) if on_start else BACK
     facing = right == on_start
     # Turning round takes a few pixels, and more when the game repeats the step.
     if on_start and not facing:
@@ -239,8 +308,13 @@ def _below(state: State, last: str) -> str | None:
     if state["junior_on_rope"]:
         if not on_first_rope(state):
             return "down" if lands_on_platform(x, y, ahead) else "noop"
-        if lets_go(ahead):
+        if rope_go(state, ahead):
             return "left"
+        # On the shorter rope from level 4 on, a step to the left first swings him to the
+        # rope's left side (x about 12 pixels left of it), and only there, once the rope
+        # brings him within reach of the vine, does another step take him to the vine.
+        if state["level"] != 2 and x <= state["rope_0_x"] - 4:
+            return "noop"
         return "up" if y > SAFE_Y else "noop"
     if state["junior_jumping"] or state["junior_landing"]:
         return "noop"
@@ -248,7 +322,7 @@ def _below(state: State, last: str) -> str | None:
     if state["junior_on_platform"]:
         return _on_platform(x, right, last, ahead)
     if y == FLOORS[START].y and x <= FLOORS[PILLAR].right:
-        return _on_floor(x, right, last, ahead)
+        return _on_floor(x, right, last, ahead, state["level"])
     return None
 
 

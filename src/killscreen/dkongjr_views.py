@@ -16,13 +16,17 @@ from gymnasium import spaces
 
 from killscreen.dkongjr_chains_route import State, chains_reward, on_chains
 from killscreen.dkongjr_chains_view import ChainsView, chains_feature_count
-from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
-from killscreen.dkongjr_electric_route import on_electric, electric_reward
+from killscreen.dkongjr_electric_route import electric_reward, on_electric
 from killscreen.dkongjr_electric_view import ElectricView, electric_feature_count
+from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
 from killscreen.dkongjr_jungle_view import JungleView, jungle_feature_count
 from killscreen.dkongjr_later_chains import on_later_chains
 from killscreen.dkongjr_later_view import LaterChainsView, later_feature_count
-from killscreen.dkongjr_spring_route import on_springboard, spring_reward
+from killscreen.dkongjr_spring_route import (
+    on_springboard_later,
+    on_springboard_level2,
+    spring_reward,
+)
 from killscreen.dkongjr_spring_view import SpringView, spring_feature_count
 
 
@@ -41,12 +45,17 @@ class JrScreen(NamedTuple):
 JR_SCREENS = {
     "jr_jungle": JrScreen(JungleView, jungle_feature_count(), on_jungle, jungle_reward),
     "jr_chains": JrScreen(ChainsView, chains_feature_count(), on_chains, chains_reward),
-    "jr_springboard": JrScreen(SpringView, spring_feature_count(), on_springboard, spring_reward),
+    "jr_springboard": JrScreen(
+        SpringView, spring_feature_count(), on_springboard_level2, spring_reward
+    ),
     # The chains from level 2 on, which without it stay with the net of jr_chains.
     "jr_later_chains": JrScreen(
         LaterChainsView, later_feature_count(), on_later_chains, chains_reward
     ),
     "jr_electric": JrScreen(ElectricView, electric_feature_count(), on_electric, electric_reward),
+    "jr_springboard_later": JrScreen(
+        SpringView, spring_feature_count(), on_springboard_later, spring_reward
+    ),
 }
 
 

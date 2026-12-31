@@ -178,11 +178,18 @@ def conveyor_screen_rows(
 
 
 def jr_screen_rows(
-    states: list[dict[str, int]], held: list[str], gamma: float, mode: str
+    states: list[dict[str, int]],
+    held: list[str],
+    gamma: float,
+    mode: str,
+    seen: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     screen = JR_SCREENS[mode]
-    view = screen.view()
-    seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
+    if seen is None:
+        view = screen.view()
+        seen = np.stack([view.observe(s, h) for s, h in zip(states[:-1], held, strict=True)])
+    else:
+        seen = np.asarray(seen, dtype=np.float32)
     live = np.array([screen.in_play(s) for s in states[:-1]])
     total, returns = 0.0, np.zeros(len(seen), dtype=np.float32)
     for i in reversed(np.flatnonzero(live)):
@@ -304,7 +311,10 @@ def load_game_rows(
         return {**rows, **seen, "level": level}
     if jr_screen:
         names = game.action_names()
-        seen = jr_screen_rows(states, [names[a] for a in rows["held"]], gamma, jr_screen)
+        saved = rows.get(jr_screen)
+        if saved is not None and len(saved) != len(states) - 1:
+            saved = None
+        seen = jr_screen_rows(states, [names[a] for a in rows["held"]], gamma, jr_screen, saved)
         return {**rows, **seen, "level": level}
     if "mario_x" in keys and "frames" not in rows:
         if barrel_view != "dkong" and "held" not in rows:

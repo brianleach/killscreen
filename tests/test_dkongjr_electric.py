@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from killscreen.dkongjr_electric_route import (
-    FLOORS,
     electric,
     electric_reward,
     frames_left,
@@ -14,7 +13,6 @@ from killscreen.dkongjr_electric_route import (
 from killscreen.dkongjr_electric_rules import (
     BEAMS,
     DROPS,
-    ELECTRIC_RULES,
     REACH,
     _blue_paths,
     _blue_step,
@@ -22,7 +20,7 @@ from killscreen.dkongjr_electric_rules import (
     forecast,
     rules_way,
 )
-from killscreen.dkongjr_electric_view import ElectricView, electric_feature_count, PARTS
+from killscreen.dkongjr_electric_view import PARTS, ElectricView, electric_feature_count
 from killscreen.dkongjr_jungle_view import HELD
 from killscreen.dkongjr_start import ELECTRIC, start_at
 from killscreen.dkongjr_views import JR_SCREENS, JrViews
@@ -149,7 +147,7 @@ def test_nets_joined_before_keep_their_turns():
         "jr_springboard",
         "jr_later_chains",
     ]
-    assert list(JR_SCREENS)[-1] == "jr_electric"
+    assert "jr_electric" in JR_SCREENS and list(JR_SCREENS)[-1] == "jr_springboard_later"
     joined = "jr_jungle+jr_chains+jr_springboard+jr_later_chains"
     assert JrViews(joined).observe(electric_state(), "noop")["turn"].tolist() == [0]
     both = JrViews(joined + "+jr_electric")

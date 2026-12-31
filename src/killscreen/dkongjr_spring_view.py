@@ -38,12 +38,13 @@ from killscreen.dkongjr_spring_rules import (
     FLIGHT_Y,
     LAYERS,
     READY,
+    READY_LATER,
     SAFE_Y,
     TURN_X,
     VINE_RULES,
     clear_of_platform,
     lands_on_platform,
-    lets_go,
+    rope_go,
     spot_to_wait,
 )
 from killscreen.dkongjr_vines import State
@@ -153,7 +154,7 @@ class SpringView:
         if not on_floor or self.x > FLOORS[PILLAR].right:
             return [0.0] * (5 + 2 * len(BEGINS))
         on_start = self.x <= FLOORS[START].right
-        low, high = READY if on_start else BACK
+        low, high = (READY if self.state["level"] == 2 else READY_LATER) if on_start else BACK
         ends = [throw_ends(self.x, self.ahead, begins) if on_start else None for begins in BEGINS]
         return [
             float(on_start),
@@ -183,5 +184,9 @@ class SpringView:
         if not self.state["junior_on_rope"]:
             return [0.0] * 4
         first = on_first_rope(self.state)
-        go = lets_go(self.ahead) if first else lands_on_platform(self.x, self.y, self.ahead)
+        go = (
+            rope_go(self.state, self.ahead)
+            if first
+            else lands_on_platform(self.x, self.y, self.ahead)
+        )
         return [float(first), float(not first), float(go), _part(self.y - SAFE_Y, 12)]
