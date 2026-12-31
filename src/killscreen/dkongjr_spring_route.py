@@ -6,8 +6,9 @@ first rope. That one takes him to the left, where he lets go and catches the vin
 Vines lead from there to the right, up to the top floor and left to the key.
 
 Nothing here is luck. The platforms, the ropes and the birds follow fixed courses, which were read
-in the game's code and checked on MAME 0.289. All of it is for level 2: from level 3 on the
-platforms and ropes have other ends to turn at. x and y are Junior's RAM position; y grows downward.
+in the game's code and checked on MAME 0.289. All of it is for level 2. Level 3 has no
+springboard, and from level 4 on the platforms and ropes have other ends to turn at. x and y are
+Junior's RAM position; y grows downward.
 """
 
 from __future__ import annotations

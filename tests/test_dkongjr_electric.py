@@ -68,7 +68,9 @@ def test_the_terrain_leads_to_the_key():
     assert electric_reward(high, high | {"junior_has_key": 1})[1]
     assert electric_reward(high, high | {"screen": 3}) == (10, True)
     assert electric_reward(high, high | {"junior_alive": 0}) == (-5, True)
-    assert frames_left(electric_state(80, 200, junior_jumping=1)) is None
+    in_air = electric_state(80, 200, junior_jumping=1)
+    assert frames_left(in_air) is None
+    assert electric_reward(low, in_air) == electric_reward(in_air, low) == (0, False)
 
 
 def test_a_spark_goes_round_its_beam():
