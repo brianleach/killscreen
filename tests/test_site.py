@@ -1,5 +1,6 @@
 """The results site in docs/ is hand-written HTML: check that its pages hold together."""
 
+import json
 import re
 import struct
 from html.parser import HTMLParser
@@ -194,3 +195,15 @@ def test_the_learned_agents_level_21_score_says_where_it_was_measured():
     assert {name for name, _ in blocks} == {"README.md", "index.html", "pac-man.html"}
     for name, text in blocks:
         assert "in our simulator" in text and "83 of 100" in text and "live MAME" in text, name
+
+
+def test_the_home_page_gives_the_learned_scores_that_are_on_file():
+    home = (DOCS / "index.html").read_text(encoding="utf-8")
+    files = ["selection_simulator", "guided_buffer_best_simulator", "guided_buffer_best_live_mame"]
+    files += ["mame_fallback_best_simulator", "mame_fallback_best_live_mame"]
+    for name in files:
+        run = json.loads((DOCS.parent / "reports" / f"pac21_{name}.json").read_text())
+        assert f"{run['cleared']} of 100" in home and str(run["mean_lives_lost"]) in home, name
+    full = json.loads((DOCS.parent / "reports" / "pacman_full_game_final_test.json").read_text())
+    level_2, level_5 = full["games_that_cleared_level"]["2"], full["games_that_cleared_level"]["5"]
+    assert f"level 2 in {level_2} of 100 test games and level 5 in {level_5}" in home

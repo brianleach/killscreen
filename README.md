@@ -86,10 +86,9 @@ actions on.
   760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4
   seeds tried.
 - On December 29, 2026, a planner-guided learned policy cleared 98 of 100 level-21 selection
-  seeds and 93 of 100 untouched final-test seeds in our simulator, with 0.52 and 0.62 lives
-  lost. It acts alone at evaluation time. In live MAME it does worse: on 100 other seeds it
-  cleared 83 of 100 with 1.42 lives lost, where the simulator gave 91 and 0.52
-  ([how it was measured](docs/games/pac-man.md#the-same-games-in-live-mame)).
+  seeds in our simulator, with 0.52 lives lost. It acts alone at evaluation time. In live MAME
+  it does worse: on 100 other seeds it cleared 83 of 100 with 1.42 lives lost, where the
+  simulator gave 91 and 0.52 ([how it was measured](docs/games/pac-man.md#the-same-games-in-live-mame)).
 - These agents play from values read out of the game's memory, not from the screen. Some of those values
   are things a player cannot see. Each game's page says which.
 

@@ -686,8 +686,9 @@ scores as soft targets; the default score temperature was 4.0 dots.
 
 The selected checkpoint is `data/checkpoints/pac21_guided_buffer_best.pt` (runtime,
 gitignored). On the untouched final-test seeds 800200-800299 it cleared 93/100 boards with
-61 zero-death clears and 0.62 lives lost, 241.2 dots and 2,587.6 score. Clear-rate targets
-were exceeded (selection 98/100, final test 93/100 against 80/100 and a 95/100 stretch goal),
+61 zero-death clears and 0.62 lives lost, 241.2 dots and 2,587.6 score, but no result file of that
+test was kept. Clear-rate targets were exceeded (selection 98/100, and 93/100 in the final test
+without a saved record, against 80/100 and a 95/100 stretch goal),
 while lives lost is slightly above the 0.50 target on both blocks. All evaluations are in
 the simulator, greedy, sticky actions 0.25, start delay 0-30, with the learned network acting
 alone and no planner loaded.
@@ -705,23 +706,16 @@ level 21, greedy, sticky actions 0.25, start delay 0-30, 100 games each.
 | `pac21_mame_fallback_best.pt` | simulator | 93/100 | 58 | 0.67 |
 | `pac21_mame_fallback_best.pt` | live MAME | 93/100 | 58 | 0.67 |
 
-The 98/100 and 93/100 above are simulator scores. In live MAME the selected checkpoint does worse,
-because `games/pacman.toml` does not read three of the values it was trained on. The retrained one
+The selection and final-test scores above are simulator scores. In live MAME the selected checkpoint
+does worse, because `games/pacman.toml` does not read three of the values it was trained on. The retrained one
 does not use them.
 
-The selection scores of both nets are kept game by game in `reports/pac21_selection_simulator.json`
-and `reports/pac21_fallback_selection_simulator.json`. The result files of the final test and of the
-four December 31 runs in the table were not kept, so those numbers rest on this page alone until
-they are run again:
-
-```sh
-KILLSCREEN_ROM_PATH=/path/to/roms uv run python scripts/eval_mame_learned.py \
-    --policy data/checkpoints/pac21_guided_buffer_best.pt --seeds 955000-955099 --levels 21 \
-    --sticky 0.25 --delay 30 --workers 5 --out-dir data/eval_mame
-uv run python scripts/eval_sim_learned.py --policy data/checkpoints/pac21_guided_buffer_best.pt \
-    --board data/sim/board_l21.json --random-directions data/sim/random_directions.npy \
-    --seeds 955000-955099 --levels 21 --sticky 0.25 --delay 30 --workers 5 --out data/eval_sim.json
-```
+The four runs are kept game by game, with the command, in `reports/`:
+`pac21_guided_buffer_best_simulator.json`, `pac21_guided_buffer_best_live_mame.json`,
+`pac21_mame_fallback_best_simulator.json` and `pac21_mame_fallback_best_live_mame.json`. The
+selection scores of both nets are in `pac21_selection_simulator.json` and
+`pac21_fallback_selection_simulator.json` there. The other training rounds in this section have no
+result file in the repository.
 
 Negative results kept for the record:
 
