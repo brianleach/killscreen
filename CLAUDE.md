@@ -1008,17 +1008,22 @@ Verified API details (0.289):
 - The random policy scored 98 ± 35 over 20 games (seeds 50000-50019) and cleared no level.
 - 168 of the 419 state fields are the map and do not change within a level.
 
-## Donkey Kong Jr. (level 2 cleared by four copied nets)
+## Donkey Kong Jr. (level 3 cleared by five copied nets)
 
-- Best player (Dec 31, 2026): `checkpoints/dkongjr_level2_best.pt`,
-  `jr_jungle+jr_chains+jr_springboard+jr_later_chains`, joined from
-  `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`, `dkongjr_springboard.pt` and
-  `dkongjr_later_chains.pt`. Final test, run once on 662000-662099, whole games with a new MAME
-  process per game: level 1 cleared in 100 of 100, level 2 in 85 of 100 (mark 70, set from practice
-  661000-661099 which gave 82), level 3 in 0. Mean score 26,237. Springboard reached 85 and cleared
-  85 (11 lives lost); level 2 jungle reached 100 and cleared 85 (87 lives lost, 15 games ended);
-  level 2 chains reached 85 and cleared 85 (3 lives lost); level 3 jungle reached 85 and cleared
-  66; electric reached 66 and lost all 168 lives to time. Do not use those seeds again.
+- Best player (Dec 31, 2026): `checkpoints/dkongjr_level3_best.pt`,
+  `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric`, joined from
+  `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`, `dkongjr_springboard.pt`,
+  `dkongjr_later_chains.pt` and `dkongjr_electric.pt`. Final test, run once on 668000-668099,
+  whole games with a new MAME process per game, stopped when level 3 is cleared (level 4 begins):
+  level 1 cleared in 99 of 100, level 2 in 82 of 100, level 3 in 67 of 100 (mark 55, set from
+  practice 667000-667099 which gave 65). Mean score 35,356. Screens: 1-2 100/100, 1-3 100/99, 2-2
+  99/83, 2-1 83/82, 2-3 82/82, 3-2 82/73, 3-4 electric 73/68, 3-3 chains 68/67; lives lost 15, 12,
+  85, 13, 2, 52, 35 and 9. Do not use those seeds again.
+- Earlier four-net player `checkpoints/dkongjr_level2_best.pt`: final test 662000-662099 gave
+  level 1 100 of 100, level 2 85 of 100 (mark 70; practice 661000-661099 gave 82), level 3 0; mean
+  score 26,237. Springboard reached/cleared 85/85 (11 lives lost), level 2 jungle 100/85 (87),
+  level 2 chains 85/85 (3), level 3 jungle 85/66, electric 66 reached and 168 lives lost to time.
+  Those seeds are spent.
 - Springboard rules (`dkongjr_spring_route`, `dkongjr_spring_rules`) and view `jr_springboard`
   (119 values, fixture pinned): the rules follow fixed platform and rope courses, then weigh ways
   over vines and the top floor against birds and eggs. Direct starts with three lives: rules
@@ -1029,20 +1034,32 @@ Verified API details (0.289):
   way over 240 frames backwards against birds, snapjaws and sparks. Direct starts with three lives:
   rules 200/200 with 13 lives lost on 652000-652199; net `dkongjr_later_chains.pt` 165/165 with 3
   lives lost on 656000-656164. Shared look-ahead code is in `dkongjr_rules`.
+- Electric screen rules (`dkongjr_electric_route`, `dkongjr_electric_rules`) and view
+  `jr_electric` (162 values, fixture pinned): five sparks follow fixed rectangles (slot 0 speed 2,
+  slot 1 speed 1 on level 3 and 2 on level 4+, the rest 1); three blue sparks drop from the top
+  beam at gaps 179/147/99 with even odds and forced at 67, and slots 8 and 9 enter later as blue
+  sparks. The rules use a generous reach around Junior to cover the 4-frame look spacing; direct
+  starts with three lives cleared 50/50 with 18 lives lost on 663000-663049, and net
+  `dkongjr_electric.pt` cleared 50/50 with 21 lives lost on 665000-665049. Recorded on
+  664000-664299; held-out 664280-664299; held-out loss best at update 8000 (0.0829, 97.5%).
 - Level 1's two nets are the same as before: final test 600000-600099 gave 100 of 100 (mark 95)
   and practice 630000-630199 gave 196 of 200. The old rules comparisons: jungle net 199 and 35
   lives lost against rules 200 and 32 (619000-619199); chains net 199 and 28 against rules 200 and
   28 (626000-626199); jungle rules 199 of 200 (615000-615199). One training run for each kept net.
-- `obs_mode="jr_jungle"` (96), `"jr_chains"` (200), `"jr_springboard"` (119) and
-  `"jr_later_chains"` (221); new values only as a part at the end. Joined with `+`, where two views
-  are in play the later one in `JR_SCREENS` gets the turn, so `jr_later_chains` plays level 2's
-  chains and `jr_chains` plays level 1's. The jungle view holds the rules' worth of every move and
-  costs about 25 ms a state. Not on screen: `junior_wait`, `difficulty`, springboard clocks and
-  bird rows; left out of all views: the random number and snapjaws' turns.
+- `obs_mode="jr_jungle"` (96), `"jr_chains"` (200), `"jr_springboard"` (119),
+  `"jr_later_chains"` (221) and `"jr_electric"` (162); new values only as a part at the end.
+  Joined with `+`, where two views are in play the later one in `JR_SCREENS` gets the turn, so
+  `jr_later_chains` plays level 2+'s chains and `jr_chains` plays level 1's; `jr_electric` is last.
+  The jungle view holds the rules' worth of every move and costs about 25 ms a state. Not on
+  screen: `junior_wait`, `difficulty`, level, springboard clocks, bird rows, and blue sparks'
+  active state while off screen; left out of all views: the random number and snapjaws' turns.
+- `on_springboard` is true only on level 2 now: from level 4 the springboard has other platform
+  and rope ends, which its rules do not cover; without the guard the joined player crashed on
+  level 4 springboard. Games for level 3 stop at level 4.
 - To add a screen: a route module with who is in play and the reward, rules to copy, a view that
   is all zeros off its screen, one line at the end of `dkongjr_views.JR_SCREENS` and one in
   `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`, `join_nets.py --jr` and the env then
-  take it. The electric screen comes next: no game clears level 3 without it.
+  take it. The springboard from level 4 on comes next, then the electric screen there.
 - `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) searches in MAME and taught nothing. A planner for the chains was
   taken out again, as only its tests used it (`dkongjr_chains_planner.py`, last in commit 0a745ca): on 621000-621029 it cleared 30 of
   30 and lost 2 lives without the luck and 3 with it, `plain_walk` 30 and 2. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
@@ -1060,7 +1077,9 @@ Verified API details (0.289):
   630000-630199, 660000-660001 (smoke), 661000-661099 (practice), 662000-662099 (final test),
   642000-642199, 646000-646199, 647000-647199, 652000-652199, 656000-656164 (screen direct
   tests). Used to build or choose: 614000-614107, 618000-618199, 620000-620503, 625000-625199,
-  643000-643399 and 653000-653299 (recorded), 640000-640483 (early springboard tests). Tries:
+  643000-643399 and 653000-653299 (recorded), 640000-640483 (early springboard tests),
+  663000-663049 (electric rules direct), 664000-664299 (electric recorded), 665000-665049
+  (electric net direct), 666000-666001 (smoke), 667000-667099 (level 3 practice). Tries:
   629900-629999, 631000-631020.
 
 - `games/dkongjr.toml` holds the RAM map, read out of the game's Z80 code. Score, level and

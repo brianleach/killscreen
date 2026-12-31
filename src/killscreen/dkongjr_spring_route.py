@@ -61,8 +61,15 @@ THROW += (36, 36, 35, 34, 33, 32, 31, 30)
 
 
 def on_springboard(state: State) -> bool:
-    """Whether Junior can be moved on this screen. With the key in his hand it plays itself."""
-    return state["screen"] == SPRINGBOARD and in_play(state) and not state["junior_has_key"]
+    """Whether Junior can be moved on level 2's springboard. With the key in his hand it plays
+    itself. From level 4 on the springboard has other platform and rope ends, which these rules
+    do not cover."""
+    return (
+        state["screen"] == SPRINGBOARD
+        and state["level"] == 2
+        and in_play(state)
+        and not state["junior_has_key"]
+    )
 
 
 @cache

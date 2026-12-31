@@ -24,8 +24,9 @@ import numpy as np
 from killscreen.dkongjr_chains_route import plain_walk
 from killscreen.dkongjr_jungle_rules import rules_way
 from killscreen.dkongjr_later_chains import later_way
+from killscreen.dkongjr_electric_rules import rules_way as electric_way
 from killscreen.dkongjr_spring_rules import spring_way
-from killscreen.dkongjr_start import CHAINS, SPRINGBOARD, start_at
+from killscreen.dkongjr_start import CHAINS, ELECTRIC, SPRINGBOARD, start_at
 from killscreen.dkongjr_views import JR_SCREENS
 from killscreen.dkongjr_vines import JUNGLE
 from killscreen.env import KillscreenEnv
@@ -37,6 +38,7 @@ SCREENS = {
     "jr_chains": (1, CHAINS, plain_walk),
     "jr_springboard": (2, SPRINGBOARD, spring_way),
     "jr_later_chains": (2, CHAINS, later_way),
+    "jr_electric": (3, ELECTRIC, electric_way),
 }
 TURN = 12  # steps one player has the stick at most
 

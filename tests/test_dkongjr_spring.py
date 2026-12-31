@@ -73,7 +73,7 @@ def bird(slot, x, y):
 
 def test_on_the_springboard_until_he_has_the_key():
     assert on_springboard(spring_state())
-    for change in ({"screen": 2}, {"step": 13}, {"junior_alive": 0}, {"junior_has_key": 1}):
+    for change in ({"screen": 2}, {"step": 13}, {"junior_alive": 0}, {"junior_has_key": 1}, {"level": 4}):
         assert not on_springboard(spring_state(**change))
         assert not SpringView().observe(spring_state(**change), "up").any()
 

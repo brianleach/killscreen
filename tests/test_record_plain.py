@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from killscreen.dkongjr_chains_route import on_chains, plain_walk
+from killscreen.dkongjr_electric_route import on_electric
+from killscreen.dkongjr_electric_rules import rules_way as electric_way
 from killscreen.dkongjr_jungle_route import on_jungle
 from killscreen.dkongjr_jungle_rules import rules_way
 from killscreen.dkongjr_later_chains import later_way, on_later_chains
@@ -40,6 +42,7 @@ def test_a_policy_needs_a_share_and_the_view(monkeypatch, tmp_path, capsys):
         ("jr_jungle", on_jungle, rules_way),
         ("jr_springboard", on_springboard, spring_way),
         ("jr_later_chains", on_later_chains, later_way),
+        ("jr_electric", on_electric, electric_way),
     ],
 )
 def test_the_label_is_the_plain_ways_move_whoever_plays(tmp_path, view, in_play, way):

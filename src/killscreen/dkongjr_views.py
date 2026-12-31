@@ -17,6 +17,8 @@ from gymnasium import spaces
 from killscreen.dkongjr_chains_route import State, chains_reward, on_chains
 from killscreen.dkongjr_chains_view import ChainsView, chains_feature_count
 from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
+from killscreen.dkongjr_electric_route import on_electric, electric_reward
+from killscreen.dkongjr_electric_view import ElectricView, electric_feature_count
 from killscreen.dkongjr_jungle_view import JungleView, jungle_feature_count
 from killscreen.dkongjr_later_chains import on_later_chains
 from killscreen.dkongjr_later_view import LaterChainsView, later_feature_count
@@ -44,6 +46,7 @@ JR_SCREENS = {
     "jr_later_chains": JrScreen(
         LaterChainsView, later_feature_count(), on_later_chains, chains_reward
     ),
+    "jr_electric": JrScreen(ElectricView, electric_feature_count(), on_electric, electric_reward),
 }
 
 

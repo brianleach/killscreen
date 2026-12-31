@@ -1,43 +1,46 @@
 # Donkey Kong Jr.
 
-An agent clears level 1 in nearly every game and level 2 in 85 of 100 fresh full games (Dec 31,
-2026). It is four nets saved as one checkpoint, one for each screen it can play: the jungle, the
-chains, the springboard and the chains from level 2 on. All four play from views made from the
-game's memory, not from the screen. Every game that cleared level 2 ended on level 3's electric
-screen, which has no net yet.
+An agent clears level 1 in 99 of 100, level 2 in 82 of 100 and level 3 in 67 of 100 fresh full
+games (Dec 31, 2026). It is five nets saved as one checkpoint
+(`checkpoints/dkongjr_level3_best.pt`), one for each screen it can play: the jungle, the chains,
+the springboard, the chains from level 2 on, and the electric screen. All five play from views
+made from the game's memory, not from the screen. Games stop when level 3 is cleared, because
+level 4's springboard has other platform and rope ends and no net for it yet.
 
 ## Results
 
-The final test was run once on 100 games it had never played, seeds 662000-662099. The mark was set
-beforehand from 100 fresh practice games on seeds 661000-661099, which cleared level 2 in 82. The
-mark was that count less two standard errors, rounded down to a multiple of 5: 70. It cleared level
-2 in 85.
+The final test was run once on 100 games it had never played, seeds 668000-668099. The mark was set
+beforehand from 100 fresh practice games on seeds 667000-667099, which cleared level 3 in 65. The
+mark was that count less two standard errors, rounded down to a multiple of 5: 55. It cleared level
+3 in 67. The earlier four-net player cleared level 2 in 85 of 100 final-test games on seeds
+662000-662099 (practice 82 of 100 on 661000-661099).
 
 | | final test | practice |
 |---|---:|---:|
 | games | 100 | 100 |
-| cleared level 1 | 100 | 99 |
-| cleared level 2 | **85** | 82 |
-| cleared level 3 | 0 | 0 |
-| lost no life on level 1 | 75 | 73 |
-| average score | 26,237 | 25,797 |
+| cleared level 1 | 99 | 100 |
+| cleared level 2 | 82 | 82 |
+| cleared level 3 | **67** | 65 |
+| lost no life on level 1 | 77 | 71 |
+| average score | 35,356 | 35,502 |
 
-- **How it was played:** whole games from a normal start to game over, three lives, sticky actions
-  0.25, start delays of 0-30 frames, the likeliest move every time and a new MAME process for each
-  game. The final test is seeds 662000-662099; practice is 661000-661099, which chose nothing.
-- **Level 2's screens in the final test:** the springboard was reached 85 times and cleared 85,
-  losing 11 lives (4 in the water, 5 to birds, 2 in falls). Level 2's jungle was reached 100 times
-  and cleared 85, losing 87 lives (86 to snapjaws, 1 in the water); 15 games ended there. Level 2's
-  chains were reached 85 times and cleared 85, losing 3 lives (2 to birds, 1 to a snapjaw).
-- **After level 2:** level 3's jungle was reached 85 times and cleared 66, losing 89 lives. The
-  electric screen was reached 66 times and lost all 168 lives to time, because no net plays it.
-- **Level 1:** cleared in 100 of 100 final-test games, losing 29 lives there, 10 in the jungle and
-  19 on the chains. Practice gave 99 of 100.
+- **How it was played:** whole games from a normal start, three lives, sticky actions 0.25, start
+  delays of 0-30 frames, the likeliest move every time and a new MAME process for each game. The
+  final test is seeds 668000-668099; practice is 667000-667099, which chose nothing.
+- **Screens in the final test:** level 1's jungle was reached 100 times and cleared 100, losing 15
+  lives; its chains were reached 100 times and cleared 99, losing 12 lives. Level 2's jungle was
+  reached 99 times and cleared 83, losing 85 lives; the springboard was reached 83 times and
+  cleared 82, losing 13 lives; level 2's chains were reached 82 times and cleared 82, losing 2
+  lives. Level 3's jungle was reached 82 times and cleared 73, losing 52 lives; the electric
+  screen was reached 73 times and cleared 68, losing 35 lives; level 3's chains were reached 68
+  times and cleared 67, losing 9 lives.
+- **Where the lives go:** level 2's jungle took 85 of the 100 final-test games' lost lives and 16
+  games ended there; level 3's jungle took 52. The electric screen took 35 lives and ended 5 games.
 - **A random policy** scored 0 in all 20 games.
 
-## The springboard and the later chains
+## The springboard, the later chains and the electric screen
 
-Both new screens were played by hand-written rules first and then copied by nets.
+These screens were played by hand-written rules first and then copied by nets.
 
 - **The springboard** (`killscreen.dkongjr_spring_route`, `dkongjr_spring_rules`): the platform,
   the ropes and the birds follow fixed courses read from the game's code. The rules wait for a
@@ -54,6 +57,15 @@ Both new screens were played by hand-written rules first and then copied by nets
   cleared 200 of 200 direct starts on seeds 652000-652199 with 13 lives lost. The net
   `checkpoints/dkongjr_nets/dkongjr_later_chains.pt` cleared 165 of 165 direct starts on seeds
   656000-656164 with 3 lives lost.
+- **The electric screen** (`dkongjr_electric_route`, `dkongjr_electric_rules`): Junior climbs the
+  side vines and crosses the four electric beams by stretching off a vine and falling onto the
+  next one, then jumps to the key vine from the top beam. Five sparks follow fixed rectangles.
+  Three blue sparks drop from the top beam through one of four gaps, with even odds at the first
+  three gaps and forced at the last; two more enter later. The rules forecast those tracks and
+  weigh whole moves against them. Its view `jr_electric` has 162 values, pinned by a fixture. On
+  direct starts with three lives the rules cleared 50 of 50 on seeds 663000-663049 with 18 lives
+  lost, and the net `checkpoints/dkongjr_nets/dkongjr_electric.pt` cleared 50 of 50 on seeds
+  665000-665049 with 21 lives lost.
 - **The jungle and chains nets** are the same two nets as before. Their rules and training are
   described below.
 
@@ -81,18 +93,21 @@ chains net cleared 199 and lost 28 against the rules' 200 and 28 (seeds 626000-6
 ## What the nets see
 
 Each net plays from a list of numbers worked out from the game's memory, not from the screen:
-`jr_jungle` has 96, `jr_chains` 200, `jr_springboard` 119 and `jr_later_chains` 221. Joining them
-with `+` gives a Dict of the views and whose turn it is; the later chains come last so they play
-level 2's chains while level 1 keeps the old chains net.
+`jr_jungle` has 96, `jr_chains` 200, `jr_springboard` 119, `jr_later_chains` 221 and
+`jr_electric` 162. Joining them with `+` gives a Dict of the views and whose turn it is; the later
+chains and electric view come last so older joined nets keep their turns.
 
 - **The jungle view** already holds what the rules think of each move. It takes about 25 ms for
   each state.
 - **The springboard view** holds the rules' worth of each move on the vines, and before them
   whether a jump begun now or a little later lands on the platform or a rope.
 - **The later chains view** holds the rules' worth of each move over the next 240 frames.
-- **Not on the screen:** `junior_wait`, the difficulty setting, the clocks of the platform, ropes
-  and moving ladders on the springboard, and the rows the birds will turn into on the chains.
-- **Left out of all four:** the game's random number and which way a snapjaw will turn.
+- **The electric view** holds the rules' worth of each move, plus each spark's place, direction,
+  active state and whether it is blue.
+- **Not on the screen:** `junior_wait`, the difficulty setting, the level, the clocks of the
+  springboard's platform and ropes, the rows the birds will turn into on the chains, and the
+  active state of a blue spark between leaving the bottom and coming back at the top.
+- **Left out of all five:** the game's random number and which way a snapjaw will turn.
 
 ## Commands
 
@@ -119,25 +134,33 @@ uv run python scripts/pretrain.py --game dkongjr --jr-screen jr_chains \
   --holdout $(seq 622270 622299) $(seq 623180 623199) --updates 12000 --batch 1024 \
   --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/dkongjr_chains.pt
 
-# the springboard and the chains from level 2 on
+# the springboard, the chains from level 2 on, and the electric screen
 uv run python scripts/record_plain.py --screen jr_springboard --seeds 643000-643299 \
   --out data/jr_springboard/plain --random-share 0.2
 uv run python scripts/record_plain.py --screen jr_later_chains --seeds 653000-653199 \
   --out data/jr_later/plain --random-share 0.2
+uv run python scripts/record_plain.py --screen jr_electric --seeds 664000-664299 \
+  --out data/jr_electric/plain --random-share 0.2
+uv run python scripts/pretrain.py --game dkongjr --jr-screen jr_electric \
+  --examples data/jr_electric/plain --holdout $(seq 664280 664299) --updates 8000 --batch 1024 \
+  --learning-rate 1e-3 --weight-decay 0.01 --out checkpoints/dkongjr_nets/dkongjr_electric.pt
 
-# all four as one player
-uv run python scripts/join_nets.py --jr checkpoints/dkongjr_nets/jungle.pt \
-  checkpoints/dkongjr_nets/chains.pt checkpoints/dkongjr_nets/dkongjr_springboard.pt \
-  checkpoints/dkongjr_nets/dkongjr_later_chains.pt --out checkpoints/dkongjr_level2_best.pt
+# all five as one player
+uv run python scripts/join_nets.py --jr checkpoints/dkongjr_nets/dkongjr_jungle.pt \
+  checkpoints/dkongjr_nets/dkongjr_chains.pt checkpoints/dkongjr_nets/dkongjr_springboard.pt \
+  checkpoints/dkongjr_nets/dkongjr_later_chains.pt checkpoints/dkongjr_nets/dkongjr_electric.pt \
+  --out checkpoints/dkongjr_level3_best.pt
 ```
 
 The springboard and later-chains nets were trained from those recordings with
 `pretrain.py --game dkongjr --jr-screen jr_springboard` and `--jr-screen jr_later_chains`; the
 scratch scripts that cached the views and ran them are under `data/tools` (`pt2.py`, `pt_later.py`,
 `rec_later.py`), and the recorded games are under `data/jr_springboard` and `data/jr_later`. The
-exact holdout and update counts of those two runs were not kept. `eval_policy.py` plays several
-games in one MAME process. In this game a seed played after another often gives a different game
-than in a process of its own, so whole-game tests use a new MAME process for each game.
+electric net used the same kind of view cache; its held-out loss was best at update 8000 (0.0829,
+97.5% action accuracy). The exact holdout and update counts of the springboard and later-chains
+runs were not kept. `eval_policy.py` plays several games in one MAME process. In this game a seed
+played after another often gives a different game than in a process of its own, so whole-game
+tests use a new MAME process for each game.
 
 ## The game
 
@@ -152,11 +175,12 @@ than in a process of its own, so whole-game tests use a new MAME process for eac
 
 ## Not done
 
-- No net or rules for the electric screen, so no game clears level 3.
-- Level 2's jungle still takes most of the lost lives: 87 of the 100 final-test games lost a life
-  there, and 15 ended there.
-- No screen from level 4 on was played with these nets, and none of the training was on a level
-  above 2.
+- No net or rules for the springboard from level 4 on, where the platforms and ropes have other
+  ends. The level 2 springboard rules now return false on other levels so the player stands still
+  there instead of crashing; games stop when level 3 is cleared.
+- No screen from level 4 on was trained, and none of the training was on a level above 3.
+- Level 2's jungle still takes most of the lost lives: 85 of the 100 final-test games lost a life
+  there, and 16 ended there. Level 3's jungle took 52 lives and ended 9 games.
 - Each kept net is from one training run. No reinforcement learning and no text view, and the
   reward weights are untested.
 - `killscreen.dkongjr_jungle_planner` tries moves out in MAME (`plan_games.py --game dkongjr`). The
