@@ -118,6 +118,8 @@ struct Node {
     action_visits: [u32; 5],
     action_value_sum: [f32; 5],
     children: Vec<(u8, u8, Box<Node>)>,
+    /// Pac-Man died or cleared the board on the way here.
+    terminal: bool,
 }
 
 impl Node {
@@ -131,6 +133,7 @@ impl Node {
             action_visits: [0; 5],
             action_value_sum: [0.0; 5],
             children: Vec::new(),
+            terminal: false,
         }
     }
 
@@ -149,8 +152,7 @@ impl Node {
         for action in 0..5 {
             let prior = self.prior[action].max(1e-6);
             let exploration = c_puct * parent.sqrt() / (1.0 + self.action_visits[action] as f32);
-            let q = self.action_value(action);
-            let score = prior + exploration * (q - self.value);
+            let score = self.action_value(action) + exploration * prior;
             if score > best_score {
                 best_score = score;
                 best = action;
@@ -213,6 +215,7 @@ fn get_or_create_child<'a>(
         };
         let mut leaf = Node::new(child_sim, context, [0.2; 5], value);
         leaf.visits = 1;
+        leaf.terminal = true;
         node.children.push((requested, played, Box::new(leaf)));
         let index = node.children.len() - 1;
         return Ok(&mut node.children[index].2);
@@ -263,7 +266,7 @@ fn simulate(
             path.push((requested as usize, played));
             break;
         }
-        if child.visits == 0 {
+        if child.visits == 0 || child.terminal {
             value = child.value;
             path.push((requested as usize, played));
             break;
@@ -361,4 +364,57 @@ pub fn gumbel_action(
         mean_values,
         simulations: used,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{synthetic_board, synthetic_state};
+
+    fn root() -> Node {
+        let board = Arc::new(synthetic_board());
+        let state = synthetic_state(&board);
+        let sim = Sim::from_shared(board, state).unwrap();
+        Node::new(sim, ActionContext::default(), [0.2; 5], 0.0)
+    }
+
+    #[test]
+    fn a_likely_action_not_tried_yet_beats_one_tried_often() {
+        let mut node = root();
+        node.prior = [0.05, 0.6, 0.25, 0.05, 0.05];
+        node.visits = 100;
+        node.action_visits[1] = 90;
+        node.action_value_sum[1] = 9.0;
+        assert_eq!(node.puct_action(1.5), 2);
+    }
+
+    #[test]
+    fn between_equal_priors_and_visits_the_better_value_wins() {
+        let mut node = root();
+        node.visits = 50;
+        node.action_visits = [10; 5];
+        node.action_value_sum = [1.0, 1.0, 1.0, 4.0, 1.0];
+        assert_eq!(node.puct_action(1.5), 3);
+    }
+
+    #[test]
+    fn a_search_does_not_play_on_after_the_game_ends() {
+        struct NoCalls;
+        impl Evaluator for NoCalls {
+            fn evaluate(&mut self, _: &Sim, _: ActionContext) -> Result<([f32; 5], f32), String> {
+                Err("played on".into())
+            }
+        }
+        let mut node = root();
+        let mut dead = Node::new(node.sim.clone(), node.context, [0.2; 5], -1.0);
+        dead.visits = 1;
+        dead.terminal = true;
+        node.children.push((0, 0, Box::new(dead)));
+        let config = GumbelConfig {
+            sticky_prob: 0.0,
+            ..GumbelConfig::default()
+        };
+        let value = simulate(&mut node, Some(0), &config, &mut Rng(1), &mut NoCalls);
+        assert_eq!(value, Ok(-1.0));
+    }
 }

@@ -412,11 +412,11 @@ fn neighbor(board: &Board, col: usize, row: usize, dc: i32, dr: i32) -> Option<(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use killscreen_sim_core::{Direction, GhostHouse, GhostState, PacmanState, Tunnel};
 
-    fn synthetic_board() -> Board {
+    pub(crate) fn synthetic_board() -> Board {
         // 7x5 synthetic board. '#' wall, '.' dot, ' ' floor, 'E' energizer, 'T' tunnel row.
         // Row 2 wraps left/right through the tunnel.
         let rows = ["#######", "#..#..#", "T     T", "#.#.#.#", "#.....#"];
@@ -458,7 +458,7 @@ mod tests {
         }
     }
 
-    fn synthetic_state(board: &Board) -> State {
+    pub(crate) fn synthetic_state(board: &Board) -> State {
         let dots = board
             .tiles
             .iter()
