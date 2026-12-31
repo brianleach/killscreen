@@ -22,9 +22,9 @@ from pathlib import Path
 import numpy as np
 
 from killscreen.dkongjr_chains_route import plain_walk
+from killscreen.dkongjr_electric_rules import rules_way as electric_way
 from killscreen.dkongjr_jungle_rules import rules_way
 from killscreen.dkongjr_later_chains import later_way
-from killscreen.dkongjr_electric_rules import rules_way as electric_way
 from killscreen.dkongjr_spring_rules import spring_way
 from killscreen.dkongjr_start import CHAINS, ELECTRIC, SPRINGBOARD, start_at
 from killscreen.dkongjr_views import JR_SCREENS

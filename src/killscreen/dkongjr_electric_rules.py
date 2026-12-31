@@ -187,4 +187,5 @@ ELECTRIC_RULES = Rules(
         ),
     ),
 )
-worths, open_worths, rules_way = ELECTRIC_RULES.worths, ELECTRIC_RULES.open_worths, ELECTRIC_RULES.way
+worths, open_worths = ELECTRIC_RULES.worths, ELECTRIC_RULES.open_worths
+rules_way = ELECTRIC_RULES.way

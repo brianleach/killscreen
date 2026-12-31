@@ -16,9 +16,9 @@ from gymnasium import spaces
 
 from killscreen.dkongjr_chains_route import State, chains_reward, on_chains
 from killscreen.dkongjr_chains_view import ChainsView, chains_feature_count
-from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
-from killscreen.dkongjr_electric_route import on_electric, electric_reward
+from killscreen.dkongjr_electric_route import electric_reward, on_electric
 from killscreen.dkongjr_electric_view import ElectricView, electric_feature_count
+from killscreen.dkongjr_jungle_route import jungle_reward, on_jungle
 from killscreen.dkongjr_jungle_view import JungleView, jungle_feature_count
 from killscreen.dkongjr_later_chains import on_later_chains
 from killscreen.dkongjr_later_view import LaterChainsView, later_feature_count
