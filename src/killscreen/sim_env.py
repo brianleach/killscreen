@@ -21,7 +21,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from killscreen.env import MAZE_VIEWS, PRACTICE_SLOTS, resolve_game
+from killscreen.env import PRACTICE_SLOTS, SIM_MAZE_VIEWS, resolve_game
 from killscreen.pacman_turns_actions_history import (
     HISTORY,
     ActionStep,
@@ -122,7 +122,7 @@ class SimPacmanEnv(gym.Env):
         end_on_level_clear: bool = False,
     ) -> None:
         super().__init__()
-        if obs_mode not in MAZE_VIEWS:
+        if obs_mode not in SIM_MAZE_VIEWS:
             raise ValueError(f"sim env supports maze views, not {obs_mode!r}")
         if not 0.0 <= practice_prob <= 1.0:
             raise ValueError("practice_prob must be in [0, 1]")
@@ -167,7 +167,7 @@ class SimPacmanEnv(gym.Env):
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(MAZE_VIEWS[obs_mode][1](self.game),),
+            shape=(SIM_MAZE_VIEWS[obs_mode][1](self.game),),
             dtype=np.float32,
         )
         self.render_mode = None
@@ -380,7 +380,7 @@ class SimPacmanEnv(gym.Env):
         }
 
     def _make_view(self) -> None:
-        view_class, _, _ = MAZE_VIEWS[self.obs_mode]
+        view_class, _, _ = SIM_MAZE_VIEWS[self.obs_mode]
         self._view = view_class(self.game, bytes(self._vram))
         if hasattr(self._view, "forget"):
             self._view.forget()

@@ -32,7 +32,7 @@ from typing import Any
 import gymnasium as gym
 import numpy as np
 
-from killscreen.env import MAZE_VIEWS, maze_view_extends, resolve_game
+from killscreen.env import SIM_MAZE_VIEWS, maze_view_extends, resolve_game
 from killscreen.ppo_recurrent import (
     RecurrentPPOConfig,
     load_checkpoint,
@@ -326,7 +326,7 @@ def load_random_directions(path: str | Path | None) -> np.ndarray | None:
 
 def run_meta(args: argparse.Namespace) -> dict[str, Any]:
     game = resolve_game("pacman")
-    if args.obs_mode not in MAZE_VIEWS:
+    if args.obs_mode not in SIM_MAZE_VIEWS:
         raise SystemExit(f"sim training supports maze views, not {args.obs_mode!r}")
     start_level = resolved_level(args)
     meta = {
@@ -337,7 +337,7 @@ def run_meta(args: argparse.Namespace) -> dict[str, Any]:
         "stack_frames": 4,
         "obs_size": [84, 84],
         "downscale": "area",
-        "obs_shape": [MAZE_VIEWS[args.obs_mode][1](game)],
+        "obs_shape": [SIM_MAZE_VIEWS[args.obs_mode][1](game)],
         "ram_dim": 0,
         "n_actions": len(game.actions),
         "start_level": start_level,

@@ -21,7 +21,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from killscreen.env import MAZE_MODES, maze_view_extends, resolve_game
+from killscreen.env import SIM_MAZE_VIEWS, maze_view_extends, resolve_game
 from killscreen.ppo import (
     ActorCritic,
     PPOConfig,
@@ -127,7 +127,7 @@ def load_rows(
 
 def resolve_obs_mode(requested: str | None, folders: list[Path], resume_meta: dict | None) -> str:
     if requested is not None:
-        if requested not in MAZE_MODES:
+        if requested not in SIM_MAZE_VIEWS:
             raise SystemExit(f"unknown obs mode {requested!r}")
         return requested
     present = {
@@ -135,7 +135,7 @@ def resolve_obs_mode(requested: str | None, folders: list[Path], resume_meta: di
         for folder in folders
         for game in folder.glob("*/actions.npy")
         for path in game.parent.glob("*.npy")
-        if path.stem in MAZE_MODES
+        if path.stem in SIM_MAZE_VIEWS
     }
     if len(present) == 1:
         return present.pop()

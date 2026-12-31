@@ -100,15 +100,18 @@ MAZE_VIEWS = {
         turns_actions_history_buffer_grid_feature_count,
         "blinky_sprite",
     ),
+    "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
+    "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
+}
+MAZE_MODES = tuple(MAZE_VIEWS)
+# The simulator's views: those above, and one whose last values only its Rust engine works out.
+SIM_MAZE_VIEWS = MAZE_VIEWS | {
     "maze_turns_actions_history_buffer_search": (
         TurnsActionsHistoryBufferSearchView,
         turns_actions_history_buffer_search_feature_count,
         "blinky_sprite",
     ),
-    "maze_turns_plus": (TurnsPlusView, turns_plus_feature_count, "blinky_sprite"),
-    "maze_turns_fake": (TurnsFakeView, turns_fake_feature_count, "blinky_sprite"),
 }
-MAZE_MODES = tuple(MAZE_VIEWS)
 # Each maze view here starts with all the values of the view named before it, in order.
 MAZE_VIEW_BASES = {
     "maze_ahead": "maze",
@@ -227,9 +230,10 @@ class KillscreenEnv(gym.Env):
     each hop lead to in the next second or two.
     obs_mode="qbert" is a float32 vector of what each hop would do, the enemies and the
     pyramid, also without a screen.
-    obs_mode="jr_jungle" and "jr_chains" are float32 vectors of those screens of Donkey Kong Jr.
-    (killscreen.dkongjr_views), zeros off their screen, and "jr_jungle+jr_chains" is a Dict of both
-    and whose turn it is.
+    obs_mode="jr_jungle", "jr_chains", "jr_springboard", "jr_later_chains" and "jr_electric" are
+    float32 vectors of those screens of Donkey Kong Jr. (killscreen.dkongjr_views), zeros off
+    their screen. Joined with "+" in that order, as in "jr_jungle+jr_chains", they are a Dict of
+    the views and whose turn it is.
     With obs_mode="text" the observation is a compact text prompt rendered
     from RAM + video RAM for LLM distillation (see killscreen.text).
 

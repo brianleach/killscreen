@@ -24,6 +24,7 @@ from killscreen.dkongjr_start import JUNGLE, PLAYING
 State = dict[str, int]
 
 DYING = 0x0D
+KEY_VINE = 0  # the slot of the vine the key hangs on, but not on the chains
 
 # Frames. A vine move starts only once `junior_wait` has run down, which takes up to 10 more.
 WALK = 4 / 3  # a pixel

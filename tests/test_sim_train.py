@@ -134,6 +134,20 @@ def test_sim_env_passes_gymnasium_checker_and_has_spaces(board_path: Path) -> No
         env.close()
 
 
+def test_the_simulator_fills_the_search_view(board_path: Path) -> None:
+    from killscreen.sim_eval import env_config_from_meta
+
+    view = "maze_turns_actions_history_buffer_search"
+    env = SimPacmanEnv(board_path, level=21, obs_mode=view)
+    try:
+        obs, _ = env.reset(seed=1)
+        assert obs.shape == env.observation_space.shape == (3902,)
+        meta = {"obs_mode": view, "obs_shape": list(obs.shape)}
+        assert env_config_from_meta(meta)["obs_mode"] == view
+    finally:
+        env.close()
+
+
 def test_sim_env_maze_turns_actions_view_and_action_state(board_path: Path) -> None:
     from killscreen.pacman_turns import turns_feature_count
     from killscreen.pacman_turns_actions import (

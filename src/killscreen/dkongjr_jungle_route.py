@@ -11,6 +11,7 @@ from killscreen.dkongjr_vines import (
     EDGE_COST,
     FLOORS,
     JUNGLE,
+    KEY_VINE,
     STUCK,
     Hang,
     Place,
@@ -22,7 +23,6 @@ from killscreen.dkongjr_vines import (
     vines_of,
 )
 
-KEY_VINE = 0
 SNAPJAWS = tuple(
     tuple(f"{name}_{i}_{part}" for part in ("active", "x", "y"))
     for name, count in (("snapjaw", 5), ("release", 10))

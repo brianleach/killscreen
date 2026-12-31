@@ -164,21 +164,23 @@ stride = 0x10
 fields = { active = { offset = 0x00 }, x = { offset = 0x03 }, y = { offset = 0x05 }, dir = { offset = 0x0D }, egg = { offset = 0x01 }, egg_x = { offset = 0x0B }, egg_y = { offset = 0x0C } }
 
 # Moving platforms on the springboard (0-4) and the six keys on the chains. A key rises as
-# Junior climbs its chain and stays up once its lock is open.
+# Junior climbs its chain and stays up once its lock is open. On the springboard way is 1 while a
+# platform goes right and 255 while it goes left, and it moves a pixel each time tick gets to 4.
 [[ram_records]]
 name = "block"
 base = 0x65A0
 count = 6
 stride = 0x10
-fields = { x = { offset = 0x03 }, y = { offset = 0x05 } }
+fields = { x = { offset = 0x03 }, y = { offset = 0x05 }, way = { offset = 0x0C }, tick = { offset = 0x0D } }
 
-# The two ropes hanging from the wire on the springboard.
+# The two ropes hanging from the wire on the springboard. The first goes up and down as well: up
+# in phase 1 and down in phase 3, a pixel every 8 frames. count runs to 64 in each of 4 phases.
 [[ram_records]]
 name = "rope"
 base = 0x6600
 count = 2
 stride = 0x10
-fields = { x = { offset = 0x03 }, y = { offset = 0x05 } }
+fields = { x = { offset = 0x03 }, y = { offset = 0x05 }, count = { offset = 0x0B }, phase = { offset = 0x0C } }
 
 # Slots a screen does not use keep old values: jungle 0-4, springboard 0-3, chains 0-1,
 # electric 0, 1 and 2 (their count comes from which slots matched a sprite).

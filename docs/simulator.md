@@ -126,7 +126,7 @@ The simulator wrapper adds `pacman_desired`, `pacman_corner_from` and
 fields at reset or state load. `maze_turns` and its existing checkpoints are
 unchanged. Training (`train_sim_rl.py`, `train_sim_ppo.py`) and learned-policy
 simulator evaluation (`eval_sim_learned.py`, `sim_eval.py`) accept the new mode
-through `MAZE_VIEWS`.
+through `SIM_MAZE_VIEWS`.
 
 `maze_turns_actions_history` keeps the 172 `maze_turns_actions` values unchanged
 and appends a fixed window of the 6 previous steps, newest first (280 total).

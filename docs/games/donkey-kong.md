@@ -1,56 +1,51 @@
 # Donkey Kong (second game)
 
-The best player clears level 3 in **61 of 200 full games** it had never played (Dec 24, 2026),
-starting from level 1, and level 4 in 5. It is six nets saved as one checkpoint: one for level 1's
-barrels, one for the barrels of later levels, one for the conveyors, one for the elevators, one for
-level 1's rivets and one for the rivets of later levels. The level and the screen decide which of them
-plays. All six play from views made from the game's memory, not from the screen.
+In live MAME the best player clears level 3 in **66 of 200 full games** it had never played (Dec 30,
+2026), starting from level 1, and level 4 in 6. It is six nets saved as one checkpoint
+(`checkpoints/dkong_level3_conv.pt`): one for level 1's barrels, one for the barrels of later
+levels, one for the conveyors, one for the elevators, one for level 1's rivets and one for the
+rivets of later levels. The conveyor net is now `checkpoints/dkong_nets/dkong_conveyors_l345.pt`
+([The conveyor net for levels 3 to 5](#the-conveyor-net-for-levels-3-to-5-dec-30-2026)). The level
+and the screen decide which net plays. All six play from views made from the game's memory, not
+from the screen. The previous best player, with the old conveyor net, cleared level 3 in 61 of
+200 and level 4 in 5 on seeds 183000-183199.
 
-| final test, seeds 183000-183199, run once | reached | cleared | lives lost there |
+| final test, seeds 460000-460199, run once | reached | cleared | lives lost there |
 |---|---:|---:|---:|
-| level 1 barrels | 200 | 190 | 91 |
-| level 1 rivets | 190 | 178 | 80 |
-| level 2 barrels | 178 | 172 | 68 |
-| level 2 elevators | 172 | 170 | 32 |
-| level 2 rivets | 170 | 154 | 81 |
-| level 3 barrels | 154 | 123 | 118 |
-| level 3 conveyors | 123 | 102 | 82 |
-| level 3 elevators | 102 | 90 | 41 |
-| **level 3 rivets** | 90 | **61** | 65 |
-| level 4 barrels, first time | 61 | 47 | 67, both times together |
-| level 4 conveyors | 47 | 31 | 34 |
-| level 4 barrels, second time | 31 | 14 | in the 67 above |
-| level 4 elevators | 14 | 14 | 0 |
-| **level 4 rivets** | 14 | **5** | 13 |
-| level 5 barrels, first time | 5 | 2 | 5, both times together |
-| level 5 conveyors | 2 | 1 | 1 |
-| level 5 barrels, second time | 1 | 0 | in the 5 above |
+| level 1 barrels | 200 | 194 | 91 |
+| level 1 rivets | 194 | 186 | 78 |
+| level 2 barrels | 186 | 180 | 72 |
+| level 2 elevators | 180 | 178 | 25 |
+| level 2 rivets | 178 | 161 | 99 |
+| level 3 barrels | 161 | 138 | 98 |
+| level 3 conveyors | 138 | 117 | 83 |
+| level 3 elevators | 117 | 97 | 42 |
+| **level 3 rivets** | 97 | **66** | 73 |
+| level 4 barrels, first time | 66 | 41 | 81, both times together |
+| level 4 conveyors | 41 | 28 | 23 |
+| level 4 barrels, second time | 28 | 15 | in the 81 above |
+| level 4 elevators | 15 | 14 | 2 |
+| **level 4 rivets** | 14 | **6** | 12 |
+| level 5 barrels, all times | 6 | 1 | 6 |
+| level 5 conveyors | 1 | 0 | 1 |
 
-It scored 37,987 on average and 96,400 at best.
+It scored 39,809 on average and 89,400 at best. Every game of this test and of the practice below is in
+[`reports/dkong_level3_conv_full_games.json`](../../reports/dkong_level3_conv_full_games.json), with its
+seed and the nets' hashes.
 
-- **Expect level 3 in about 1 of 4 games, not 61 of 200.** The practice games before the test, 200 on
-  seeds 410000-410199, gave 42. The two counts differ by more than usual (19 games, about 2.2 standard
-  errors). Together they are 103 of 400. The mark for the test was 30. A rule written before the
-  practice games set it: their count less two standard errors, rounded down to a multiple of 5.
-- **Level 4 was cleared in 5 of 200 games in the test and 5 of 200 in practice.** The best practice game
-  got to level 5's rivets with 117,700 points. The players before this one cleared level 4 in 1 of 500
-  practice games.
-- **Level 4 shows the barrels twice,** before its conveyors and again before its elevators. The second
-  time stops most games that get there: 17 of 31. `eval_policy.py` counts a screen once a level, so
-  the second visits here are counted from the list of screens each game played. The lives lost
-  are saved by level and screen only, so the two visits share one number.
-- **Level 1 is cleared in about 92 of 100 games.** The same two nets play it as in the four-net
-  player below: 826 of 900 over two final tests of 200, one of 100 and two practice runs of 200. The
-  178 here and the 154 on level 2 are within chance of that player's 187 and 145.
-- **On level 3 it is not shown to be better than the players before it.** Five nets, with the older elevator
-  net and one rivet net, cleared it in 15 of 100 practice games
-  ([The conveyor screen](#the-conveyor-screen)) and in 49 of 200 later ones, and in 53 of 200 with the
-  second rivet net added ([The net for later rivets](#the-net-for-later-rivets-dec-24-2026)). That is 117
-  of 500, against 103 of 400 here, which is within chance.
-- **What did change is level 4's elevators.** In those 500 games they were cleared by 1 of the 24 that got
-  there. With the new elevator net it is 9 of 9 in practice and 14 of 14 in the test.
-- **On the elevators and conveyors, hand-written rules and forecasts do much of the work.** The nets are
-  given what those work out (see [The elevator screen](#the-elevator-screen) and
+- **The new conveyor net is the change.** On 200 fresh practice games (seeds 450000-450199, a new
+  MAME process for every game), it cleared level 3's conveyors in 124 of 143 arrivals against 111
+  of 143 for the old net, and lost 66 lives there against 98. Over whole games the gain is not
+  shown: level 3 was cleared in 62 of those 200 games against 57, and level 4 in 5 against 6. The final
+  test gave 66 level 3 clears against 61 before and 6 level 4 clears against 5. All are within chance.
+- **Level 3 is cleared in about 1 of 3 games.** Practice on seeds 450000-450199 gave 62 of 200 and
+  the final test 66 of 200, together 128 of 400.
+- **Level 4 is still the wall.** Its rivets were cleared in 6 of 14 arrivals and its barrels in 15
+  of 28 second visits in the final test. The old player's practice games before its test, 200 on
+  seeds 410000-410199, gave 42 on level 3 and 5 on level 4.
+- **Level 1 is cleared in about 93 of 100 games.** The final test gave 186 of 200, and practice 188.
+- **On the elevators and conveyors, hand-written rules and forecasts do much of the work.** The nets
+  are given what those work out (see [The elevator screen](#the-elevator-screen) and
   [The conveyor screen](#the-conveyor-screen)).
 
 What each view knows before a player can:
@@ -80,18 +75,20 @@ To play it, with the six checkpoints from the sections below:
 ```sh
 uv run python scripts/join_nets.py --barrels checkpoints/dkong_barrels_best.pt \
     --later-barrels checkpoints/dkong_later_barrels_best.pt \
-    --conveyors checkpoints/dkong_nets/dkong_conveyors.pt \
+    --conveyors checkpoints/dkong_nets/dkong_conveyors_l345.pt \
     --elevators checkpoints/dkong_nets/dkong_elevators_crossing.pt \
     --rivets checkpoints/dkong_rivets/rivets3_best.pt \
-    --later-rivets checkpoints/dkong_rivets/dkong_later_rivets.pt --out checkpoints/dkong_level3_best.pt
-uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level3_best.pt \
+    --later-rivets checkpoints/dkong_rivets/dkong_later_rivets.pt --out checkpoints/dkong_level3_conv.pt
+uv run python scripts/eval_policy.py --game dkong --policy checkpoints/dkong_level3_conv.pt \
     --seeds 410000-410005 --sticky-action-prob 0.25 --start-delay-max-frames 30 \
     --max-steps 30000 --workers 6
 ```
 
 The 200-game tests were played by a scratch script that starts a new MAME process for every game,
 with the same settings. On these six seeds `eval_policy.py` gave the same average score and number
-of steps.
+of steps for one policy. `eval_policy.py` plays each worker's seeds in one MAME process, so changing
+a policy can change the games of later seeds in that worker even on screens the policy does not
+play. Compare two policies with a new MAME process for every game.
 
 ## The four-net player (Dec 23, 2026)
 
@@ -126,8 +123,11 @@ games:** each game was sent to the first barrel screen of a level with three liv
 | level 4 | **174/200** | 100 | 90 |
 | level 5 | **174/200** | 100 | 103 |
 
-The second and third barrel screens of levels 4 and 5, and levels above 5, were not measured. Most
-lives go to rolling barrels and to barrels on or just off a ladder.
+The second and third barrel screens of levels 4 and 5 were measured later, direct starts with three
+lives on seeds 452000-452299: level 4's second visit cleared 86 of 100, and level 5's second and
+third visits cleared 81 and 77 of 100
+([every game](../../reports/dkong_later_barrel_visits_direct_starts.json)). Levels above 5 were not measured. Most lives go to rolling
+barrels and to barrels on or just off a ladder.
 
 `--obs-mode dkong_levels` resumes from either narrower view with the same play and adds 46 values: the
 level, the bonus and difficulty, where wild barrels will land, and which ladders barrels may come down.
@@ -379,6 +379,49 @@ one behind the later barrel net, whose own log was not kept. A merge had since n
 first barrel view and the rivets, so for a few hours the elevator and `--barrel-view` commands
 above saved the last update.
 
+## The conveyor net for levels 3 to 5 (Dec 30, 2026)
+
+The old conveyor net was trained on level 3 alone. A new one was trained on all three conveyor
+levels, 80 planner games on each with `--hide-luck` and the old net playing 80% of the steps:
+
+```sh
+uv run python scripts/plan_games.py --game dkong --conveyor-level 3 --hide-luck \
+    --policy checkpoints/dkong_nets/dkong_conveyors.pt --policy-share 0.8 \
+    --seeds 435000-435079 --out data/dkong_plans/conveyors_L3_r1 --workers 8
+uv run python scripts/plan_games.py --game dkong --conveyor-level 4 --hide-luck \
+    --policy checkpoints/dkong_nets/dkong_conveyors.pt --policy-share 0.8 \
+    --seeds 435100-435179 --out data/dkong_plans/conveyors_L4_r1 --workers 8
+uv run python scripts/plan_games.py --game dkong --conveyor-level 5 --hide-luck \
+    --policy checkpoints/dkong_nets/dkong_conveyors.pt --policy-share 0.8 \
+    --seeds 435200-435279 --out data/dkong_plans/conveyors_L5_r1 --workers 8
+uv run python scripts/pretrain.py --game dkong --conveyor-screen \
+    --examples data/dkong_plans/conveyors_L3_r1 data/dkong_plans/conveyors_L4_r1 \
+    data/dkong_plans/conveyors_L5_r1 --shares 1 1 1 \
+    --holdout 435006 435016 435026 435036 435046 435056 435066 435076 \
+    435106 435116 435126 435136 435146 435156 435166 435176 \
+    435206 435216 435226 435236 435246 435256 435266 435276 \
+    --out checkpoints/teach/dkong_conveyors_l345.pt --updates 6000 --batch 1024 \
+    --learning-rate 1e-3 --weight-decay 0.01
+```
+
+The held-out loss was best at update 600 (0.4123, action accuracy 87.4%) and rose after that, so the
+saved net is that best actor. Direct starts with three lives on fresh seeds 437000-437299, one MAME
+process per game:
+
+| conveyor level | old net cleared | new net cleared | old lives lost | new lives lost |
+|---|---:|---:|---:|---:|
+| 3 | 93/100 | 93/100 | 69 | 73 |
+| 4 | 85/100 | **90/100** | 96 | 81 |
+| 5 | 76/100 | **84/100** | 118 | 100 |
+
+In 200 full games on fresh seeds 450000-450199 with a new MAME process for every game, the joined
+player with the new net cleared level 3's conveyors in 124 of 143 arrivals against 111 of 143 for
+the old net, and lost 66 lives there against 98. It cleared level 3 in 62 games against 57 and level 4
+in 5 against 6, both within chance. The new net is
+`checkpoints/dkong_nets/dkong_conveyors_l345.pt`; the old one remains in the checkpoint of the
+previous best player. The direct starts are in
+[`reports/dkong_conveyors_direct_starts.json`](../../reports/dkong_conveyors_direct_starts.json).
+
 ## The net for later rivets (Dec 24, 2026)
 
 Fireballs get faster with the game's difficulty: they move on 4 of 8 frames when the rivets of level
@@ -434,6 +477,13 @@ to 5M steps the checkpoints were level (208 to 219 of 400 on seeds 403000-403199
 had 229 there and the most over 403000-403399 (468 of 800, the next 456), so it was chosen.
 
 It is one of the six nets of the best player, joined with `--later-rivets`.
+
+A later PPO run on Dec 30, `dkong_later_rivets_l45`, added 100 arrivals and 61 saved starts from
+levels 4 and 5 (seeds 432000-432199, starts on 434000-434129) and trained for 2M steps from this net
+at lr 3e-5. It did not clearly improve it: on the 100 seeds 432000-432199 it cleared level 4's
+rivets in 82 games against 81, and level 5's in 69 against 73, and its level 4 losses were 94 to
+fireballs and 16 to gaps against 116 and 7
+([every game](../../reports/dkong_later_rivets_l45_direct_starts.json)). The old net was kept.
 
 ## The rivet net (Dec 23, 2026)
 

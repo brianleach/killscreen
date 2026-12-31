@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Donkey Kong Jr. - Killscreen</title>
-<meta name="description" content="Donkey Kong Jr. in Killscreen: an agent that copied hand-written rules clears level 1 in 100 of 100 test games and 196 of 200 practice games. What it sees, and why it stops on level 2.">
+<meta name="description" content="Donkey Kong Jr. in Killscreen: five nets that copied hand-written rules clear level 3 in 67 of 100 test games. What they see, and where the agent stops now.">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -33,14 +33,45 @@
 <section class="band hero"><div class="in solo">
   <div>
     <h1>Donkey Kong Jr.</h1>
-    <p>Junior climbs vines and chains to free his father, whom Mario has locked in a cage. In a final test on 100 games, our agent cleared level 1 in all of them. In practice it was 196 of 200. It never clears level 2, whose second screen it was not taught.</p>
-    <p class="note">Results as of Dec 25, 2026.</p>
+    <p>Junior climbs vines and chains to free his father, whom Mario has locked in a cage. In a final test on 100 fresh games in live MAME, our agent cleared level 1 in 99, level 2 in 82 and level 3 in 67. It is five nets, one for each screen it can play. Games stop when level 3 is cleared, because level 4's springboard has other platform and rope ends and no net yet.</p>
+    <p class="note">Results as of Dec 31, 2026. Every score on this page was measured in live MAME.</p>
   </div>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>Level 1 in 296 of 300 games</h2>
-  <p>Level 1 has two screens, the jungle and the chains. The final test was 100 games the agent had never played, run once. The mark set beforehand was level 1 in 95 of them. A clean 100 is a little lucky, so the 200 practice games before it are shown too.</p>
+  <h2>Level 3 in 67 of 100 games</h2>
+  <p>The final test was 100 games the agent had never played, seeds 668000-668099, run once. The mark was set beforehand from 100 fresh practice games, seeds 667000-667099, which cleared level 3 in 65. The mark was that count less two standard errors, rounded down to a multiple of 5: 55. It cleared level 3 in 67. Games stopped when level 3 was cleared. <a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_level3_full_games.json">Every game, with its seed</a>.</p>
+  <table>
+    <thead><tr><th></th><th>final test</th><th>practice</th></tr></thead>
+    <tbody>
+      <tr><td>games</td><td data-l="final test">100</td><td data-l="practice">100</td></tr>
+      <tr><td><b>cleared level 1</b></td><td data-l="final test"><b>99</b></td><td data-l="practice">100</td></tr>
+      <tr><td><b>cleared level 2</b></td><td data-l="final test"><b>82</b></td><td data-l="practice">82</td></tr>
+      <tr><td><b>cleared level 3</b></td><td data-l="final test"><b>67</b></td><td data-l="practice">65</td></tr>
+      <tr><td>lost no life on level 1</td><td data-l="final test">77</td><td data-l="practice">71</td></tr>
+      <tr><td>average score</td><td data-l="final test">35,356</td><td data-l="practice">35,502</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Whole games from a normal start, three lives, sticky actions 0.25, start delays of 0-30 frames, the likeliest move and a new MAME process for each game.</p>
+  <table>
+    <thead><tr><th>screen in the final test</th><th>reached</th><th>cleared</th><th>lives lost there</th></tr></thead>
+    <tbody>
+      <tr><td>level 1 jungle</td><td data-l="reached">100</td><td data-l="cleared">100</td><td data-l="lives lost there">15</td></tr>
+      <tr><td>level 1 chains</td><td data-l="reached">100</td><td data-l="cleared">99</td><td data-l="lives lost there">12</td></tr>
+      <tr><td>level 2 jungle</td><td data-l="reached">99</td><td data-l="cleared">83</td><td data-l="lives lost there">85</td></tr>
+      <tr><td>level 2 springboard</td><td data-l="reached">83</td><td data-l="cleared">82</td><td data-l="lives lost there">13</td></tr>
+      <tr><td>level 2 chains</td><td data-l="reached">82</td><td data-l="cleared">82</td><td data-l="lives lost there">2</td></tr>
+      <tr><td>level 3 jungle</td><td data-l="reached">82</td><td data-l="cleared">73</td><td data-l="lives lost there">52</td></tr>
+      <tr><td>level 3 electric</td><td data-l="reached">73</td><td data-l="cleared">68</td><td data-l="lives lost there">35</td></tr>
+      <tr><td>level 3 chains</td><td data-l="reached">68</td><td data-l="cleared">67</td><td data-l="lives lost there">9</td></tr>
+    </tbody>
+  </table>
+  <p>Most of the lost lives are in level 2's jungle (85, and 16 games ended there) and level 3's jungle (52, and 9 ended there). The electric screen lost 35 lives and ended 5 games. The earlier four-net player cleared level 2 in 85 of 100 final-test games on seeds 662000-662099 and practice gave 82 on 661000-661099 (<a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_level2_full_games.json">every game</a>).</p>
+</div></section>
+
+<section class="band soft"><div class="in">
+  <h2>The older two-net player: level 1 in 296 of 300 games</h2>
+  <p>This is the player of Dec 25, 2026, before the other three nets. Level 1 has two screens, the jungle and the chains. The final test was 100 games the agent had never played, run once. The mark set beforehand was level 1 in 95 of them. A clean 100 is a little lucky, so the 200 practice games before it are shown too.</p>
   <table>
     <thead><tr><th>games</th><th>final test</th><th>practice</th><th>together</th></tr></thead>
     <tbody>
@@ -63,22 +94,26 @@
   </ul>
   <p class="note">From two games played to take pictures, not from the test.</p>
   <h3>How it learned</h3>
-  <p>The agent is two nets, one for each screen. Each copied a set of hand-written rules. The jungle's rules look about 2.7 seconds ahead and weigh every way to go against where the snapjaws may be by then. The rules for the chains take the shortest way to push all six keys up, and dodge when an enemy will be in the way. No reinforcement learning was used.</p>
-  <p>The nets are not better than the rules they copied. In the jungle the net cleared 199 of 200 games and lost 35 lives, and the rules cleared 200 and lost 32. On the chains the net cleared 199 and the rules 200, with 28 lives lost each.</p>
+  <p>On level 1 the agent uses two nets, one for each screen. Each copied a set of hand-written rules. The jungle's rules look about 2.7 seconds ahead and weigh every way to go against where the snapjaws may be by then. The rules for the chains take the shortest way to push all six keys up, and dodge when an enemy will be in the way. No reinforcement learning was used.</p>
+  <p>The level 1 nets are not better than the rules they copied. In the jungle the net cleared 199 of 200 games and lost 35 lives, and the rules cleared 200 and lost 32. On the chains the net cleared 199 and the rules 200, with 28 lives lost each.</p>
+  <p><b>The springboard</b> has its own rules and net. The platforms, ropes and birds follow fixed courses, so the rules wait for a moment from which the platform or a rope carries Junior on, then weigh every way over the vines and top floor against the birds and eggs. On direct starts with three lives the rules and the net each cleared 200 of 200 games on seeds 647000-647199, with 24 lives lost. The net also cleared 200 of 200 on seeds 646000-646199, with 18 lives lost.</p>
+  <p><b>The chains from level 2 on</b> have a second set of rules and net: level 1's plain way rests where the birds' last rows pass and clears 0 of 20 tries. The later rules weigh every way over the next 240 frames backwards against birds, snapjaws and sparks. They cleared 200 of 200 direct starts on seeds 652000-652199 with 13 lives lost. The net cleared 165 of 165 on seeds 656000-656164 with 3 lives lost, a run planned for 200 games and stopped early.</p>
+  <p><b>The electric screen</b> has its own rules and net. Five sparks follow fixed rectangles and blue sparks drop between the beams through one of four gaps, with even odds at the first three. The rules forecast those tracks and weigh every move against them. On direct starts with three lives the rules cleared 50 of 50 on seeds 663000-663049 with 18 lives lost, and the net cleared 50 of 50 on seeds 665000-665049 with 21 lives lost.</p>
+  <p class="note"><a href="https://github.com/brianleach/killscreen/blob/master/reports/dkongjr_direct_starts.json">Every direct start on these three screens, with its seed</a>.</p>
   <h3>What the agent sees</h3>
-  <p>It plays from numbers worked out from the game's memory, not from the screen. In the jungle these already include what the rules think of each move, so that net has little left to work out by itself.</p>
-  <p>It knows some things a player cannot see: when Junior's next move on a vine can start, the game's difficulty setting, whether a snapjaw going left is a slow one, and how high each bird will turn. It does not see the game's random number or which way a snapjaw will turn.</p>
+  <p>It plays from numbers worked out from the game's memory, not from the screen. There is one view for each screen it can play: the jungle, the chains, the springboard, the chains from level 2 on and the electric screen. Most of the vine values already include what the rules think of each move, so those nets have little left to work out by themselves.</p>
+  <p>It knows some things a player cannot see: when Junior's next move on a vine can start, the game's difficulty setting, the level, whether a snapjaw going left is a slow one, how high each bird will turn, the clocks of the springboard's platform and ropes, and the sparks' places and active state on the electric screen. It does not see the game's random number or which way a snapjaw will turn.</p>
 </div></section>
 
 <section class="band"><div class="in">
-  <h2>Where it stops</h2>
-  <p>Level 2 starts with the jungle again. In these 300 games 296 got there and 242 cleared it. The other 54 ended there. The nets learned from level 1 only and no mark was set for this, so it says what happened in these games and no more.</p>
-  <p>Next comes the springboard, and there is no net for it. Junior stands still until the time runs out, so no game cleared level 2. No screen from level 3 on was tried.</p>
+  <h2>Where it stops now</h2>
+  <p>The five-net player clears level 1 in 99 of 100 fresh final-test games, level 2 in 82 and level 3 in 67. The electric screen was cleared 68 times of 73 arrivals, and level 3's chains 67 times of 68. Most of the lost lives are in level 2's jungle (85) and level 3's jungle (52).</p>
+  <p>Next comes level 4: the jungle, the springboard, the electric screen and the chains. Level 4's springboard has other platform and rope ends, which the level 2 springboard rules do not cover. The player now stands still there instead of crashing, and no screen from level 4 on has been trained.</p>
   <ul class="shots">
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle on level 2, with Junior low on the vine at the left and red snapjaws at the right" src="img/donkey-kong-jr-level-2.png"><b>Level 2, the jungle</b><span>The agent, just after the start.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior standing at the lower left where he began" src="img/donkey-kong-jr-waiting.png"><b>The springboard</b><span>The agent does nothing here.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior on a short vine at the right" src="img/donkey-kong-jr-springboard.png"><b>Further on</b><span>It has moving platforms and birds. Not the agent.</span></li>
-    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the electric screen on level 3, with Junior in the air between pink platforms and sparks" src="img/donkey-kong-jr-electric.png"><b>The electric screen</b><span>Level 3, with sparks running along the platforms. Not the agent.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the jungle on level 2, with Junior low on the vine at the left and red snapjaws at the right" src="img/donkey-kong-jr-level-2.png"><b>Level 2, the jungle</b><span>More lives are lost here than anywhere else.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior standing at the lower left where he began" src="img/donkey-kong-jr-waiting.png"><b>The springboard start</b><span>Junior waits for the platform and the ropes.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the springboard screen on level 2, with Junior on a short vine at the right" src="img/donkey-kong-jr-springboard.png"><b>On the springboard</b><span>Moving platforms and birds cross the screen.</span></li>
+    <li><img width="224" height="256" alt="Donkey Kong Jr. screenshot: the electric screen on level 3, with Junior in the air between pink platforms and sparks" src="img/donkey-kong-jr-electric.png"><b>The electric screen</b><span>Level 3, with sparks running along the platforms. Now played by its own net.</span></li>
   </ul>
   <p class="note">The last two are from a rough look-ahead player that is not part of the repository. The game was put on those screens by writing to its memory.</p>
 </div></section>
@@ -87,8 +122,8 @@
   <div>
     <h2>What is set up</h2>
     <p>The game definition lives in <code>games/dkongjr.toml</code>. The memory addresses were read out of the game's own code and checked against the screen. They cover the score, lives, level, screen and bonus, Junior and what he holds, and the place of every snapjaw, bird, egg, spark, platform, rope, vine, key and fruit.</p>
-    <p>An agent can play from the screen, from the screen plus those memory values, or from the views made for the jungle and the chains. As a baseline, random play scored 0 in all 20 games.</p>
-    <p>Not done: rules and nets for the springboard and the electric screen, a second training run of each net to see how much luck is in it, reinforcement learning and a text view. The reward weights are untested.</p>
+    <p>An agent can play from the screen, from the screen plus those memory values, or from the five views made for the jungle, the chains, the springboard, the chains from level 2 on and the electric screen. As a baseline, random play scored 0 in all 20 games.</p>
+    <p>Not done: rules and nets for the springboard from level 4 on and later screens, a stronger player for level 2's and level 3's jungle, a second training run of each net to see how much luck is in it, reinforcement learning and a text view. The reward weights are untested.</p>
   </div>
   <div>
     <h2>The bonus runs out at level 22</h2>

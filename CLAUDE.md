@@ -395,14 +395,28 @@ Verified API details (0.289):
 
 ## Second game: Donkey Kong (milestone 7)
 
-- Best player (Dec 24, 2026): `checkpoints/dkong_level3_best.pt` (sha256 30befb9e...), six nets joined
+- Best player (Dec 30, 2026): `checkpoints/dkong_level3_conv.pt` (sha256 c9d72587...), six nets joined
   (`dkong_wide+dkong_levels+conveyors+elevators+rivets+later_rivets`: `dkong_barrels_best.pt`,
-  `dkong_later_barrels_best.pt`, `dkong_nets/dkong_conveyors.pt`, `dkong_nets/dkong_elevators_crossing.pt`,
+  `dkong_later_barrels_best.pt`, `dkong_nets/dkong_conveyors_l345.pt`, `dkong_nets/dkong_elevators_crossing.pt`,
   `dkong_rivets/rivets3_best.pt`, `dkong_rivets/dkong_later_rivets.pt`). Final test, run once on
-  183000-183199, full games: level 3 cleared in 61 of 200 (mark 30), level 4 in 5. Reached and cleared: 1-1
-  200/190, 1-4 190/178, 2-1 178/172, 2-3 172/170, 2-4 170/154, 3-1 154/123, 3-2 123/102, 3-3 102/90, 3-4
-  90/61, 4-1 61/47, 4-2 47/31, 4-1 again 31/14, 4-3 14/14, 4-4 14/5, 5-1 5/2, 5-2 2/1. Do not use
-  those seeds again.
+  460000-460199, full games with a new MAME process per game: level 3 cleared in 66 of 200, level 4 in 6,
+  mean score 39,809. Reached and cleared: 1-1 200/194, 1-4 194/186, 2-1 186/180, 2-3 180/178, 2-4
+  178/161, 3-1 161/138, 3-2 138/117, 3-3 117/97, 3-4 97/66, 4-1 66/41, 4-2 41/28, 4-1 again 28/15, 4-3
+  15/14, 4-4 14/6, 5-1 6/1, 5-2 1/0. Do not use those seeds again.
+- Selection for the new conveyor net, 200 fresh full games on 450000-450199 with a new MAME process
+  per game: level 3 conveyors cleared 124 of 143 arrivals against 111 of 143 for the old net, lives
+  lost there 66 against 98; level 4 arrivals 62 against 57; level 4 clears 5 against 6. Direct starts
+  with three lives on 437000-437299: level 3 93/100 both, level 4 90 against 85, level 5 84 against
+  76. The new net was trained on 240 planner games on levels 3 to 5 (seeds 435000-435279, 80 each);
+  its held-out loss was best at update 600. The old conveyor net stays in
+  `checkpoints/dkong_level3_best.pt` (Dec 24 best player: 61 of 200 on level 3 and 5 on level 4, seeds
+  183000-183199, used up).
+- A 2M-step PPO run on the later rivets net with 100 arrivals and 61 starts from levels 4 and 5
+  (`dkong_later_rivets_l45`, seeds 432000-432199) did not clearly improve it: 82 against 81 level 4
+  clears and 69 against 73 level 5 clears on those 100 seeds. The old later rivets net was kept.
+- `eval_policy.py` plays each worker's seeds in one MAME process. Changing a policy can change the
+  games of later seeds in that worker, even on screens the policy does not play. Compare policies
+  with a new MAME process for every game (scratch script `data/tools/dkrivets4/full.py`).
 - Practice 410000-410199 gave 42 on level 3 and 5 on level 4. Quote it with the 61, or 103 of 400: the two
   differ by about 2.2 standard errors. The mark was the practice count less two standard errors, rounded
   down to a multiple of 5, a rule written before practice (`data/tools_r4/final_rule.txt`,
@@ -804,11 +818,18 @@ Verified API details (0.289):
   differed on 40% of steps and the copies cleared less than the rules alone. Compare a conveyor net
   with `Rules` on the same seeds. Used up: 162000-162099 (choice), 163000-163199 (test), 164000-164099 (practice),
   180000-181079 and 184000-186079 (recorded games).
-- The kept net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`) cleared
-  182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives a game.
-  Its view holds clocks that are not drawn (`belt_count`, the side ladders' `count`, `difficulty`).
-  `pretrain.py --conveyor-screen` counts moves that do nothing on a
-  ladder as noop.
+- The old conveyor net (`checkpoints/dkong_nets/dkong_conveyors.pt`, scripts in `data/tools/dkconvey/`)
+  cleared 182 of 200 on 163000-163199, `Rules` 170: within chance, but it lost 0.29 (± 0.10) fewer lives
+  a game. Its view holds clocks that are not drawn (`belt_count`, the side ladders' `count`,
+  `difficulty`). `pretrain.py --conveyor-screen` counts moves that do nothing on a ladder as noop.
+- The conveyor net for levels 3 to 5 is `checkpoints/dkong_nets/dkong_conveyors_l345.pt` (Dec 30),
+  trained on 80 planner games per level (435000-435279) and best at update 600 of 6000. On direct
+  starts 437000-437299 it cleared 93, 90 and 84 of 100 on levels 3 to 5, against 93, 85 and 76 for the
+  old net. Used seeds: 435000-435279 (recorded), 437000-437299 (direct selection), 450000-450199
+  (full-game selection), 460000-460199 (final test).
+- Later barrel visits: `dkong_later_barrels_best.pt` on direct starts with three lives cleared 86 of
+  100 on level 4's second barrel screen and 81 and 77 of 100 on level 5's second and third
+  (seeds 452000-452299).
 - `eval_policy.py` prints the games that reached and cleared each level and screen
   (`reached_by_screen`, `cleared_by_screen`).
 - `train_ppo.py --levels 1,1,2` (with `--starts`) lists the levels each env's games begin on, in
@@ -830,7 +851,9 @@ Verified API details (0.289):
   a ladder and to rolling ones, mostly on the fourth and fifth girders.
 - Its final test, run once on 142000-142199 with `start_at` on the first barrel screen of each level,
   not full games: 189, 179, 174 and 174 of 200 on levels 2 to 5 (marks 170, 140, 100, 100). Do not
-  use those seeds again. Later barrel screens of levels 4 and 5 were not measured.
+  use those seeds again. Later barrel screens of levels 4 and 5: 86 of 100 on level 4's second
+  visit and 81 and 77 of 100 on level 5's second and third, direct starts with three lives on
+  452000-452299.
 - Earlier on Dec 23 `dkong_later_barrels_joined.pt` (three nets, none for the elevators) reached
   level 2 in 35 of 40 full games (158000-158039) and cleared its barrels in 33; all 33 ended there on
   the elevators. `dkong_nets/dkong_four_nets.pt`, with the earlier pick and the first rivet net,
@@ -987,27 +1010,58 @@ Verified API details (0.289):
 - The random policy scored 98 ± 35 over 20 games (seeds 50000-50019) and cleared no level.
 - 168 of the 419 state fields are the map and do not change within a level.
 
-## Donkey Kong Jr. (level 1 by two copied nets)
+## Donkey Kong Jr. (level 3 cleared by five copied nets)
 
-- Best player (Dec 25, 2026): `checkpoints/dkongjr_level1_best.pt` (sha256 5596947d...), `jr_jungle+jr_chains`, joined
-  from `checkpoints/dkongjr_nets/dkongjr_jungle.pt` (a5710451...) and `dkongjr_chains.pt` (b8ab1f2e...). Final test, run
-  once on 600000-600099, whole games: level 1 cleared in 100 of 100 (mark 95), 79 without losing a life, 10 lives lost in
-  the jungle and 15 on the chains, score 13,127. Practice 630000-630199, which chose nothing: 196 of 200. Quote both, or 296
-  of 300 together.
-- After level 1, 242 of the 296 games cleared level 2's jungle. No mark was set for that. Every one of them ended on
-  the springboard, where the turn is 0 and Junior stands still until the time runs out.
-- The nets copied hand-written rules, not a planner, and are not better than them: jungle 199 of 200 and 35 lives lost
-  against 200 and 32 (619000-619199), chains 199 and 28 against 200 and 28 (626000-626199, from `start_at`). The jungle
-  rules alone: 199 of 200 (615000-615199). The rules were not played in whole games. One training run for each kept net.
-- `dkongjr_jungle_rules.rules_way` weighs all chains of whole moves over 160 frames against the snapjaws' ways of
-  `dkongjr_jungle_forecast` (measured odds). `dkongjr_chains_route.plain_walk` is the chains'. Neither reads `$6018` or
-  searches in MAME. `dkongjr_vines.Terrain` has the whole moves on vines and floors.
-- `obs_mode="jr_jungle"` (96 values) and `"jr_chains"` (200), pinned by fixtures; new values only as a part at the end. The jungle view
-  holds the rules' worth of every move, so it changes when the rules do, and costs about 25 ms a state (27 to 38 ms a step in play). Not on the screen: `junior_wait`,
-  `difficulty` and a slow snapjaw's `dir` in the jungle; the birds' rows and `difficulty` on the chains.
-- To add a screen: a route module with who is in play and the reward, rules to copy, a view that is all zeros off
-  its screen, one line in `dkongjr_views.JR_SCREENS` and one in `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`,
-  `join_nets.py --jr` and the env then take it. The springboard comes first: no game gets past it.
+- Best player (Dec 31, 2026): `checkpoints/dkongjr_level3_best.pt` (sha256 29a5543e...),
+  `jr_jungle+jr_chains+jr_springboard+jr_later_chains+jr_electric`, joined from
+  `checkpoints/dkongjr_nets/dkongjr_jungle.pt`, `dkongjr_chains.pt`, `dkongjr_springboard.pt`,
+  `dkongjr_later_chains.pt` and `dkongjr_electric.pt`. Final test, run once on 668000-668099,
+  whole games with a new MAME process per game, stopped when level 3 is cleared (level 4 begins):
+  level 1 cleared in 99 of 100, level 2 in 82 of 100, level 3 in 67 of 100 (mark 55, set from
+  practice 667000-667099 which gave 65). Mean score 35,356. Screens: 1-2 100/100, 1-3 100/99, 2-2
+  99/83, 2-1 83/82, 2-3 82/82, 3-2 82/73, 3-4 electric 73/68, 3-3 chains 68/67; lives lost 15, 12,
+  85, 13, 2, 52, 35 and 9. Do not use those seeds again.
+- Earlier four-net player `checkpoints/dkongjr_level2_best.pt`: final test 662000-662099 gave
+  level 1 100 of 100, level 2 85 of 100 (mark 70; practice 661000-661099 gave 82), level 3 0; mean
+  score 26,237. Springboard reached/cleared 85/85 (11 lives lost), level 2 jungle 100/85 (87),
+  level 2 chains 85/85 (3), level 3 jungle 85/66, electric 66 reached and 168 lives lost to time.
+  Those seeds are spent.
+- Springboard rules (`dkongjr_spring_route`, `dkongjr_spring_rules`) and view `jr_springboard`
+  (119 values, fixture pinned): the rules follow fixed platform and rope courses, then weigh ways
+  over vines and the top floor against birds and eggs. Direct starts with three lives: rules
+  200/200 with 17 lives lost on 642000-642199; rules and net `dkongjr_springboard.pt` both 200/200
+  with 24 lives lost on 647000-647199 (net also 200/200 with 18 lost on 646000-646199).
+- Later chains rules (`dkongjr_later_chains.later_way`, `dkongjr_later_view`, 221 values, fixture
+  pinned): level 1's `plain_walk` clears 0 of 20 on level 2's chains; the new rules reckon every
+  way over 240 frames backwards against birds, snapjaws and sparks. Direct starts with three lives:
+  rules 200/200 with 13 lives lost on 652000-652199; net `dkongjr_later_chains.pt` 165/165 with 3
+  lives lost on 656000-656164. Shared look-ahead code is in `dkongjr_rules`.
+- Electric screen rules (`dkongjr_electric_route`, `dkongjr_electric_rules`) and view
+  `jr_electric` (162 values, fixture pinned): five sparks follow fixed rectangles (slot 0 speed 2,
+  slot 1 speed 1 on level 3 and 2 on level 4+, the rest 1); three blue sparks drop from the top
+  beam at gaps 179/147/99 with even odds and forced at 67, and slots 8 and 9 enter later as blue
+  sparks. The rules use a generous reach around Junior to cover the 4-frame look spacing; direct
+  starts with three lives cleared 50/50 with 18 lives lost on 663000-663049, and net
+  `dkongjr_electric.pt` cleared 50/50 with 21 lives lost on 665000-665049. Recorded on
+  664000-664299; held-out 664280-664299; held-out loss best at update 8000 (0.0829, 97.5%).
+- Level 1's two nets are the same as before: final test 600000-600099 gave 100 of 100 (mark 95)
+  and practice 630000-630199 gave 196 of 200. The old rules comparisons: jungle net 199 and 35
+  lives lost against rules 200 and 32 (619000-619199); chains net 199 and 28 against rules 200 and
+  28 (626000-626199); jungle rules 199 of 200 (615000-615199). One training run for each kept net.
+- `obs_mode="jr_jungle"` (96), `"jr_chains"` (200), `"jr_springboard"` (119),
+  `"jr_later_chains"` (221) and `"jr_electric"` (162); new values only as a part at the end.
+  Joined with `+`, where two views are in play the later one in `JR_SCREENS` gets the turn, so
+  `jr_later_chains` plays level 2+'s chains and `jr_chains` plays level 1's; `jr_electric` is last.
+  The jungle view holds the rules' worth of every move and costs about 25 ms a state. Not on
+  screen: `junior_wait`, `difficulty`, level, springboard clocks, bird rows, and blue sparks'
+  active state while off screen; left out of all views: the random number and snapjaws' turns.
+- `on_springboard` is true only on level 2 now: from level 4 the springboard has other platform
+  and rope ends, which its rules do not cover; without the guard the joined player crashed on
+  level 4 springboard. Games for level 3 stop at level 4.
+- To add a screen: a route module with who is in play and the reward, rules to copy, a view that
+  is all zeros off its screen, one line at the end of `dkongjr_views.JR_SCREENS` and one in
+  `SCREENS` of `record_plain.py`. `pretrain.py --jr-screen`, `join_nets.py --jr` and the env then
+  take it. The springboard from level 4 on comes next, then the electric screen there.
 - `dkongjr_jungle_planner` (`plan_games.py --game dkongjr`) searches in MAME and taught nothing. A planner for the chains was
   taken out again, as only its tests used it (`dkongjr_chains_planner.py`, last in commit 0a745ca): on 621000-621029 it cleared 30 of
   30 and lost 2 lives without the luck and 3 with it, `plain_walk` 30 and 2. `Terrain.place` gives no place while `junior_falling` is still set at a floor's height; the rules get
@@ -1021,9 +1075,14 @@ Verified API details (0.289):
   against 0.140 from `start_at` (standard error 0.042).
 - Scripts, rules set beforehand, recorded games and results are in the local gitignored `data/` folder:
   `tools/level1.py` played practice and the final test, `RULES.md` and `REPORT.md` have the rest.
-- Seeds spent: 600000-600099, 615000-615199, 619000-619199, 621000-621029, 626000-626199, 630000-630199. Used to build or choose:
-  614000-614107, 618000-618199, 620000-620503, 625000-625199. Recorded for training: 616000-616199, 622000-622299, 623000-623199.
-  Tries: 629900-629999, 631000-631020.
+- Seeds spent: 600000-600099, 615000-615199, 619000-619199, 621000-621029, 626000-626199,
+  630000-630199, 660000-660001 (smoke), 661000-661099 (practice), 662000-662099 (final test),
+  642000-642199, 646000-646199, 647000-647199, 652000-652199, 656000-656164 (screen direct
+  tests). Used to build or choose: 614000-614107, 618000-618199, 620000-620503, 625000-625199,
+  643000-643399 and 653000-653299 (recorded), 640000-640483 (early springboard tests),
+  663000-663049 (electric rules direct), 664000-664299 (electric recorded), 665000-665049
+  (electric net direct), 666000-666001 (smoke), 667000-667099 (level 3 practice). Tries:
+  629900-629999, 631000-631020.
 
 - `games/dkongjr.toml` holds the RAM map, read out of the game's Z80 code. Score, level and
   bonus matched the digits on the screen in all 1,967 sampled frames from five starts, on all
@@ -1033,10 +1092,11 @@ Verified API details (0.289):
 - `screen` is 1 springboard, 2 jungle, 3 chains, 4 electric. Level 1 is jungle, chains; level 2
   jungle, springboard, chains; level 3 jungle, electric, chains; from level 4 all four.
   `level` goes up only after the chains, so `level_clear_bonus` pays only there.
-- For the RAM map only the jungle was cleared in play. The other screens were reached by
+- For the RAM map only the jungle was cleared in play at first. The other screens were reached by
   writing the screen and level into RAM, and their endings by writing Junior's place or
-  `keys_left`. The nets have since cleared the chains in play. The jungle, springboard and electric screens end at the key at the top, the
-  chains when `keys_left` is 0.
+  `keys_left`. The nets have since cleared the chains, the springboard and the chains of level 2 in
+  play. The jungle, springboard and electric screens end at the key at the top, the chains when
+  `keys_left` is 0.
 - A jump lasts 42 frames, rises 14 px and cannot be steered. A drop of 24 px or more kills. In
   60 frames he climbs 16 px on one vine and 33 px holding two; in 24 frames he slides 33 px on
   one and 12 px on two.

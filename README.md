@@ -65,22 +65,23 @@ the training page has CUDA and macOS install notes.
 
 ## Results
 
-Each agent played its final test once, on games it had never seen, with random delays and sticky
-actions on.
+Each agent played its final test once, in live MAME, on games it had never seen, with random delays
+and sticky actions on.
 
 | game | test games | games that cleared each level | how it learned |
 |---|---:|---|---|
 | [Pac-Man](docs/games/pac-man.md) | 100 | level 1: 100, level 2: 95, level 5: 40, level 8: 0 | copied a planner |
-| [Donkey Kong](docs/games/donkey-kong.md) | 200 | level 1: 178, level 2: 154, level 3: 61, level 4: 5 | six nets that copied planners, some then trained with PPO |
+| [Donkey Kong](docs/games/donkey-kong.md) | 200 | level 1: 186, level 2: 161, level 3: 66, level 4: 6 | six nets that copied planners, some then trained with PPO |
 | [Q*bert](docs/games/qbert.md) | 100 | level 1: 99, level 2: 28, level 3: 0 | copied a planner |
 | [Frogger](docs/games/frogger.md) | 100 | levels 1 to 9: 100, level 15: 70 | copied a planner |
-| [Donkey Kong Jr.](docs/games/donkey-kong-jr.md) | 100 | level 1: 100, level 2: 0 | two nets that copied hand-written rules |
+| [Donkey Kong Jr.](docs/games/donkey-kong-jr.md) | 100 | level 1: 99, level 2: 82, level 3: 67 | five nets that copied hand-written rules |
 
-- Donkey Kong did better in this test than in practice, where 42 of 200 games cleared level 3. Expect
-  about 1 in 4.
+- Donkey Kong cleared level 3 in 66 of 200 test games and 62 of 200 fresh practice games, so expect
+  about 1 in 3 ([every game](reports/dkong_level3_conv_full_games.json)).
 - Frogger games stop once level 15 is cleared, so the test does not say how far that agent can get.
-- Donkey Kong Jr. cleared level 1 in 196 of 200 practice games, so 296 of 300 together. It never
-  clears level 2, whose second screen no net plays.
+- Donkey Kong Jr. cleared level 3 in 67 of 100 fresh final-test games and 65 of 100 practice games.
+  Games stopped there because level 4's springboard has other platform and rope ends and no net yet
+  ([every game](reports/dkongjr_level3_full_games.json)).
 - On December 28, 2026, the model-based planner in the headless simulator reached Pac-Man's
   level-256 kill screen under sticky actions 0.25, including a full-boot live MAME run (seed
   760201). It is not a learned policy, and full 235-board simulator runs succeeded on 3 of 4
