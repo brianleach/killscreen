@@ -1,0 +1,4 @@
+killscreen-qbert-sim is an independent clean-room research reimplementation of Q*bert
+game rules. It contains no code, ROM data, artwork, audio, or other assets from the
+original game, and is not affiliated with or endorsed by its rights holders. Real round
+data and states are supplied at runtime from the user's own ROM. MIT licensed.

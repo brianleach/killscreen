@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "synthetic",
+  "initial_lives": 3,
+  "start_level": 0,
+  "rounds": [
+    {
+      "color_start": 0,
+      "color_other": 2,
+      "color_target": 1,
+      "discs_right": [0, 0, 0, 0, 100, 0, 0],
+      "discs_left": [0, 0, 0, 0, 200, 0, 0],
+      "arrivals": [],
+      "spawn_timer": 10000,
+      "greens_left": 1
+    }
+  ],
+  "rng_values": []
+}
