@@ -2,19 +2,20 @@ import numpy as np
 import pytest
 from test_dkongjr_jungle import TERRAIN, _jaw, _state
 
-from killscreen.dkongjr_jungle_forecast import HAND, SLICE, TIMES, forecast
-from killscreen.dkongjr_jungle_rules import (
+from killscreen.dkongjr_jungle_forecast import HAND, forecast
+from killscreen.dkongjr_jungle_rules import _ahead, rules_way, worths
+from killscreen.dkongjr_rules import (
     DELAYS,
     LOOKS,
     NOWHERE,
     SETTLE,
+    SLICE,
     TICK,
+    TIMES,
     Danger,
     Node,
     chains,
-    rules_way,
     web,
-    worths,
 )
 from killscreen.dkongjr_vines import Hang, Stand, Stretch
 
@@ -76,7 +77,7 @@ def test_a_chain_shows_him_at_every_look_until_the_next_one_begins():
 
 def test_no_snapjaw_is_met_where_a_chain_has_ended():
     state = _state(24, 232, **marios(19, 238), **_jaw(43, 72))
-    danger = Danger(web(TERRAIN).points, state)
+    danger = Danger(web(TERRAIN).points, _ahead(state))
     assert not danger.touched[1][web(TERRAIN).point(NOWHERE)].any()
 
 
@@ -138,7 +139,7 @@ def test_he_does_not_slide_after_a_snapjaw_that_a_stuck_step_would_reach():
 
 def test_the_risk_of_a_step_too_far_counts_only_what_touches_him_there():
     net = web(TERRAIN)
-    danger = Danger(net.points, on_vine(107, 150, **marios(107, 160)))
+    danger = Danger(net.points, _ahead(on_vine(107, 150, **marios(107, 160))))
     slip = danger.slip(net.all, net.all.spot)
     idle = net.all.waits | net.all.late
     assert slip.shape == (len(idle), len(LOOKS)) and not slip[idle].any() and slip[~idle].any()

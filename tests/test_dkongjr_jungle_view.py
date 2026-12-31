@@ -6,8 +6,9 @@ import pytest
 from test_dkongjr_jungle import _jaw, _state
 
 from killscreen.dkongjr_jungle_route import jungle_reward
-from killscreen.dkongjr_jungle_rules import FIELDS, MOVES, open_worths, rules_way
+from killscreen.dkongjr_jungle_rules import FIELDS, open_worths, rules_way
 from killscreen.dkongjr_jungle_view import HELD, PARTS, SEEN, JungleView, jungle_feature_count
+from killscreen.dkongjr_rules import MOVES
 from killscreen.env import KillscreenEnv
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dkongjr_jungle_view.npz"

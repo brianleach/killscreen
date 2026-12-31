@@ -10,10 +10,9 @@ from collections.abc import Iterator
 
 import numpy as np
 
+from killscreen.dkongjr_rules import LOOK, SLICE, TIMES
 from killscreen.dkongjr_vines import State
 
-LOOK, SLICE = 160, 4  # frames ahead, and frames between two looks
-TIMES = LOOK // SLICE + 1
 MOST = 64  # ways followed in all
 LEAST = 0.02  # a way less likely than this is given up
 
