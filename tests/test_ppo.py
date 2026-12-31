@@ -273,7 +273,7 @@ def test_join_nets_refuses_what_is_not_one_net_a_screen(tmp_path, monkeypatch, c
     _vector_checkpoint(tmp_path / "chains.pt", "jr_chains", 6)
     _vector_checkpoint(tmp_path / "rivets.pt", "rivets", 6)
     for wrong in ("jungle.pt", "jungle.pt jungle.pt", "jungle.pt chains.pt rivets.pt"):
-        with pytest.raises(SystemExit, match="two or more of jr_jungle, jr_chains, not jr_jungle"):
+        with pytest.raises(SystemExit, match="two or more of jr_jungle, .*, not jr_jungle"):
             _join_nets(monkeypatch, tmp_path, jr=wrong)
     for flags, said in (
         ({"jr": "jungle.pt chains.pt", "elevators": "rivets.pt"}, "--jr does not go with"),

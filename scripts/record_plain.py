@@ -1,11 +1,12 @@
 """Record a screen of Donkey Kong Jr. with the move of its plain way as the label, for pretrain.py:
-the jungle's rules_way or the chains' plain_walk.
+the jungle's rules_way, the chains' plain_walk (later_way from level 2 on) or the springboard's
+spring_way.
 
 Writes the folders of plan_games.py, one per seed: actions (what the plain way would do), held (what
-the game was last given), scores (none), states and keys. A game starts at the screen on level 1
-and ends when it is cleared or the lives are out. For a while at a time the moves can come from
---policy, or be one random move held, so that the net learns the way out of what its own mistakes
-lead to.
+the game was last given), scores (none), states and keys. A game starts at the screen on the
+first level that has it and ends when it is cleared or the lives are out. For a while at a time
+the moves can come from --policy, or be one random move held, so that the net learns the way out of
+what its own mistakes lead to.
 
 Usage: python scripts/record_plain.py --screen jr_chains --seeds 622000-622099 \
            --out data/jr_chains/plain --random-share 0.2
@@ -22,13 +23,21 @@ import numpy as np
 
 from killscreen.dkongjr_chains_route import plain_walk
 from killscreen.dkongjr_jungle_rules import rules_way
-from killscreen.dkongjr_start import CHAINS, start_at
+from killscreen.dkongjr_later_chains import later_way
+from killscreen.dkongjr_spring_rules import spring_way
+from killscreen.dkongjr_start import CHAINS, SPRINGBOARD, start_at
 from killscreen.dkongjr_views import JR_SCREENS
 from killscreen.dkongjr_vines import JUNGLE
 from killscreen.env import KillscreenEnv
 from killscreen.ppo import greedy_action, load_checkpoint
 
-SCREENS = {"jr_jungle": (JUNGLE, rules_way), "jr_chains": (CHAINS, plain_walk)}
+# Each with the first level that has it.
+SCREENS = {
+    "jr_jungle": (1, JUNGLE, rules_way),
+    "jr_chains": (1, CHAINS, plain_walk),
+    "jr_springboard": (2, SPRINGBOARD, spring_way),
+    "jr_later_chains": (2, CHAINS, later_way),
+}
 TURN = 12  # steps one player has the stick at most
 
 
@@ -41,7 +50,7 @@ def play(
     policy_share: float,
     random_share: float,
 ) -> dict:
-    (screen, way), in_play, act = SCREENS[view], JR_SCREENS[view].in_play, None
+    (level, screen, way), in_play, act = SCREENS[view], JR_SCREENS[view].in_play, None
     if policy:
         model, meta = load_checkpoint(str(policy))
         if meta["obs_mode"] != view:
@@ -52,7 +61,7 @@ def play(
     turns = np.random.default_rng([seed, 1])  # not the stream the env draws sticky actions from
     obs, _ = env.reset(seed=seed)
     if env.last_state["screen"] != screen:
-        obs, _ = start_at(env, 1, screen)
+        obs, _ = start_at(env, level, screen)
     states, actions, held = [env.last_state], [], []
     player, left, stray, over, cleared = "plain", 0, 0, False, False
     while not (over or cleared):

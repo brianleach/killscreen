@@ -13,7 +13,8 @@ from __future__ import annotations
 import numpy as np
 
 from killscreen.dkongjr_jungle_route import SNAPJAWS, on_jungle
-from killscreen.dkongjr_jungle_rules import DEATH, MOVES, SETTLE, open_worths
+from killscreen.dkongjr_jungle_rules import open_worths
+from killscreen.dkongjr_rules import DEATH, MOVES, SETTLE
 from killscreen.dkongjr_vines import State
 from killscreen.features import _part
 

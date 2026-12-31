@@ -8,6 +8,9 @@ import pytest
 from killscreen.dkongjr_chains_route import on_chains, plain_walk
 from killscreen.dkongjr_jungle_route import on_jungle
 from killscreen.dkongjr_jungle_rules import rules_way
+from killscreen.dkongjr_later_chains import later_way, on_later_chains
+from killscreen.dkongjr_spring_route import on_springboard
+from killscreen.dkongjr_spring_rules import spring_way
 from killscreen.env import resolve_game
 
 pytest.importorskip("torch")
@@ -32,7 +35,12 @@ def test_a_policy_needs_a_share_and_the_view(monkeypatch, tmp_path, capsys):
 @pytest.mark.skipif(not os.environ.get("KILLSCREEN_ROM_PATH"), reason="KILLSCREEN_ROM_PATH not set")
 @pytest.mark.parametrize(
     ("view", "in_play", "way"),
-    [("jr_chains", on_chains, plain_walk), ("jr_jungle", on_jungle, rules_way)],
+    [
+        ("jr_chains", on_chains, plain_walk),
+        ("jr_jungle", on_jungle, rules_way),
+        ("jr_springboard", on_springboard, spring_way),
+        ("jr_later_chains", on_later_chains, later_way),
+    ],
 )
 def test_the_label_is_the_plain_ways_move_whoever_plays(tmp_path, view, in_play, way):
     game = record_plain.play(
