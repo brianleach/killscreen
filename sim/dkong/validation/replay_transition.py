@@ -15,6 +15,8 @@ from replay_conveyor import conveyor_scene
 from replay_elevator import elevator_scene
 from replay_rivet import rivet_scene
 
+from killscreen.dkong_rom import with_tables
+
 SCREEN_NAMES = {1: "barrels", 2: "conveyors", 3: "elevators", 4: "rivets"}
 SCREEN_IDS = {name: key for key, name in SCREEN_NAMES.items()}
 ORDER = (
@@ -350,7 +352,7 @@ def replay(trace_path: Path, barrel_path: Path, max_frames: int | None) -> dict:
     screen_id = int(rows[0][0x227])
     pointer = int(rows[0][0x22A]) + 256 * int(rows[0][0x22B])
     position = screen_position(level, pointer)
-    scene = make_scene(screen_id, level, position, barrel_path)
+    scene = with_tables(make_scene(screen_id, level, position, barrel_path))
     state = initial_state(scene, bytes(rows[0]))
     sim = killscreen_dkong_sim.PySim.from_json(json.dumps(scene), json.dumps(state))
     end = min(len(actions), len(rows) - 1)
@@ -372,7 +374,7 @@ def replay(trace_path: Path, barrel_path: Path, max_frames: int | None) -> dict:
         level = int(state["level"])
         position = int(state["screen_position"])
         if (screen_id, level, position) != current_scene:
-            scene = make_scene(screen_id, level, position, barrel_path)
+            scene = with_tables(make_scene(screen_id, level, position, barrel_path))
             sim.set_scene_json(json.dumps(scene))
             current_scene = (screen_id, level, position)
         expected = mame_generic(next_ram)

@@ -1,3 +1,6 @@
+mod common;
+
+use common::made_up_tables;
 use killscreen_dkong_core::{
     Action, BarrelGirder, BarrelScene, Event, Facing, Item, ItemKind, Ladder, Phase, Platform,
     Point, RngState, Scene, ScreenKind, Sim, StepResult, bonus_start_hundreds, fx_px,
@@ -43,6 +46,7 @@ fn base_scene() -> Scene {
         extra_life_score: 7000,
         rng: RngState::default(),
         barrel: None,
+        tables: made_up_tables(),
     }
 }
 
@@ -616,6 +620,7 @@ fn synthetic_barrel_scene_throw_sequence() {
             ],
             goal_y: 48,
         }),
+        tables: made_up_tables(),
     };
     let mut sim = sim_for(scene);
     frame(&mut sim, Action::Noop);

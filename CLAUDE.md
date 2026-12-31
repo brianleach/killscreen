@@ -740,7 +740,9 @@ Verified API details (0.289):
   `dkong_elevator_view` (`obs_mode="elevators"`, 223 values, of which `dkong_elevators.pt` reads the first 208; add new ones
   only as a part at the end), `dkong_elevator_planner`. In a joined mode `elevators` comes just before `rivets`; without
   it net 1 still plays that screen. Lifts and springs follow a fixed course and are predicted
-  exactly but for lifts turning at their ends. A new spring's x comes from `$6018`.
+  exactly but for lifts turning at their ends. A new spring's x comes from `$6018`. A spring's bounce is
+  read by `killscreen.dkong_rom` from the ROM in `KILLSCREEN_ROM_PATH`, so this view needs it also when `pretrain.py`
+  works it out from saved states. Never write that table, or the simulator's other three, in the repository.
 - RAM knows two things early there, and the view leaves both out: a new spring for up to 11
   frames before it shows at the left edge (all but the last frame of that), and a fireball's next turn (`fireball_<i>_way`) up to a step
   before it moves.

@@ -19,6 +19,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from killscreen.dkong_rom import with_tables
 from killscreen.env import resolve_game
 from killscreen.reward import compute_reward
 
@@ -118,8 +119,8 @@ class SimDkongEnv(gym.Env):
             data = json.loads(path.read_text()) if path.exists() else json.loads(str(scene))
         else:
             data = dict(scene)
-        self.scene = data
-        self.scene_json = json.dumps(data)
+        self.scene = with_tables(data)
+        self.scene_json = json.dumps(self.scene)
         self.sticky_action_prob = float(sticky_action_prob)
         self.start_delay_max_frames = int(start_delay_max_frames)
         self.frame_skip = int(frame_skip)

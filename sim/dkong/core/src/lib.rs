@@ -19,7 +19,7 @@ pub use level::{bonus_start_hundreds, bonus_timer_reload, screen_order, screen_p
 pub use rivet::{FireballState, HammerState};
 pub use rng::RngState;
 pub use rules::Sim;
-pub use scene::{Item, ItemKind, Ladder, Platform, Point, Scene, ScreenKind};
+pub use scene::{Item, ItemKind, Ladder, MotionTables, Platform, Point, Scene, ScreenKind};
 pub use state::{
     fx_px, fx_to_px, Action, Event, Facing, Fix, MarioState, Phase, State, StepResult, FX_ONE,
 };

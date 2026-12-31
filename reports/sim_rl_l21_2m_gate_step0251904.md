@@ -1,6 +1,6 @@
 # Champion/candidate gate
 
-- candidate: /home/bleach/code/killscreen/runs/sim_rl_l21_2m/step_0251904.pt
+- candidate: runs/sim_rl_l21_2m/step_0251904.pt
 - champion: (none)
 - seeds: 20 held-out episodes (800100..800119)
 - levels: 21

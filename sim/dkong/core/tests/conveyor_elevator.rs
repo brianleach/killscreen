@@ -1,3 +1,6 @@
+mod common;
+
+use common::made_up_tables;
 use killscreen_dkong_core::conveyor::{fireball_active, SideLadderState, CONVEYOR_FLOORS};
 use killscreen_dkong_core::elevator::{LiftState, SpringState, SPRING_TABLE_LOW};
 use killscreen_dkong_core::{
@@ -35,6 +38,7 @@ fn conveyor_scene(level: u8) -> Scene {
         extra_life_score: 7000,
         rng: RngState::default(),
         barrel: None,
+        tables: made_up_tables(),
     }
 }
 
@@ -82,6 +86,7 @@ fn elevator_scene(level: u8) -> Scene {
         extra_life_score: 7000,
         rng: RngState::default(),
         barrel: None,
+        tables: made_up_tables(),
     }
 }
 
@@ -224,8 +229,8 @@ fn elevator_death_clears_resets_and_starts_the_life_state() {
     assert_eq!(sim.state.difficulty, 2);
     assert_eq!(sim.state.fire_counter, 1);
     assert_eq!(sim.state.difficulty_counter, 1);
-    assert_eq!(sim.state.lifts[0], LiftState::new(1, 55, 244));
-    assert_eq!(sim.state.lifts[5], LiftState::new(1, 119, 216));
+    assert_eq!(sim.state.lifts[0], LiftState::new(1, 60, 230));
+    assert_eq!(sim.state.lifts[5], LiftState::new(1, 125, 210));
     assert_eq!(sim.state.fireballs[0].status, 1);
     assert_eq!(sim.state.fireballs[0].x, 88);
     assert_eq!(sim.state.fireballs[0].base, 128);
@@ -302,11 +307,11 @@ fn elevator_spring_hit_box_is_five_wide_and_seven_tall() {
         sim.step_frame(Action::Noop);
         sim.state.phase == Phase::Dying
     };
-    // The spring moves to (102, 76) before the hit check.
+    // The spring moves to (102, 77) before the hit check.
+    assert!(hit(97, 84));
+    assert!(!hit(96, 84));
     assert!(hit(97, 83));
-    assert!(!hit(96, 83));
-    assert!(hit(97, 82));
-    assert!(!hit(97, 84));
+    assert!(!hit(97, 85));
 }
 
 #[test]
@@ -398,4 +403,97 @@ fn elevator_clear_ends_before_the_bonus_timer_ticks() {
     assert_eq!(sim.state.transition_step, 22);
     assert_eq!(sim.state.clear_stage, 0);
     assert_eq!(sim.state.bonus_timer, 23);
+}
+
+#[test]
+fn a_scene_without_tables_is_refused() {
+    let mut scene: serde_json::Value =
+        serde_json::from_str(&conveyor_scene(3).to_json().unwrap()).unwrap();
+    assert!(Scene::from_json(&scene.to_string()).is_ok());
+    scene.as_object_mut().unwrap().remove("tables");
+    let error = Scene::from_json(&scene.to_string()).unwrap_err();
+    assert!(error.contains("missing field `tables`"), "{error}");
+}
+
+#[test]
+fn springs_follow_the_scenes_arc() {
+    let mut sim = sim_for(elevator_scene(2));
+    let arc = sim.scene.tables.spring_arc;
+    sim.state.mario.x = fx_px(22);
+    sim.state.mario.y = fx_px(224);
+    sim.state.springs[0] = SpringState {
+        status: 1,
+        x: 60,
+        y: 80,
+        arc: SPRING_TABLE_LOW,
+    };
+    let mut y = 80;
+    for change in arc {
+        sim.step_frame(Action::Noop);
+        y += change as i16;
+        assert_eq!(sim.state.springs[0].y, y);
+    }
+}
+
+#[test]
+fn a_fireball_leaves_the_drum_along_the_scenes_path() {
+    let mut sim = sim_for(conveyor_scene(3));
+    let path = sim.scene.tables.fireball_emerge;
+    sim.state.difficulty = 5;
+    sim.state.fireballs[0] = FireballState {
+        status: 1,
+        x: 130,
+        y: path[0] as i16,
+        emerging: true,
+        ..FireballState::default()
+    };
+    let mut seen = vec![path[0] as i16];
+    while sim.state.fireballs[0].emerging {
+        sim.step_frame(Action::Noop);
+        let y = sim.state.fireballs[0].y;
+        if seen.last() != Some(&y) {
+            seen.push(y);
+        }
+    }
+    let mut expected: Vec<i16> = path.iter().map(|&y| y as i16).collect();
+    expected.push(120);
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_fireball_bobs_as_the_scene_says() {
+    let mut sim = sim_for(conveyor_scene(3));
+    sim.scene.tables.fireball_bob = [-9; 18];
+    sim.state.difficulty = 5;
+    sim.state.rng.frame_clock = 2;
+    sim.state.fireballs[0] = FireballState {
+        status: 1,
+        x: 100,
+        y: 240,
+        base: 240,
+        frozen: 9,
+        ..FireballState::default()
+    };
+    sim.step_frame(Action::Noop);
+    assert_eq!(sim.state.fireballs[0].y, 231);
+}
+
+#[test]
+fn an_elevator_screen_after_another_starts_its_lifts_from_its_own_scene() {
+    let mut sim = sim_for(elevator_scene(4));
+    let mut next = elevator_scene(4);
+    next.tables.lift_starts = [(30, 201), (31, 202), (32, 203), (33, 204), (34, 205), (35, 206)];
+    let starts = next.tables.lift_starts;
+    sim.state.phase = Phase::ScreenClear;
+    sim.state.transition_step = 22;
+    sim.state.screen_position = 2; // level 4's next screen is its elevators
+    while sim.state.transition_step == 22 {
+        sim.step_frame(Action::Noop);
+    }
+    assert_eq!(sim.state.screen, ScreenKind::Elevators);
+    sim.set_scene(next).expect("valid synthetic scene");
+    while sim.state.transition_step != 11 {
+        sim.step_frame(Action::Noop);
+    }
+    assert_eq!(sim.state.lifts, starts.map(|(x, y)| LiftState { status: 1, x, y }));
 }

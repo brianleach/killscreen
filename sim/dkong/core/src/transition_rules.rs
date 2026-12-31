@@ -306,14 +306,8 @@ impl Sim {
                 fireballs[1].y = 96;
                 fireballs[1].base = 96;
                 self.state.fireballs = fireballs;
-                self.state.lifts = vec![
-                    LiftState::new(1, 55, 244),
-                    LiftState::new(1, 55, 192),
-                    LiftState::new(1, 55, 140),
-                    LiftState::new(1, 119, 112),
-                    LiftState::new(1, 119, 164),
-                    LiftState::new(1, 119, 216),
-                ];
+                let starts = self.scene.tables.lift_starts;
+                self.state.lifts = starts.map(|(x, y)| LiftState { status: 1, x, y }).to_vec();
                 self.state.springs = vec![SpringState::default(); 10];
                 self.state.lift_timer = 52;
             }

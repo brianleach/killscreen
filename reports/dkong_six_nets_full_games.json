@@ -1,0 +1,71 @@
+{
+  "note": "Taken from the logs of the two runs. The files with each game's score and the script full.py are not in the repository, and the logs do not give the net's hash.",
+  "runs": [
+    {
+      "kind": "final test",
+      "played_in": "live MAME",
+      "date": "2026-12-24",
+      "command": "nice -n 15 python data/tools/dkconvey/full.py data/nets/dkong_six_nets.pt 183000-183199 data/tools_r4/six_final.json 10",
+      "net": "dkong_six_nets.pt",
+      "seeds": "183000-183199",
+      "games": 200,
+      "columns": [
+        "level and screen",
+        "reached",
+        "cleared",
+        "lives lost there"
+      ],
+      "screens": [
+        ["1 1", 200, 190, 91],
+        ["1 4", 190, 178, 80],
+        ["2 1", 178, 172, 68],
+        ["2 3", 172, 170, 32],
+        ["2 4", 170, 154, 81],
+        ["3 1", 154, 123, 118],
+        ["3 2", 123, 102, 82],
+        ["3 3", 102, 90, 41],
+        ["3 4", 90, 61, 65],
+        ["4 1", 61, 47, 67],
+        ["4 2", 47, 31, 34],
+        ["4 3", 14, 14, 0],
+        ["4 4", 14, 5, 13],
+        ["5 1", 5, 2, 5],
+        ["5 2", 2, 1, 1]
+      ]
+    },
+    {
+      "kind": "practice",
+      "played_in": "live MAME",
+      "date": "2026-12-24",
+      "command": "nice -n 15 python data/tools/dkconvey/full.py data/nets/dkong_six_nets.pt 410000-410199 data/tools_r4/six_practice.json 10",
+      "net": "dkong_six_nets.pt",
+      "seeds": "410000-410199",
+      "games": 200,
+      "columns": [
+        "level and screen",
+        "reached",
+        "cleared",
+        "lives lost there"
+      ],
+      "screens": [
+        ["1 1", 200, 197, 78],
+        ["1 4", 197, 188, 79],
+        ["2 1", 188, 180, 100],
+        ["2 3", 180, 177, 26],
+        ["2 4", 177, 161, 77],
+        ["3 1", 161, 125, 120],
+        ["3 2", 125, 93, 98],
+        ["3 3", 93, 77, 45],
+        ["3 4", 77, 42, 84],
+        ["4 1", 42, 30, 46],
+        ["4 2", 30, 20, 18],
+        ["4 3", 9, 9, 1],
+        ["4 4", 9, 5, 6],
+        ["5 1", 5, 4, 6],
+        ["5 2", 4, 2, 3],
+        ["5 3", 2, 2, 0],
+        ["5 4", 1, 0, 1]
+      ]
+    }
+  ]
+}

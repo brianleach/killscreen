@@ -103,6 +103,20 @@ pub struct Item {
     pub points: u32,
 }
 
+/// Motion tables the game keeps in its ROM. This crate ships none: the scene carries them,
+/// read at run time from the user's own ROM (`killscreen.dkong_rom`) or made up for a test.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MotionTables {
+    /// A spring's change of y on each frame of a bounce.
+    pub spring_arc: [i8; 24],
+    /// A fireball's y above its floor, by bob phase.
+    pub fireball_bob: [i8; 18],
+    /// A fireball's y on each frame of its jump out of the conveyor screen's drum.
+    pub fireball_emerge: [u8; 23],
+    /// Where the six lifts start, as x and y.
+    pub lift_starts: [(i16, i16); 6],
+}
+
 fn default_fall_death_px() -> i16 {
     15
 }
@@ -140,6 +154,7 @@ pub struct Scene {
     pub rng: RngState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barrel: Option<BarrelScene>,
+    pub tables: MotionTables,
 }
 
 impl Scene {

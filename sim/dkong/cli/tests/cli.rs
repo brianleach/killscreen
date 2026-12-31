@@ -17,23 +17,7 @@ fn temp_path(name: &str) -> std::path::PathBuf {
     ))
 }
 
-const SCENE: &str = r#"{
-  "name": "cli_synthetic",
-  "screen": "synthetic",
-  "level": 1,
-  "screen_position": 0,
-  "initial_lives": 3,
-  "bonus_start_hundreds": 50,
-  "world_left": 16,
-  "world_right": 232,
-  "world_top": 0,
-  "world_bottom": 224,
-  "spawn": {"x": 40, "y": 100},
-  "platforms": [{"x0": 16, "y0": 100, "x1": 232, "y1": 100}],
-  "ladders": [],
-  "items": [],
-  "difficulty": 1
-}"#;
+const SCENE: &str = include_str!("../../validation/synthetic_scene.json");
 
 #[test]
 fn version_prints_json() {

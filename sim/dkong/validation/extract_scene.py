@@ -178,6 +178,7 @@ def extend_girder(segments: list[dict[str, int]]) -> list[dict[str, int]]:
 
 
 def extract(out_path: Path, seed: int) -> dict:
+    from killscreen.dkong_rom import with_tables
     from killscreen.env import KillscreenEnv
 
     env = KillscreenEnv(
@@ -241,6 +242,7 @@ def extract(out_path: Path, seed: int) -> dict:
         "rng": {"random": 0, "frame_clock": 0, "idle_loops": 0},
         "barrel": {"girders": barrel_girders, "goal_y": int(goal_y)},
     }
+    scene = with_tables(scene)
     ensure_safe_output(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(scene, indent=2) + "\n")

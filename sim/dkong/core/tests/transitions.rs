@@ -1,3 +1,6 @@
+mod common;
+
+use common::made_up_tables;
 use killscreen_dkong_core::barrel::{BarrelGirder, BarrelScene};
 use killscreen_dkong_core::{
     bonus_start_hundreds, bonus_timer_reload, fx_px, Action, Item, Ladder, Phase, Platform, Point,
@@ -36,6 +39,7 @@ fn barrel_scene(level: u8) -> Scene {
             }],
             goal_y: 48,
         }),
+        tables: made_up_tables(),
     }
 }
 
@@ -65,6 +69,7 @@ fn rivet_scene(level: u8) -> Scene {
         extra_life_score: 7000,
         rng: RngState::default(),
         barrel: None,
+        tables: made_up_tables(),
     }
 }
 
