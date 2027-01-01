@@ -627,6 +627,7 @@ def evaluate_seed(
     obs, info = env.reset(seed=seed)
     del obs
     raw_level = int(info["level"])
+    lives, lives_lost = int(info["lives"]), 0
     planner = RustRoutePlanner(
         env,
         route_dir,
@@ -671,18 +672,18 @@ def evaluate_seed(
         obs, _reward, terminated, truncated, info = env.step(action)
         del obs
         steps_played += 1
+        lives_lost += max(0, lives - int(info["lives"]))
+        lives = int(info["lives"])
         if int(info["level"]) > raw_level:
             cleared = True
             break
         if terminated or truncated:
             break
     seconds = time.perf_counter() - began
-    lives_left = int(info.get("lives", 0))
-    lives_lost = 3 - lives_left
     result = {
         "seed": int(seed),
         "cleared": bool(cleared),
-        "lives_left": lives_left,
+        "lives_left": lives,
         "lives_lost": lives_lost,
         "steps": steps_played,
         "dots_eaten": int(info.get("dots_eaten") or 0),

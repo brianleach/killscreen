@@ -25,14 +25,16 @@ from killscreen.ppo import auto_device, load_checkpoint
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def eval_ckpt(path: Path, seeds: list[int], args: argparse.Namespace) -> dict:
+def eval_ckpt(
+    path: Path, seeds: list[int], args: argparse.Namespace, start_level: int | None
+) -> dict:
     device = auto_device()
     model, meta = load_checkpoint(str(path), device=device)
     summary = evaluate_policy(
         meta["game"],
         lambda seed: checkpoint_policy(model, device=device),
         seeds,
-        **env_settings(meta),
+        **env_settings(meta) | {"start_level": start_level},
         sticky_action_prob=args.sticky_action_prob,
         start_delay_max_frames=args.start_delay_max_frames,
         max_steps=args.max_steps,
@@ -62,8 +64,10 @@ def main() -> None:
     game_name = resolve_game(cand_meta["game"]).name
     default_champ = ROOT / "checkpoints" / f"{game_name}_champion.pt"
     champ_path = Path(args.champion) if args.champion else default_champ
-    candidate = eval_ckpt(cand_path, seeds, args)
-    champion = eval_ckpt(champ_path, seeds, args) if champ_path.exists() else None
+    # The highest level decides first, so both must start on the same one.
+    start = cand_meta.get("start_level")
+    candidate = eval_ckpt(cand_path, seeds, args, start)
+    champion = eval_ckpt(champ_path, seeds, args, start) if champ_path.exists() else None
     promote, reason = compare_summaries(candidate, champion)
     report = gate_report(
         candidate["label"],

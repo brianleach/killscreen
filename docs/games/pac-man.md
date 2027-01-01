@@ -660,6 +660,9 @@ On the reserved selection seeds 800100-800199, greedy, sticky actions 0.25, star
 | pure RL from scratch | 1/100 | 0 | 3.02 | 190.2 | 4,219 | 2,537 |
 | planner-guided DAgger round 12 | 82/100 | 44 | 1.09 | 239.2 | 2,615.5 | 956 |
 
+The pure RL net was trained with a faulty reward, which paid it to survive rather than to clear
+([details](../pacman-learned-plan.md#diagnosis)). It has not been trained again.
+
 A 500k-step PPO fine-tune from round 12 reached 83/100 selection clears at its 100k
 checkpoint with 1.13 lives lost and 38 zero-death clears; later PPO checkpoints collapsed.
 It did not clearly reduce lives lost, so round 12 remains the clean-play checkpoint.

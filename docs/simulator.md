@@ -181,6 +181,8 @@ across shuffled rows. Recurrent memory remains the option for longer-horizon RL
 fine-tuning if the 6-step window is not enough.
 
 ```python
+import numpy as np
+
 from killscreen.sim_env import SimPacmanEnv
 
 env = SimPacmanEnv(
@@ -189,7 +191,7 @@ env = SimPacmanEnv(
     sticky_action_prob=0.25,
     start_delay_max_frames=30,
     obs_mode="maze_turns",
-    random_directions="/tmp/rng_cand.npy",
+    random_directions=np.load("/tmp/rng_cand.npy"),
 )
 obs, info = env.reset(seed=720000)
 ```
@@ -207,6 +209,8 @@ sticky actions, start delay, frame skip, practice starts and save/load hooks as
 `SimPacmanEnv`.
 
 ```python
+import numpy as np
+
 from killscreen.sim_env import SimPacmanEnv
 from killscreen.sim_chain_env import SimChainEnv
 
@@ -217,7 +221,7 @@ env = SimChainEnv(
         sticky_action_prob=0.25,
         start_delay_max_frames=30,
         obs_mode="maze_turns",
-        random_directions="/tmp/rng_cand.npy",
+        random_directions=np.load("/tmp/rng_cand.npy"),
     ),
     stop_at_level=256,  # optional: end on reaching the level-256 kill screen
 )

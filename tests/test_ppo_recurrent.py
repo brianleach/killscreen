@@ -14,6 +14,7 @@ torch = pytest.importorskip("torch")
 from killscreen.ppo_recurrent import (  # noqa: E402
     RecurrentActorCritic,
     RecurrentPPOConfig,
+    RunningRewardNormalizer,
     evaluate_policy,
     greedy_action,
     load_checkpoint,
@@ -708,3 +709,30 @@ def test_reward_shaper_pays_single_level_clear_once() -> None:
     }
     _, reward, _, _, _ = env.step(0)
     assert reward == pytest.approx(0.0)
+
+
+def test_the_normalizer_keeps_zero_at_zero_and_signs_as_they_were() -> None:
+    normalizer = RunningRewardNormalizer()
+    normalizer(np.array([-244.0, -1.0, -1.0, 0.0]))
+    out = normalizer(np.array([0.0, 1.0, -1.0]))
+    assert out[0] == 0.0
+    assert out[1] == -out[2] > 0.0
+
+
+def test_critic_warmup_trains_the_critic_and_nothing_else() -> None:
+    start = {k: v.clone() for k, v in _model(4, 3, num_layers=1).state_dict().items()}
+    config = RecurrentPPOConfig(
+        total_timesteps=12,
+        num_steps=6,
+        sequence_length=2,
+        hidden_size=8,
+        critic_warmup=1,
+        device="cpu",
+    )
+    trained = train_recurrent(
+        lambda: gym.vector.SyncVectorEnv([_EpisodeEnv, _EpisodeEnv]),
+        config,
+        init_state_dict=start,
+    ).state_dict()
+    changed = {name for name in start if not torch.equal(start[name], trained[name])}
+    assert changed == {"critic.weight", "critic.bias"}

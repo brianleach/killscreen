@@ -190,7 +190,8 @@ class RecurrentActorCritic(nn.Module):
 
 
 class RunningRewardNormalizer:
-    """Online mean and variance normalizer for scalar rewards."""
+    """Divides rewards by their running standard deviation. The mean stays in: in a game that
+    ends, taking it out pays or charges every step survived, which changes the goal."""
 
     def __init__(self, clip: float = 10.0, epsilon: float = 1e-8) -> None:
         self.clip = float(clip)
@@ -221,7 +222,7 @@ class RunningRewardNormalizer:
     def __call__(self, values: np.ndarray) -> np.ndarray:
         self.update(values)
         array = np.asarray(values, dtype=np.float64)
-        out = (array - self.mean) / np.sqrt(self.var + self.epsilon)
+        out = array / np.sqrt(self.var + self.epsilon)
         return np.clip(out, -self.clip, self.clip).astype(np.float32)
 
 
@@ -594,6 +595,11 @@ def train_recurrent(
                     loss = loss + pg_loss - config.ent_coef * entropy_loss
                 optimizer.zero_grad()
                 loss.backward()
+                if update <= config.critic_warmup:
+                    # The encoder and GRU are shared, so training them would change the play.
+                    for name, param in model.named_parameters():
+                        if not name.startswith("critic."):
+                            param.grad = None
                 nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
                 optimizer.step()
                 pg_losses.append(pg_loss.item())

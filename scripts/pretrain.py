@@ -731,8 +731,9 @@ def main() -> None:
         *FROGGER_VIEWS,
         "qbert",
     )
-    if args.feature_kind is not None:
-        feature_kind = args.feature_kind
+    if args.feature_kind is not None or args.buffer_ablation is not None:
+        ablated = f"maze_turns_actions_history_buffer_{args.buffer_ablation}"
+        feature_kind = args.feature_kind or ablated
         if feature_kind not in kinds:
             raise SystemExit(f"unknown --feature-kind {feature_kind!r}")
         if any(feature_kind not in g for g in games):

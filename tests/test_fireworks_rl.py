@@ -452,3 +452,30 @@ def test_promote_script_promotes_with_mocked_client(
     assert ("delete", "accounts/acme/trainingSessions/ts-1") in calls
     assert any(call[0] == "promote" for call in calls)
     assert (run_dir / "promoted.json").exists()
+
+
+@pytest.mark.parametrize("reply", [None, ""])
+def test_a_missing_reply_marks_the_game_as_broken_off(board_path: Path, reply) -> None:
+    async def sample_fn(prompt_ids: list[int], **sample_kwargs):
+        del sample_kwargs
+        return None if reply is None else _fake_completion(prompt_ids, reply)
+
+    result = asyncio.run(
+        play_episode(
+            adapter=ByteAdapter(),
+            sample_fn=sample_fn,
+            sample_kwargs={},
+            row={"id": "seed-5", "seed": 5},
+            config=_episode_config(board_path),
+        )
+    )
+    assert result.error is not None
+
+
+def test_eval_totals_leave_out_broken_off_games() -> None:
+    module = importlib.import_module("eval_fireworks_rl")
+    game = {"reward": 1.0, "steps": 4, "parse_failures": 0, "level_display": 21}
+    out = module.totals(
+        [game | {"score": 100, "seed": 1}, game | {"score": 0, "seed": 2, "error": "x"}]
+    )
+    assert (out["games"], out["failed_games"], out["mean_score"]) == (1, 1, 100.0)

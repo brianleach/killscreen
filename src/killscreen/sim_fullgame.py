@@ -227,7 +227,7 @@ def evaluate_level_seed(
     obs, info = env.reset(seed=seed)
     del obs
     start_displayed = displayed_level(info)
-    start_lives = int(info.get("lives", 3))
+    lives, lives_lost = int(info["lives"]), 0
     planner = _make_planner(
         planner_name,
         None,
@@ -258,21 +258,21 @@ def evaluate_level_seed(
             obs, _reward, terminated, truncated, info = env.step(action)
             del obs
             steps_played += 1
+            lives_lost += max(0, lives - int(info["lives"]))
+            lives = int(info["lives"])
             if displayed_level(info) > start_displayed:
                 cleared = True
                 break
             if terminated or truncated:
                 break
         seconds = time.perf_counter() - began
-        lives_left = int(info.get("lives", 0))
-        lives_lost = max(0, start_lives - lives_left)
         return {
             "level": int(level),
             "seed": int(seed),
             "planner": planner_name,
             "route_dir": str(route_dir),
             "cleared": bool(cleared),
-            "lives_left": lives_left,
+            "lives_left": lives,
             "lives_lost": lives_lost,
             "zero_death_clear": bool(cleared and lives_lost == 0),
             "steps": steps_played,
@@ -419,9 +419,7 @@ def run_multilevel_episode(
             if terminated or truncated:
                 break
         now = time.perf_counter()
-        completed = bool(level_records) and (
-            stop_level is None or level_records[-1]["level"] >= stop_level
-        )
+        completed = stop_level is not None and current > stop_level
         if not completed:
             level_records.append(
                 {

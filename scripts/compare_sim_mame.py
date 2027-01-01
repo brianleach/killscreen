@@ -26,7 +26,7 @@ def compare(sim_path: Path, mame_path: Path, level: int | None = None) -> dict:
     sim_by_seed = {
         int(row["seed"]): {
             "cleared": int(row.get("cleared", 0)),
-            "lives_lost": 3 - int(row.get("lives", 3)),
+            "lives_lost": int(row.get("lives_lost", 3 - int(row.get("lives", 3)))),
             "steps": int(row.get("steps", 0)),
         }
         for row in sim_rows

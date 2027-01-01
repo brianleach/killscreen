@@ -350,9 +350,7 @@ def main() -> None:
 
     def eval_checkpoint(path: Path, label: str) -> dict:
         model, meta = load_checkpoint(str(path), device=eval_device)
-        settings = env_settings(meta)
-        if args.pacman_level is not None:
-            settings["start_level"] = args.pacman_level
+        settings = env_settings(meta) | {"start_level": args.pacman_level}
         summary = evaluate_policy(
             meta["game"],
             lambda seed: checkpoint_policy(model, device=eval_device),

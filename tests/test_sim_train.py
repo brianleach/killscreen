@@ -1231,7 +1231,7 @@ def test_compare_sim_mame_reports_per_seed_matches(tmp_path: Path) -> None:
         json.dumps(
             {
                 "episodes": [
-                    {"seed": 1, "level": 1, "cleared": 1, "lives": 2, "steps": 10},
+                    {"seed": 1, "level": 1, "cleared": 1, "lives": 3, "lives_lost": 1, "steps": 10},
                     {"seed": 2, "level": 1, "cleared": 0, "lives": 0, "steps": 20},
                     {"seed": 3, "level": 1, "cleared": 1, "lives": 3, "steps": 5},
                 ]
